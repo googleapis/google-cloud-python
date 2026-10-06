@@ -16,7 +16,6 @@ import atexit
 import os
 import random
 import uuid
-from typing import Optional
 
 import pytest
 from google.auth.credentials import AnonymousCredentials
@@ -28,7 +27,7 @@ from ._utils import pull_testbench, start_testbench, stop_testbench
 
 """Environment variable or default host for Storage testbench emulator."""
 _HOST = os.environ.get("STORAGE_EMULATOR_HOST", "http://localhost:9000")
-_TESTBENCH_CONTAINER: Optional[str] = None
+_TESTBENCH_CONTAINER: str | None = None
 
 
 def _cleanup_testbench() -> None:

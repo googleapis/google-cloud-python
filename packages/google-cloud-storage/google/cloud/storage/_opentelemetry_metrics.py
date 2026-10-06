@@ -16,7 +16,7 @@
 
 import logging
 import os
-from typing import Any, Dict, Optional
+from typing import Any
 
 from google.cloud.storage.version import __version__
 
@@ -78,7 +78,7 @@ def _parse_bool_env(name: str, default: bool = False) -> bool:
     return default
 
 
-def is_metrics_enabled(enable_metrics: Optional[bool] = None) -> bool:
+def is_metrics_enabled(enable_metrics: bool | None = None) -> bool:
     """Evaluates whether standard GCS metrics should be recorded.
 
     Args:
@@ -104,7 +104,7 @@ def is_metrics_enabled(enable_metrics: Optional[bool] = None) -> bool:
 
 
 def is_debug_metrics_enabled(
-    enable_debug_metrics: Optional[bool] = None,
+    enable_debug_metrics: bool | None = None,
 ) -> bool:
     """Evaluates whether high-frequency debug metrics should be recorded.
 
@@ -136,7 +136,7 @@ def is_debug_metrics_enabled(
 # ---------------------------------------------------------------------------
 # 4. Standard Common Attributes & Meter Provider
 # ---------------------------------------------------------------------------
-_COMMON_ATTRIBUTES: Dict[str, Any] = {
+_COMMON_ATTRIBUTES: dict[str, Any] = {
     "gcp.client.service": "storage",
     "gcp.client.version": __version__,
     "gcp.client.repo": "googleapis/google-cloud-python",
@@ -144,16 +144,16 @@ _COMMON_ATTRIBUTES: Dict[str, Any] = {
 }
 
 
-def get_common_attributes() -> Dict[str, Any]:
+def get_common_attributes() -> dict[str, Any]:
     """Returns a copy of standard GCS client attributes for metrics."""
     return _COMMON_ATTRIBUTES.copy()
 
 
 def get_meter(
-    enable_metrics: Optional[bool] = None,
-    enable_debug_metrics: Optional[bool] = None,
-    meter_provider: Optional[Any] = None,
-) -> Optional[Any]:
+    enable_metrics: bool | None = None,
+    enable_debug_metrics: bool | None = None,
+    meter_provider: Any | None = None,
+) -> Any | None:
     """Returns the OpenTelemetry Meter for Google Cloud Storage.
 
     Args:

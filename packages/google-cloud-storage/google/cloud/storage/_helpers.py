@@ -23,7 +23,6 @@ import logging
 import os
 import re
 import secrets
-import sys
 from collections.abc import Mapping
 from contextlib import contextmanager
 from hashlib import md5
@@ -244,13 +243,10 @@ def _validate_signing_credentials_universe_domain(client, credentials, api_endpo
 
     if credentials_universe_domain != client_universe_domain:
         raise ValueError(
-            "The universe domain of the signing credentials ({cred_ud}) does "
-            "not match the universe domain of the client ({client_ud}). Pass "
+            f"The universe domain of the signing credentials ({credentials_universe_domain}) does "
+            f"not match the universe domain of the client ({client_universe_domain}). Pass "
             "credentials from the client's universe domain, or configure the "
-            "client for the universe domain of the credentials.".format(
-                cred_ud=credentials_universe_domain,
-                client_ud=client_universe_domain,
-            )
+            "client for the universe domain of the credentials."
         )
 
 
@@ -350,7 +346,7 @@ def create_trace_span_helper(client, bucket_name, name, attributes=None, **kwarg
             raise
 
 
-class _PropertyMixin(object):
+class _PropertyMixin:
     """Abstract mixin for cloud storage classes with associated properties.
 
     Non-abstract subclasses should implement:
@@ -784,10 +780,7 @@ def _base64_md5hash(buffer_object):
     :rtype: str
     :returns: A base64 encoded digest of the MD5 hash.
     """
-    if sys.version_info >= (3, 9):
-        hash_obj = md5(usedforsecurity=False)
-    else:
-        hash_obj = md5()
+    hash_obj = md5(usedforsecurity=False)
     _write_buffer_to_hash(buffer_object, hash_obj)
     digest_bytes = hash_obj.digest()
     return base64.b64encode(digest_bytes)

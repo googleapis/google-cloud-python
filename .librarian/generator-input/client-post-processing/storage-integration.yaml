@@ -114,7 +114,6 @@ replacements:
 
 
       @nox.session(python=DEFAULT_PYTHON_VERSION)
-      @nox.session(python=DEFAULT_PYTHON_VERSION)
       @nox.parametrize(
           "protobuf_implementation",
           ["python", "upb"],
@@ -870,10 +869,4 @@ replacements:
       --cov-config=\.coveragerc
     after: |-
       --cov-config=pyproject.toml
-    count: 1
-  - paths: [packages/google-cloud-storage/noxfile.py]
-    before: |-
-      @nox.session\(python=DEFAULT_PYTHON_VERSION\)\n@nox.session\(python=DEFAULT_PYTHON_VERSION\)\n
-    after: |
-      @nox.session(python=DEFAULT_PYTHON_VERSION)
     count: 1
