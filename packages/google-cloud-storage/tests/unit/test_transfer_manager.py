@@ -849,6 +849,54 @@ def test_download_many_to_path_creates_directories():
         assert os.path.isdir(os.path.join(tempdir, DIR_NAME))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlink TOCTOU test")
+def test_download_many_to_path_symlink_toctou_race():
+    bucket = mock.Mock()
+    blob = Blob("subdir/target.txt", bucket)
+    bucket.blob.return_value = blob
+
+    def fake_download(file_obj, *args, **kwargs):
+        file_obj.write(b"overwritten")
+
+    blob._prep_and_do_download = fake_download
+
+    with tempfile.TemporaryDirectory() as tempdir:
+        dest_dir = os.path.join(tempdir, "dest")
+        outside_dir = os.path.join(tempdir, "outside")
+        os.makedirs(dest_dir)
+        os.makedirs(outside_dir)
+
+        outside_file = os.path.join(outside_dir, "target.txt")
+        with open(outside_file, "wb") as f:
+            f.write(b"original")
+
+        real_download_many = transfer_manager.download_many
+
+        def swap_subdir_with_symlink(*args, **kwargs):
+            subdir = os.path.join(dest_dir, "subdir")
+            os.rmdir(subdir)
+            os.symlink(outside_dir, subdir)
+            return real_download_many(*args, **kwargs)
+
+        with mock.patch(
+            "google.cloud.storage.transfer_manager.download_many",
+            side_effect=swap_subdir_with_symlink,
+        ):
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["subdir/target.txt"],
+                destination_directory=dest_dir,
+                create_directories=True,
+                raise_exception=False,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        with open(outside_file, "rb") as f:
+            assert f.read() == b"original"
+        assert len(results) == 1
+        assert isinstance(results[0], Exception)
+
+
 def test_download_chunks_concurrently():
     blob_mock = mock.Mock(spec=Blob)
     FILENAME = "file_a.txt"
