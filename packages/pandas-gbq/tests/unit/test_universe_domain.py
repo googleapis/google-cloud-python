@@ -188,7 +188,9 @@ def test_to_gbq_not_found_threads_client_options_to_table_and_dataset(
         client_options=opts,
     )
 
-    assert mock_bigquery_client.call_count >= 3
+    # The connector and the table connector each build a client. The dataset
+    # checks reuse the table connector's client instead of building more.
+    assert mock_bigquery_client.call_count >= 2
     for call in mock_bigquery_client.call_args_list:
         forwarded = call.kwargs["client_options"]
         assert isinstance(forwarded, client_options_lib.ClientOptions)

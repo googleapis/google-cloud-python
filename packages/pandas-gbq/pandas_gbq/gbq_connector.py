@@ -259,7 +259,7 @@ class GbqConnector:
     ):
         return pandas_gbq.core.read.download_results(
             rows_iter,
-            bqclient=self.get_client(),
+            bqclient=self.client,
             progress_bar_type=progress_bar_type,
             warn_on_large_results=True,
             max_results=max_results,
