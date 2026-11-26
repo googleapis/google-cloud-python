@@ -85,8 +85,8 @@ class TestDatetimeExpressions(MockServerTestBase):
 
     def test_extract_hour_parameterized(self):
         sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-            "AS extracted_hour FROM tests_event"
+            "SELECT EXTRACT(hour FROM `tests_event`.`start_time` AT TIME ZONE @a0) "
+            "AS `extracted_hour` FROM `tests_event`"
         )
         add_single_result(sql, "extracted_hour", TypeCode.INT64, [("12",)])
         results = list(
@@ -103,8 +103,8 @@ class TestDatetimeExpressions(MockServerTestBase):
     def test_extract_named_timezone_parameterized(self):
         new_york_timezone = zoneinfo.ZoneInfo("America/New_York")
         sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-            "AS extracted_hour FROM tests_event"
+            "SELECT EXTRACT(hour FROM `tests_event`.`start_time` AT TIME ZONE @a0) "
+            "AS `extracted_hour` FROM `tests_event`"
         )
         add_single_result(sql, "extracted_hour", TypeCode.INT64, [("8",)])
         results = list(
@@ -121,8 +121,8 @@ class TestDatetimeExpressions(MockServerTestBase):
     def test_trunc_day_parameterized(self):
         tokyo_timezone = zoneinfo.ZoneInfo("Asia/Tokyo")
         sql = (
-            "SELECT TIMESTAMP_TRUNC(tests_event.start_time, day, @a0) "
-            "AS truncated_day FROM tests_event"
+            "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time`, day, @a0) "
+            "AS `truncated_day` FROM `tests_event`"
         )
         add_single_result(
             sql, "truncated_day", TypeCode.TIMESTAMP, [("2026-11-10T00:00:00Z",)]
@@ -141,8 +141,8 @@ class TestDatetimeExpressions(MockServerTestBase):
     def test_trunc_week_parameterized(self):
         new_york_timezone = zoneinfo.ZoneInfo("America/New_York")
         sql = (
-            "SELECT TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(tests_event.start_time, INTERVAL 1 DAY), "
-            "week, @a0), INTERVAL 1 DAY) AS truncated_week FROM tests_event"
+            "SELECT TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(`tests_event`.`start_time`, INTERVAL 1 DAY), "
+            "week, @a0), INTERVAL 1 DAY) AS `truncated_week` FROM `tests_event`"
         )
         add_single_result(
             sql, "truncated_week", TypeCode.TIMESTAMP, [("2026-11-09T00:00:00Z",)]
@@ -162,7 +162,7 @@ class TestDatetimeExpressions(MockServerTestBase):
 
     def test_trunc_date_and_time_cast_parameterized(self):
         new_york_timezone = zoneinfo.ZoneInfo("America/New_York")
-        sql_date = "SELECT DATE(tests_event.start_time, @a0) AS truncated_date FROM tests_event"
+        sql_date = "SELECT DATE(`tests_event`.`start_time`, @a0) AS `truncated_date` FROM `tests_event`"
         add_single_result(sql_date, "truncated_date", TypeCode.DATE, [("2026-11-10",)])
         results_date = list(
             Event.objects.annotate(
@@ -177,7 +177,7 @@ class TestDatetimeExpressions(MockServerTestBase):
 
         sql_time = (
             "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-            "tests_event.start_time, @a0)) AS truncated_time FROM tests_event"
+            "`tests_event`.`start_time`, @a0)) AS `truncated_time` FROM `tests_event`"
         )
         add_single_result(
             sql_time, "truncated_time", TypeCode.TIMESTAMP, [("2026-11-10T12:00:00Z",)]
@@ -197,8 +197,8 @@ class TestDatetimeExpressions(MockServerTestBase):
         new_york_timezone = zoneinfo.ZoneInfo("America/New_York")
         fallback_datetime = datetime(2026, 1, 1, 15, 0, tzinfo=dt_timezone.utc)
         sql = (
-            "SELECT EXTRACT(hour FROM COALESCE(tests_event.start_time, @a0) "
-            "AT TIME ZONE @a1) AS extracted_hour FROM tests_event"
+            "SELECT EXTRACT(hour FROM COALESCE(`tests_event`.`start_time`, @a0) "
+            "AT TIME ZONE @a1) AS `extracted_hour` FROM `tests_event`"
         )
         add_single_result(sql, "extracted_hour", TypeCode.INT64, [("10",)])
         results = list(
@@ -222,8 +222,8 @@ class TestDatetimeExpressions(MockServerTestBase):
     @override_settings(USE_TZ=False)
     def test_extract_use_tz_false_defaults_to_utc(self):
         sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-            "AS extracted_hour_use_tz_false FROM tests_event"
+            "SELECT EXTRACT(hour FROM `tests_event`.`start_time` AT TIME ZONE @a0) "
+            "AS `extracted_hour_use_tz_false` FROM `tests_event`"
         )
         add_single_result(sql, "extracted_hour_use_tz_false", TypeCode.INT64, [("12",)])
         results = list(
@@ -261,8 +261,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     "extracted_hour",
                     ExtractHour("start_time", tzinfo=malicious_timezone),
                     (
-                        "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-                        "AS extracted_hour FROM tests_event"
+                        "SELECT EXTRACT(hour FROM `tests_event`.`start_time` AT TIME ZONE @a0) "
+                        "AS `extracted_hour` FROM `tests_event`"
                     ),
                     TypeCode.INT64,
                     "1",
@@ -272,8 +272,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     "truncated_day",
                     TruncDay("start_time", tzinfo=malicious_timezone),
                     (
-                        "SELECT TIMESTAMP_TRUNC(tests_event.start_time, day, @a0) "
-                        "AS truncated_day FROM tests_event"
+                        "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time`, day, @a0) "
+                        "AS `truncated_day` FROM `tests_event`"
                     ),
                     TypeCode.TIMESTAMP,
                     "2026-11-10T00:00:00Z",
@@ -283,8 +283,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     "truncated_week",
                     TruncWeek("start_time", tzinfo=malicious_timezone),
                     (
-                        "SELECT TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(tests_event.start_time, "
-                        "INTERVAL 1 DAY), week, @a0), INTERVAL 1 DAY) AS truncated_week FROM tests_event"
+                        "SELECT TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB(`tests_event`.`start_time`, "
+                        "INTERVAL 1 DAY), week, @a0), INTERVAL 1 DAY) AS `truncated_week` FROM `tests_event`"
                     ),
                     TypeCode.TIMESTAMP,
                     "2026-11-09T00:00:00Z",
@@ -298,8 +298,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                         tzinfo=malicious_timezone,
                     ),
                     (
-                        "SELECT TIMESTAMP_TRUNC(tests_event.start_time, hour, @a0) "
-                        "AS truncated_hour_time FROM tests_event"
+                        "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time`, hour, @a0) "
+                        "AS `truncated_hour_time` FROM `tests_event`"
                     ),
                     TypeCode.TIMESTAMP,
                     "0001-01-01T12:00:00Z",
@@ -309,8 +309,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     "truncated_date",
                     TruncDate("start_time", tzinfo=malicious_timezone),
                     (
-                        "SELECT DATE(tests_event.start_time, @a0) "
-                        "AS truncated_date FROM tests_event"
+                        "SELECT DATE(`tests_event`.`start_time`, @a0) "
+                        "AS `truncated_date` FROM `tests_event`"
                     ),
                     TypeCode.DATE,
                     "2026-11-10",
@@ -321,7 +321,7 @@ class TestDatetimeExpressions(MockServerTestBase):
                     TruncTime("start_time", tzinfo=malicious_timezone),
                     (
                         "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-                        "tests_event.start_time, @a0)) AS truncated_time FROM tests_event"
+                        "`tests_event`.`start_time`, @a0)) AS `truncated_time` FROM `tests_event`"
                     ),
                     TypeCode.TIMESTAMP,
                     "2026-11-10T12:00:00Z",
@@ -351,8 +351,8 @@ class TestDatetimeExpressions(MockServerTestBase):
             # date_trunc_sql ignores tzname and never sends or interpolates it.
             with self.subTest(annotation_name="truncated_day_date", payload=payload):
                 expected_date_trunc_sql = (
-                    "SELECT DATE_TRUNC(CAST(tests_event.start_time AS DATE), day) "
-                    "AS truncated_day_date FROM tests_event"
+                    "SELECT DATE_TRUNC(CAST(`tests_event`.`start_time` AS DATE), day) "
+                    "AS `truncated_day_date` FROM `tests_event`"
                 )
                 add_single_result(
                     expected_date_trunc_sql,
@@ -459,7 +459,7 @@ class TestDatetimeExpressions(MockServerTestBase):
             (
                 "extracted_year",
                 ExtractYear("start_date"),
-                "SELECT EXTRACT(year FROM tests_event.start_date) AS extracted_year FROM tests_event",
+                "SELECT EXTRACT(year FROM `tests_event`.`start_date`) AS `extracted_year` FROM `tests_event`",
                 TypeCode.INT64,
                 "2026",
                 2026,
@@ -467,7 +467,7 @@ class TestDatetimeExpressions(MockServerTestBase):
             (
                 "extracted_week",
                 ExtractWeek("start_date"),
-                "SELECT EXTRACT(isoweek FROM tests_event.start_date) AS extracted_week FROM tests_event",
+                "SELECT EXTRACT(isoweek FROM `tests_event`.`start_date`) AS `extracted_week` FROM `tests_event`",
                 TypeCode.INT64,
                 "20",
                 20,
@@ -475,7 +475,7 @@ class TestDatetimeExpressions(MockServerTestBase):
             (
                 "extracted_iso_year",
                 ExtractIsoYear("start_date"),
-                "SELECT EXTRACT(isoyear FROM tests_event.start_date) AS extracted_iso_year FROM tests_event",
+                "SELECT EXTRACT(isoyear FROM `tests_event`.`start_date`) AS `extracted_iso_year` FROM `tests_event`",
                 TypeCode.INT64,
                 "2026",
                 2026,
@@ -483,7 +483,7 @@ class TestDatetimeExpressions(MockServerTestBase):
             (
                 "extracted_week_day",
                 ExtractWeekDay("start_date"),
-                "SELECT EXTRACT(dayofweek FROM tests_event.start_date) AS extracted_week_day FROM tests_event",
+                "SELECT EXTRACT(dayofweek FROM `tests_event`.`start_date`) AS `extracted_week_day` FROM `tests_event`",
                 TypeCode.INT64,
                 "6",
                 6,
@@ -491,7 +491,7 @@ class TestDatetimeExpressions(MockServerTestBase):
             (
                 "truncated_month",
                 TruncMonth("start_date"),
-                "SELECT DATE_TRUNC(CAST(tests_event.start_date AS DATE), month) AS truncated_month FROM tests_event",
+                "SELECT DATE_TRUNC(CAST(`tests_event`.`start_date` AS DATE), month) AS `truncated_month` FROM `tests_event`",
                 TypeCode.DATE,
                 "2026-05-01",
                 date(2026, 5, 1),
@@ -500,9 +500,9 @@ class TestDatetimeExpressions(MockServerTestBase):
                 "truncated_week",
                 TruncWeek("start_date"),
                 (
-                    "SELECT DATE_ADD(CAST(DATE_TRUNC(CAST(DATE_SUB(CAST(tests_event.start_date AS DATE), "
+                    "SELECT DATE_ADD(CAST(DATE_TRUNC(CAST(DATE_SUB(CAST(`tests_event`.`start_date` AS DATE), "
                     "INTERVAL 1 DAY) AS DATE), week) AS DATE), INTERVAL 1 DAY) "
-                    "AS truncated_week FROM tests_event"
+                    "AS `truncated_week` FROM `tests_event`"
                 ),
                 TypeCode.DATE,
                 "2026-05-11",
@@ -547,8 +547,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     tzinfo=new_york_timezone,
                 ),
                 (
-                    "SELECT TIMESTAMP_TRUNC(COALESCE(tests_event.start_time, @a0), day, @a1) "
-                    "AS truncated_day FROM tests_event"
+                    "SELECT TIMESTAMP_TRUNC(COALESCE(`tests_event`.`start_time`, @a0), day, @a1) "
+                    "AS `truncated_day` FROM `tests_event`"
                 ),
                 TypeCode.TIMESTAMP,
                 "2026-01-01T05:00:00Z",
@@ -564,8 +564,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                 ),
                 (
                     "SELECT TIMESTAMP_ADD(TIMESTAMP_TRUNC(TIMESTAMP_SUB("
-                    "COALESCE(tests_event.start_time, @a0), INTERVAL 1 DAY), week, @a1), "
-                    "INTERVAL 1 DAY) AS truncated_week FROM tests_event"
+                    "COALESCE(`tests_event`.`start_time`, @a0), INTERVAL 1 DAY), week, @a1), "
+                    "INTERVAL 1 DAY) AS `truncated_week` FROM `tests_event`"
                 ),
                 TypeCode.TIMESTAMP,
                 "2025-12-29T05:00:00Z",
@@ -581,8 +581,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     tzinfo=new_york_timezone,
                 ),
                 (
-                    "SELECT TIMESTAMP_TRUNC(COALESCE(tests_event.start_time, @a0), hour, @a1) "
-                    "AS truncated_hour_time FROM tests_event"
+                    "SELECT TIMESTAMP_TRUNC(COALESCE(`tests_event`.`start_time`, @a0), hour, @a1) "
+                    "AS `truncated_hour_time` FROM `tests_event`"
                 ),
                 TypeCode.TIMESTAMP,
                 "0001-01-01T10:00:00Z",
@@ -597,8 +597,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     tzinfo=new_york_timezone,
                 ),
                 (
-                    "SELECT DATE(COALESCE(tests_event.start_time, @a0), @a1) "
-                    "AS truncated_date FROM tests_event"
+                    "SELECT DATE(COALESCE(`tests_event`.`start_time`, @a0), @a1) "
+                    "AS `truncated_date` FROM `tests_event`"
                 ),
                 TypeCode.DATE,
                 "2026-01-01",
@@ -614,8 +614,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                 ),
                 (
                     "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-                    "COALESCE(tests_event.start_time, @a0), @a1)) "
-                    "AS truncated_time FROM tests_event"
+                    "COALESCE(`tests_event`.`start_time`, @a0), @a1)) "
+                    "AS `truncated_time` FROM `tests_event`"
                 ),
                 TypeCode.TIMESTAMP,
                 "2026-01-01T15:00:00Z",
@@ -630,8 +630,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                     tzinfo=tokyo_timezone,
                 ),
                 (
-                    "SELECT TIMESTAMP_TRUNC(TIMESTAMP_TRUNC(tests_event.start_time, day, @a0), "
-                    "hour, @a1) AS nested_trunc FROM tests_event"
+                    "SELECT TIMESTAMP_TRUNC(TIMESTAMP_TRUNC(`tests_event`.`start_time`, day, @a0), "
+                    "hour, @a1) AS `nested_trunc` FROM `tests_event`"
                 ),
                 TypeCode.TIMESTAMP,
                 "2026-01-01T05:00:00Z",
@@ -644,8 +644,8 @@ class TestDatetimeExpressions(MockServerTestBase):
                 ExtractHour(TruncTime("start_time", tzinfo=new_york_timezone)),
                 (
                     "SELECT EXTRACT(hour FROM TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-                    "tests_event.start_time, @a0)) AT TIME ZONE 'UTC') "
-                    "AS nested_extract_time FROM tests_event"
+                    "`tests_event`.`start_time`, @a0)) AT TIME ZONE 'UTC') "
+                    "AS `nested_extract_time` FROM `tests_event`"
                 ),
                 TypeCode.INT64,
                 "15",
@@ -677,10 +677,10 @@ class TestDatetimeExpressions(MockServerTestBase):
         new_york_timezone = zoneinfo.ZoneInfo("America/New_York")
 
         filter_sql = (
-            "SELECT tests_event.id AS id FROM tests_event WHERE ("
-            "DATE(tests_event.start_time, @a0) = @a1 AND "
-            "EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a2) = @a3 AND "
-            "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', tests_event.start_time, @a4)) >= @a5)"
+            "SELECT `tests_event`.`id` AS `id` FROM `tests_event` WHERE ("
+            "DATE(`tests_event`.`start_time`, @a0) = @a1 AND "
+            "EXTRACT(hour FROM `tests_event`.`start_time` AT TIME ZONE @a2) = @a3 AND "
+            "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', `tests_event`.`start_time`, @a4)) >= @a5)"
         )
         add_single_result(filter_sql, "id", TypeCode.INT64, [("42",)])
         ids = list(
@@ -712,8 +712,8 @@ class TestDatetimeExpressions(MockServerTestBase):
         self.assertEqual(filter_request.param_types["a5"].code, TypeCode.TIMESTAMP)
 
         group_by_sql = (
-            "SELECT TIMESTAMP_TRUNC(tests_event.start_time, day, @a0) AS day, "
-            "COUNT(tests_event.id) AS event_count FROM tests_event GROUP BY 1"
+            "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time`, day, @a0) AS `day`, "
+            "COUNT(`tests_event`.`id`) AS `event_count` FROM `tests_event` GROUP BY 1"
         )
         add_result(
             group_by_sql,
@@ -769,8 +769,8 @@ class TestDatetimeExpressions(MockServerTestBase):
         self.assertEqual(group_by_request.param_types["a0"].code, TypeCode.STRING)
 
         dates_sql = (
-            "SELECT DISTINCT DATE_TRUNC(CAST(tests_event.start_time AS DATE), day) "
-            "AS datefield FROM tests_event WHERE tests_event.start_time IS NOT NULL "
+            "SELECT DISTINCT DATE_TRUNC(CAST(`tests_event`.`start_time` AS DATE), day) "
+            "AS `datefield` FROM `tests_event` WHERE `tests_event`.`start_time` IS NOT NULL "
             "ORDER BY 1 ASC"
         )
         add_single_result(dates_sql, "datefield", TypeCode.DATE, [("2026-01-01",)])
@@ -783,8 +783,8 @@ class TestDatetimeExpressions(MockServerTestBase):
         self.assertEqual(dict(dates_request.params), {})
 
         datetimes_sql = (
-            "SELECT DISTINCT TIMESTAMP_TRUNC(tests_event.start_time, hour, @a0) "
-            "AS datetimefield FROM tests_event WHERE tests_event.start_time IS NOT NULL "
+            "SELECT DISTINCT TIMESTAMP_TRUNC(`tests_event`.`start_time`, hour, @a0) "
+            "AS `datetimefield` FROM `tests_event` WHERE `tests_event`.`start_time` IS NOT NULL "
             "ORDER BY 1 ASC"
         )
         add_single_result(
@@ -811,7 +811,7 @@ class TestDatetimeExpressions(MockServerTestBase):
         )
         self.assertIn(
             "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-            "tests_event.start_time, America/New_York))",
+            "`tests_event`.`start_time`, America/New_York))",
             str(queryset.query),
         )
 
@@ -820,7 +820,7 @@ class TestDatetimeExpressions(MockServerTestBase):
         )
         self.assertIn(
             "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-            "tests_event.start_time, UTC%s))",
+            "`tests_event`.`start_time`, UTC%s))",
             str(percent_queryset.query),
         )
 
@@ -840,22 +840,22 @@ class TestDatetimeExpressions(MockServerTestBase):
         with connection.schema_editor(collect_sql=True) as editor:
             self.assertEqual(
                 time_constraint.constraint_sql(Event, editor),
-                "CONSTRAINT chk_event_start_time CHECK ("
-                "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', start_time, 'UTC')) "
+                "CONSTRAINT `chk_event_start_time` CHECK ("
+                "TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', `start_time`, 'UTC')) "
                 ">= TIMESTAMP '0001-01-01T09:00:00.000000Z')",
             )
             self.assertEqual(
                 injected_constraint.constraint_sql(Event, editor),
-                "CONSTRAINT chk_event_tz_escaped CHECK ("
-                "start_time >= (TIMESTAMP_TRUNC(start_time, day, "
+                "CONSTRAINT `chk_event_tz_escaped` CHECK ("
+                "`start_time` >= (TIMESTAMP_TRUNC(`start_time`, day, "
                 r"'UTC\'; DROP TABLE tests_event; --')))",
             )
         self.assertEqual(len(self.get_execute_sql_requests()), 0)
 
     def test_trunc_timefield_defaults_to_utc(self):
         sql = (
-            "SELECT TIMESTAMP_TRUNC(tests_event.start_time_of_day, hour, @a0) "
-            "AS truncated_hour FROM tests_event"
+            "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time_of_day`, hour, @a0) "
+            "AS `truncated_hour` FROM `tests_event`"
         )
         add_single_result(
             sql, "truncated_hour", TypeCode.TIMESTAMP, [("0001-01-01T10:00:00Z",)]
@@ -873,8 +873,8 @@ class TestDatetimeExpressions(MockServerTestBase):
 
     def test_extract_timefield_defaults_to_utc(self):
         sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time_of_day AT TIME ZONE 'UTC') "
-            "AS extracted_hour FROM tests_event"
+            "SELECT EXTRACT(hour FROM `tests_event`.`start_time_of_day` AT TIME ZONE 'UTC') "
+            "AS `extracted_hour` FROM `tests_event`"
         )
         add_single_result(sql, "extracted_hour", TypeCode.INT64, [("10",)])
         results = list(
@@ -889,7 +889,7 @@ class TestDatetimeExpressions(MockServerTestBase):
 
     @override_settings(USE_TZ=False)
     def test_cast_date_and_time_use_tz_false(self):
-        sql_date = "SELECT DATE(tests_event.start_time, @a0) AS truncated_date FROM tests_event"
+        sql_date = "SELECT DATE(`tests_event`.`start_time`, @a0) AS `truncated_date` FROM `tests_event`"
         add_single_result(sql_date, "truncated_date", TypeCode.DATE, [("2026-11-10",)])
         results_date = list(
             Event.objects.annotate(truncated_date=TruncDate("start_time")).values_list(
@@ -904,7 +904,7 @@ class TestDatetimeExpressions(MockServerTestBase):
 
         sql_time = (
             "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
-            "tests_event.start_time, @a0)) AS truncated_time FROM tests_event"
+            "`tests_event`.`start_time`, @a0)) AS `truncated_time` FROM `tests_event`"
         )
         add_single_result(
             sql_time, "truncated_time", TypeCode.TIMESTAMP, [("2026-11-10T12:00:00Z",)]
@@ -923,8 +923,8 @@ class TestDatetimeExpressions(MockServerTestBase):
     @override_settings(USE_TZ=False)
     def test_trunc_hour_use_tz_false(self):
         sql = (
-            "SELECT TIMESTAMP_TRUNC(tests_event.start_time, hour, @a0) "
-            "AS truncated_hour FROM tests_event"
+            "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time`, hour, @a0) "
+            "AS `truncated_hour` FROM `tests_event`"
         )
         add_single_result(
             sql, "truncated_hour", TypeCode.TIMESTAMP, [("2026-11-10T12:00:00Z",)]
@@ -946,8 +946,8 @@ class TestDatetimeExpressions(MockServerTestBase):
         # is specified on the expression. Our backend then defaults the timezone parameter to 'UTC'.
         fixed_offset_timezone = timezone.get_fixed_timezone(-300)
         sql_extract = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-            "AS extracted_hour FROM tests_event"
+            "SELECT EXTRACT(hour FROM `tests_event`.`start_time` AT TIME ZONE @a0) "
+            "AS `extracted_hour` FROM `tests_event`"
         )
         add_single_result(sql_extract, "extracted_hour", TypeCode.INT64, [("12",)])
         results_extract = list(
@@ -964,8 +964,8 @@ class TestDatetimeExpressions(MockServerTestBase):
         )
 
         sql_trunc = (
-            "SELECT TIMESTAMP_TRUNC(tests_event.start_time, hour, @a0) "
-            "AS truncated_hour FROM tests_event"
+            "SELECT TIMESTAMP_TRUNC(`tests_event`.`start_time`, hour, @a0) "
+            "AS `truncated_hour` FROM `tests_event`"
         )
         add_single_result(
             sql_trunc, "truncated_hour", TypeCode.TIMESTAMP, [("2026-11-10T12:00:00Z",)]
