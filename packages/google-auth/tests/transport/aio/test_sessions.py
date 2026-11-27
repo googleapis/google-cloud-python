@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import asyncio
+import datetime
 import http.client as http_client
 import json
 import threading
@@ -24,7 +25,7 @@ from aioresponses import aioresponses  # type: ignore
 
 import google.auth.credentials
 import google.auth.transport.requests
-from google.auth import crypt, jwt
+from google.auth import _helpers, crypt, jwt
 from google.auth.aio.credentials import AnonymousCredentials, Credentials
 from google.auth.aio.transport import (
     _DEFAULT_TIMEOUT_SECONDS,
@@ -385,6 +386,64 @@ class TestAsyncAuthorizedSession(object):
             tokens_by_url.setdefault(req_url, set()).add(token)
         # Concurrent requests to the same host share the cached token.
         assert len(tokens_by_url[target_url]) == 1
+
+    @pytest.mark.asyncio
+    async def test_request_non_default_universe_domain_service_account_401_retries(
+        self,
+    ):
+        """AsyncAuthorizedSession refreshes URL-derived JWT on 401 and retries."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        sync_credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        unauthorized_response = MockResponse(status_code=http_client.UNAUTHORIZED)
+        ok_response = MockResponse(status_code=http_client.OK)
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=30)]
+        responses_iter = iter([unauthorized_response, ok_response])
+
+        async def mock_auth_request(*args, **kwargs):
+            resp = next(responses_iter)
+            current_time[0] = real_now
+            return resp
+
+        auth_request = AsyncMock(side_effect=mock_auth_request)
+        mock_sync_request = Mock()
+        mock_sync_request.session = Mock()
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        with (
+            patch(
+                "google.auth.transport.requests.Request",
+                return_value=mock_sync_request,
+            ),
+            patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]),
+        ):
+            authed_session = sessions.AsyncAuthorizedSession(
+                sync_credentials, auth_request=auth_request
+            )
+            response = await authed_session.request("GET", target_url)
+            await authed_session.close()
+
+        assert response is ok_response
+        mock_sync_request.assert_not_called()
+        assert auth_request.call_count == 2
+        first_token = (
+            auth_request.call_args_list[0].args[3]["authorization"].split(" ", 1)[1]
+        )
+        second_token = (
+            auth_request.call_args_list[1].args[3]["authorization"].split(" ", 1)[1]
+        )
+        assert first_token != second_token
+        first_payload = jwt.decode(first_token, pytest.public_cert_bytes)
+        second_payload = jwt.decode(second_token, pytest.public_cert_bytes)
+        assert first_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["iat"] > first_payload["iat"]
 
     @pytest.mark.asyncio
     async def test_request_with_mock_service_account_credentials_still_refreshes(self):

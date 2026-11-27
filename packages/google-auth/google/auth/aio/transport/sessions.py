@@ -187,6 +187,15 @@ class _SyncCredentialsAdapter(Credentials):
     async def refresh(self, request):
         await self._refresh_shared()
 
+    async def _refresh_self_signed_jwt_for_url(self, url):
+        """Refreshes a URL-derived self-signed JWT if supported by wrapped credentials."""
+        refresh_for_url = getattr(
+            self._credentials, "_refresh_self_signed_jwt_for_url", None
+        )
+        if not callable(refresh_for_url):
+            return False
+        return await asyncio.to_thread(refresh_for_url, self._sync_request, url) is True
+
     @_helpers.copy_docstring(Credentials)
     async def before_request(self, request, method, url, headers):
         # _refresh_shared() calls self._credentials.refresh(), which does not
@@ -601,44 +610,54 @@ class AsyncAuthorizedSession:
                                                     )
                                         # Always increment so waiting tasks skip the check block
                                         self._mtls_check_counter += 1
-                        if self._refresh_lock is None:
-                            self._refresh_lock = asyncio.Lock()
+                        refreshed_url_jwt = isinstance(
+                            self._credentials, _SyncCredentialsAdapter
+                        ) and await self._credentials._refresh_self_signed_jwt_for_url(
+                            url
+                        )
+                        if not refreshed_url_jwt:
+                            if self._refresh_lock is None:
+                                self._refresh_lock = asyncio.Lock()
 
-                        async with self._refresh_lock:
-                            # Check if another task already refreshed credentials while we were waiting
-                            if self._refresh_counter > refresh_counter_at_error:
-                                _LOGGER.debug(
-                                    "Credentials were already refreshed by a concurrent task. Skipping duplicate refresh."
-                                )
-                            else:
-                                try:
-                                    await self._credentials.refresh(self._auth_request)
-                                except NotImplementedError:
+                            async with self._refresh_lock:
+                                # Check if another task already refreshed credentials while we were waiting
+                                if self._refresh_counter > refresh_counter_at_error:
                                     _LOGGER.debug(
-                                        "Credentials do not implement refresh()."
+                                        "Credentials were already refreshed by a concurrent task. Skipping duplicate refresh."
                                     )
-                                    # A retry only helps when an mTLS reconfiguration
-                                    # occurred for this mTLS endpoint. Short-circuit on
-                                    # non-mTLS endpoints first so that a concurrent
-                                    # rotation (which bumps the session-wide counter)
-                                    # cannot trigger a spurious retry here.
-                                    if (
-                                        not is_mtls_endpoint
-                                        or self._mtls_reconfig_counter
-                                        <= reconfig_counter_at_error
-                                    ):
-                                        return response
-                                except (
-                                    exceptions.RefreshError,
-                                    getattr(exceptions, "InvalidOperation", Exception),
-                                ) as e:
-                                    _LOGGER.debug(
-                                        "Credential refresh failed, returning 401 response. Error: %s",
-                                        e,
-                                    )
-                                    return response
                                 else:
-                                    self._refresh_counter += 1
+                                    try:
+                                        await self._credentials.refresh(
+                                            self._auth_request
+                                        )
+                                    except NotImplementedError:
+                                        _LOGGER.debug(
+                                            "Credentials do not implement refresh()."
+                                        )
+                                        # A retry only helps when an mTLS reconfiguration
+                                        # occurred for this mTLS endpoint. Short-circuit on
+                                        # non-mTLS endpoints first so that a concurrent
+                                        # rotation (which bumps the session-wide counter)
+                                        # cannot trigger a spurious retry here.
+                                        if (
+                                            not is_mtls_endpoint
+                                            or self._mtls_reconfig_counter
+                                            <= reconfig_counter_at_error
+                                        ):
+                                            return response
+                                    except (
+                                        exceptions.RefreshError,
+                                        getattr(
+                                            exceptions, "InvalidOperation", Exception
+                                        ),
+                                    ) as e:
+                                        _LOGGER.debug(
+                                            "Credential refresh failed, returning 401 response. Error: %s",
+                                            e,
+                                        )
+                                        return response
+                                    else:
+                                        self._refresh_counter += 1
 
                         if is_streaming:
                             return response

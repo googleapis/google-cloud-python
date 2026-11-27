@@ -519,7 +519,9 @@ class Credentials(
             host = f"[{host}]"
         return "https://{}/".format(host)
 
-    def _get_self_signed_jwt_for_audience(self, request, audience):
+    def _get_self_signed_jwt_for_audience(
+        self, request, audience, *, force_refresh=False
+    ):
         """Returns a valid self-signed JWT for ``audience`` from the LRU cache."""
         # Hold the lock across lookup, validity check, and refresh because
         # _cache.LRUCache mutates ordering on reads and jwt.Credentials.refresh()
@@ -532,9 +534,27 @@ class Credentials(
                     self, audience
                 )
                 self._url_jwt_credentials_cache[audience] = jwt_credentials
-            if not jwt_credentials.valid:
+            if force_refresh or not jwt_credentials.valid:
                 jwt_credentials.refresh(request)
             return _helpers.from_bytes(jwt_credentials.token)
+
+    def _refresh_self_signed_jwt_for_url(self, request, url):
+        """Refreshes the cached URL-derived self-signed JWT for ``url`` if applicable.
+
+        Args:
+            request (google.auth.transport.Request): The object used to make
+                HTTP requests.
+            url (Optional[str]): The request's URI.
+
+        Returns:
+            bool: ``True`` if ``url`` uses a URL-derived self-signed JWT and
+                its cached token was refreshed; ``False`` otherwise.
+        """
+        audience = self._derive_self_signed_jwt_audience(url)
+        if audience is None:
+            return False
+        self._get_self_signed_jwt_for_audience(request, audience, force_refresh=True)
+        return True
 
     @_helpers.copy_docstring(credentials.Credentials)
     def before_request(self, request, method, url, headers):
