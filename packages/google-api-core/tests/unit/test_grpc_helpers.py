@@ -13,8 +13,10 @@
 # limitations under the License.
 
 import copy
+import datetime
 import gc
 import inspect
+import logging
 import threading
 import time
 import weakref
@@ -31,9 +33,24 @@ except ImportError:  # pragma: NO COVER
     pytest.skip("No GRPC", allow_module_level=True)
 
 import google.auth.credentials
+import google.auth.exceptions
+import google.auth.transport._mtls_helper
+import google.auth.transport.requests
 from google.longrunning import operations_pb2
 
 from google.api_core import exceptions, grpc_helpers
+
+try:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+except ImportError:  # pragma: NO COVER
+    x509 = None  # type: ignore[assignment]
+
+_REAL_MTLS_CERT_MANAGER = getattr(
+    google.auth.transport._mtls_helper, "_MtlsCertManager", None
+)
 
 
 def test__patch_callable_name():
@@ -2320,3 +2337,430 @@ class Test_RotatingGrpcChannel:
         )
         with pytest.raises(AttributeError):
             uninitialized.custom_attr
+
+
+def _generate_self_signed_pem_pair():
+    """Generate an ephemeral self-signed ECDSA cert/key PEM pair in memory."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test-client")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=1))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .sign(key, hashes.SHA256())
+    )
+    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
+    key_pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    return cert_pem, key_pem
+
+
+class _FakeMtlsCertManager:
+    """Stands in for google-auth's _MtlsCertManager on releases that lack it."""
+
+    # Returned by default discovery when client_cert_source is None.
+    default_cert_source = None
+
+    def __init__(self, client_cert_source=None):
+        self.client_cert_source = client_cert_source
+        self.generation_id = 0
+        self._cert_and_key = (None, None)
+
+    def get_credential_snapshot(self):
+        return (*self._cert_and_key, self.generation_id)
+
+    def refresh(self):
+        source = self.client_cert_source or type(self).default_cert_source
+        if source is None:
+            return False
+        self._cert_and_key = source()
+        self.generation_id += 1
+        return True
+
+
+@pytest.fixture
+def fake_cert_manager(monkeypatch):
+    monkeypatch.setattr(
+        "google.auth.transport._mtls_helper._MtlsCertManager",
+        _FakeMtlsCertManager,
+        raising=False,
+    )
+    return _FakeMtlsCertManager
+
+
+@pytest.fixture
+def ambient_mtls():
+    # create=True: older google-auth releases lack should_use_client_cert.
+    with mock.patch(
+        "google.auth.transport.mtls.should_use_client_cert",
+        return_value=True,
+        create=True,
+    ) as should_use_client_cert:
+        yield should_use_client_cert
+
+
+class TestCreateChannelMtlsRotation:
+    @pytest.mark.parametrize(
+        "ssl_credentials,support_rotation,message",
+        [
+            (None, True, "Using client_cert_source with Direct Path"),
+            (None, False, "Using client_cert_source with Direct Path"),
+            (mock.sentinel.ssl_credentials, True, "Using ssl_credentials with Direct"),
+        ],
+    )
+    def test_direct_path_rejects_mtls_arguments(
+        self, ssl_credentials, support_rotation, message
+    ):
+        cert_source = mock.Mock()
+        with pytest.raises(ValueError, match=message):
+            grpc_helpers.create_channel(
+                "example.com:443",
+                ssl_credentials=ssl_credentials,
+                attempt_direct_path=True,
+                client_cert_source=cert_source,
+                support_mtls_channel_rotation=support_rotation,
+            )
+        cert_source.assert_not_called()
+
+    def test_direct_path_ignores_ambient_mtls(self, ambient_mtls):
+        with mock.patch("grpc.secure_channel") as secure_channel:
+            channel = grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                attempt_direct_path=True,
+            )
+
+        assert channel is secure_channel.return_value
+        ambient_mtls.assert_not_called()
+
+    def test_direct_path_interconnect_ignores_client_cert_source(self):
+        cert_source = mock.Mock()
+        with mock.patch("grpc.secure_channel") as secure_channel:
+            channel = grpc_helpers.create_channel(
+                "storage-direct.googleapis.com:443",
+                credentials=mock.sentinel.credentials,
+                attempt_direct_path_xds_over_interconnect=True,
+                client_cert_source=cert_source,
+            )
+
+        assert channel is secure_channel.return_value
+        cert_source.assert_not_called()
+
+    def test_explicit_ssl_credentials_ignore_client_cert_source(self):
+        cert_source = mock.Mock()
+        with (
+            mock.patch("grpc.composite_channel_credentials") as composite,
+            mock.patch("grpc.secure_channel") as secure_channel,
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                ssl_credentials=mock.sentinel.ssl_credentials,
+                client_cert_source=cert_source,
+            )
+
+        assert channel is secure_channel.return_value
+        cert_source.assert_not_called()
+        composite.assert_called_once_with(mock.sentinel.ssl_credentials, mock.ANY)
+
+    def test_rotation_opt_out_uses_static_client_cert(self):
+        cert_source = mock.Mock(return_value=(b"cert", b"key"))
+        with (
+            mock.patch("grpc.ssl_channel_credentials") as ssl_creds,
+            mock.patch("grpc.composite_channel_credentials") as composite,
+            mock.patch("grpc.secure_channel") as secure_channel,
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                client_cert_source=cert_source,
+                support_mtls_channel_rotation=False,
+            )
+
+        assert channel is secure_channel.return_value
+        ssl_creds.assert_called_once_with(certificate_chain=b"cert", private_key=b"key")
+        composite.assert_called_once_with(ssl_creds.return_value, mock.ANY)
+
+    def test_rotation_opt_out_ignores_ambient_mtls(self, ambient_mtls):
+        with (
+            mock.patch("grpc.compute_engine_channel_credentials") as plain_tls,
+            mock.patch("grpc.secure_channel") as secure_channel,
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                support_mtls_channel_rotation=False,
+            )
+
+        assert channel is secure_channel.return_value
+        ambient_mtls.assert_not_called()
+        plain_tls.assert_called_once_with(mock.ANY)
+
+    def test_missing_should_use_client_cert_means_no_mtls(self, monkeypatch):
+        monkeypatch.delattr(
+            "google.auth.transport.mtls.should_use_client_cert", raising=False
+        )
+        with (
+            mock.patch("grpc.compute_engine_channel_credentials") as plain_tls,
+            mock.patch("grpc.secure_channel") as secure_channel,
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443", credentials=mock.sentinel.credentials
+            )
+
+        assert channel is secure_channel.return_value
+        plain_tls.assert_called_once_with(mock.ANY)
+
+    def test_old_google_auth_uses_static_client_cert(self, monkeypatch, caplog):
+        monkeypatch.delattr(
+            "google.auth.transport._mtls_helper._MtlsCertManager", raising=False
+        )
+        cert_source = mock.Mock(return_value=(b"cert", b"key"))
+        with (
+            mock.patch("grpc.ssl_channel_credentials") as ssl_creds,
+            mock.patch("grpc.composite_channel_credentials") as composite,
+            mock.patch("grpc.secure_channel") as secure_channel,
+            caplog.at_level(logging.WARNING, logger="google.api_core.grpc_helpers"),
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                client_cert_source=cert_source,
+            )
+
+        assert channel is secure_channel.return_value
+        ssl_creds.assert_called_once_with(certificate_chain=b"cert", private_key=b"key")
+        composite.assert_called_once_with(ssl_creds.return_value, mock.ANY)
+        assert "Upgrade google-auth" in caplog.text
+
+    @pytest.mark.parametrize(
+        "is_mtls,channel_credentials_factory,warning_count",
+        [
+            (True, "grpc.composite_channel_credentials", 1),
+            (False, "grpc.compute_engine_channel_credentials", 0),
+        ],
+    )
+    def test_old_google_auth_ambient_mtls(
+        self,
+        ambient_mtls,
+        monkeypatch,
+        caplog,
+        is_mtls,
+        channel_credentials_factory,
+        warning_count,
+    ):
+        monkeypatch.delattr(
+            "google.auth.transport._mtls_helper._MtlsCertManager", raising=False
+        )
+        with (
+            mock.patch(
+                "google.auth.transport.grpc.SslCredentials",
+                return_value=mock.Mock(is_mtls=is_mtls),
+            ),
+            mock.patch(channel_credentials_factory) as channel_credentials,
+            mock.patch("grpc.secure_channel") as secure_channel,
+            caplog.at_level(logging.WARNING, logger="google.api_core.grpc_helpers"),
+        ):
+            grpc_helpers.create_channel(
+                "example.com:443", credentials=mock.sentinel.credentials
+            )
+
+        secure_channel.assert_called_once_with(
+            "example.com:443", channel_credentials.return_value, compression=None
+        )
+        assert caplog.text.count("Upgrade google-auth") == warning_count
+
+    def test_rotating_channel_rebuilds_with_current_cert(self, fake_cert_manager):
+        certs = iter([(b"cert1", b"key1"), (b"cert2", b"key2")])
+        generation_at_plugin_init = []
+
+        def record_generation(*args, cert_manager, **kwargs):
+            generation_at_plugin_init.append(cert_manager.generation_id)
+            return mock.DEFAULT
+
+        with (
+            mock.patch(
+                "google.auth.transport.grpc.AuthMetadataPlugin",
+                side_effect=record_generation,
+            ) as plugin,
+            mock.patch("grpc.metadata_call_credentials") as call_creds,
+            mock.patch("grpc.ssl_channel_credentials") as ssl_creds,
+            mock.patch("grpc.composite_channel_credentials") as composite,
+            mock.patch(
+                "grpc.secure_channel",
+                side_effect=[mock.sentinel.channel1, mock.sentinel.channel2],
+            ) as secure_channel,
+        ):
+            channel = grpc_helpers.create_channel(
+                "storage-direct.googleapis.com:443",
+                credentials=mock.sentinel.credentials,
+                compression=grpc.Compression.Gzip,
+                client_cert_source=lambda: next(certs),
+                options=(("grpc.keepalive_time_ms", 1000),),
+            )
+            cert_manager = channel._cert_manager
+            cert_manager.refresh()
+            channel.swap_channel()
+
+        assert isinstance(channel, grpc_helpers._RotatingGrpcChannel)
+        assert channel.channel is mock.sentinel.channel2
+        # The first certificate is loaded before AuthMetadataPlugin is built.
+        assert generation_at_plugin_init == [1]
+        assert plugin.call_args.kwargs["cert_manager"] is cert_manager
+        assert ssl_creds.call_args_list == [
+            mock.call(certificate_chain=b"cert1", private_key=b"key1"),
+            mock.call(certificate_chain=b"cert2", private_key=b"key2"),
+        ]
+        # Every rebuilt channel reuses the same call credentials.
+        call_creds.assert_called_once_with(plugin.return_value)
+        assert (
+            composite.call_args_list
+            == [mock.call(ssl_creds.return_value, call_creds.return_value)] * 2
+        )
+        assert (
+            secure_channel.call_args_list
+            == [
+                mock.call(
+                    "storage.googleapis.com:443",
+                    composite.return_value,
+                    compression=grpc.Compression.Gzip,
+                    options=(("grpc.keepalive_time_ms", 1000),),
+                )
+            ]
+            * 2
+        )
+
+    def test_ambient_mtls_uses_default_cert(
+        self, ambient_mtls, fake_cert_manager, monkeypatch
+    ):
+        monkeypatch.setattr(
+            fake_cert_manager, "default_cert_source", lambda: (b"cert", b"key")
+        )
+        with (
+            mock.patch("google.auth.transport.grpc.AuthMetadataPlugin"),
+            mock.patch("grpc.metadata_call_credentials"),
+            mock.patch("grpc.ssl_channel_credentials") as ssl_creds,
+            mock.patch("grpc.composite_channel_credentials"),
+            mock.patch("grpc.secure_channel"),
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443", credentials=mock.sentinel.credentials
+            )
+
+        assert isinstance(channel, grpc_helpers._RotatingGrpcChannel)
+        assert channel._cert_manager.client_cert_source is None
+        ssl_creds.assert_called_once_with(certificate_chain=b"cert", private_key=b"key")
+
+    def test_ambient_mtls_without_default_cert_uses_plain_tls(
+        self, ambient_mtls, fake_cert_manager
+    ):
+        with (
+            mock.patch("grpc.compute_engine_channel_credentials") as plain_tls,
+            mock.patch("grpc.secure_channel") as secure_channel,
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443", credentials=mock.sentinel.credentials
+            )
+
+        assert channel is secure_channel.return_value
+        plain_tls.assert_called_once_with(mock.ANY)
+
+    def test_initial_client_cert_error_raises_mutual_tls_channel_error(
+        self, fake_cert_manager
+    ):
+        error = google.auth.exceptions.ClientCertError("broken cert")
+        with pytest.raises(
+            google.auth.exceptions.MutualTLSChannelError, match="broken cert"
+        ) as exc_info:
+            grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                client_cert_source=mock.Mock(side_effect=error),
+            )
+        assert exc_info.value.__cause__ is error
+
+    @pytest.mark.parametrize(
+        "request_kwargs,plugin_kwargs",
+        [
+            # Request and AuthMetadataPlugin both accept cert_manager.
+            (
+                {"cert_manager"},
+                {"default_host", "suppress_metrics_header", "cert_manager"},
+            ),
+            # Only Request accepts cert_manager.
+            ({"cert_manager"}, {"default_host", "suppress_metrics_header"}),
+            # Neither accepts cert_manager or suppress_metrics_header.
+            (set(), {"default_host"}),
+        ],
+    )
+    def test_falls_back_when_google_auth_rejects_keyword(
+        self, fake_cert_manager, request_kwargs, plugin_kwargs
+    ):
+        def accepting(supported_kwargs, result):
+            def factory(*args, **kwargs):
+                if not kwargs.keys() <= supported_kwargs:
+                    raise TypeError("unexpected keyword argument")
+                return result
+
+            return factory
+
+        with (
+            mock.patch(
+                "google.auth.transport.requests.Request",
+                side_effect=accepting(request_kwargs, mock.sentinel.request),
+            ) as request,
+            mock.patch(
+                "google.auth.transport.grpc.AuthMetadataPlugin",
+                side_effect=accepting(plugin_kwargs, mock.sentinel.plugin),
+            ) as plugin,
+            mock.patch("grpc.metadata_call_credentials"),
+            mock.patch("grpc.composite_channel_credentials"),
+            mock.patch("grpc.secure_channel"),
+        ):
+            grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                client_cert_source=lambda: (b"cert", b"key"),
+            )
+
+        assert set(request.call_args.kwargs) == request_kwargs
+        assert plugin.call_args.args == (
+            mock.sentinel.credentials,
+            mock.sentinel.request,
+        )
+        assert set(plugin.call_args.kwargs) == plugin_kwargs
+
+    @pytest.mark.skipif(
+        _REAL_MTLS_CERT_MANAGER is None or x509 is None,
+        reason="requires google-auth with _MtlsCertManager and cryptography",
+    )
+    def test_real_cert_manager_is_shared_with_request(self):
+        cert, key = _generate_self_signed_pem_pair()
+        # AuthMetadataPlugin is mocked because it does not accept cert_manager yet.
+        with (
+            mock.patch("google.auth.transport.grpc.AuthMetadataPlugin") as plugin,
+            mock.patch("grpc.metadata_call_credentials"),
+            mock.patch("grpc.composite_channel_credentials"),
+            mock.patch("grpc.secure_channel"),
+        ):
+            channel = grpc_helpers.create_channel(
+                "example.com:443",
+                credentials=mock.sentinel.credentials,
+                client_cert_source=lambda: (cert, key),
+            )
+
+        cert_manager = channel._cert_manager
+        assert isinstance(cert_manager, _REAL_MTLS_CERT_MANAGER)
+        assert cert_manager.get_credential_snapshot() == (cert, key, 1)
+        request = plugin.call_args.args[1]
+        assert isinstance(request, google.auth.transport.requests.Request)
+        assert request._cert_manager is cert_manager
+        assert plugin.call_args.kwargs["cert_manager"] is cert_manager
