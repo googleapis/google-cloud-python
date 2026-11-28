@@ -111,7 +111,7 @@ def scrub_referencing_databases(to_scrub, db_list):
     for db_name in db_list:
         db = to_scrub.database(db_name.split("/")[-1])
         try:
-            retry_429_503(db.delete)()
+            retry_429_503(db.drop)()
         except exceptions.NotFound:  # lost the race
             pass
 
@@ -127,25 +127,28 @@ def scrub_instance_backups(to_scrub):
                 retry_429_503(bkp.delete)()
             except exceptions.NotFound:  # lost the race
                 pass
-    except exceptions.MethodNotImplemented:
-        # The CI emulator raises 501:  local versions seem fine.
+    except (exceptions.MethodNotImplemented, exceptions.NotFound):
+        # The CI emulator raises 501, and NotFound means the instance is gone.
         pass
 
 
 def scrub_instance_ignore_not_found(to_scrub):
     """Helper for func:`cleanup_old_instances`"""
-    scrub_instance_backups(to_scrub)
+    try:
+        for database_pb in to_scrub.list_databases():
+            db = to_scrub.database(database_pb.name.split("/")[-1])
+            try:
+                db.reload()
+                if db.enable_drop_protection:
+                    db.enable_drop_protection = False
+                    operation = db.update(["enable_drop_protection"])
+                    operation.result(DATABASE_OPERATION_TIMEOUT_IN_SECONDS)
+            except exceptions.NotFound:
+                pass
+    except exceptions.NotFound:
+        return
 
-    for database_pb in to_scrub.list_databases():
-        db = to_scrub.database(database_pb.name.split("/")[-1])
-        db.reload()
-        try:
-            if db.enable_drop_protection:
-                db.enable_drop_protection = False
-                operation = db.update(["enable_drop_protection"])
-                operation.result(DATABASE_OPERATION_TIMEOUT_IN_SECONDS)
-        except exceptions.NotFound:
-            pass
+    scrub_instance_backups(to_scrub)
 
     try:
         retry_429_503(to_scrub.delete)()
@@ -161,7 +164,10 @@ def cleanup_old_instances(spanner_client):
         instance = instance_mod.Instance.from_pb(instance_pb, spanner_client)
 
         if "created" in instance.labels:
-            create_time = int(instance.labels["created"])
+            try:
+                create_time = int(instance.labels["created"])
+            except ValueError:
+                continue
 
             if create_time <= cutoff:
                 scrub_instance_ignore_not_found(instance)
@@ -193,6 +199,14 @@ def cleanup_stale_databases(
                 except exceptions.GoogleAPIError:
                     # Ignore other API errors during cleanup
                     pass
+
+
+def systest_instance_labels():
+    """Return standard labels so stale system-test instances are swept."""
+    return {
+        "python-spanner-systests": "true",
+        "created": str(int(time.time())),
+    }
 
 
 def unique_id(prefix, separator="-"):

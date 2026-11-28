@@ -77,7 +77,11 @@ def test_create_instance(
     instance_operation_timeout,
 ):
     alt_instance_id = _helpers.unique_id("new")
-    instance = spanner_client.instance(alt_instance_id, instance_config.name)
+    instance = spanner_client.instance(
+        alt_instance_id,
+        instance_config.name,
+        labels=_helpers.systest_instance_labels(),
+    )
     operation = instance.create()
     # Make sure this instance gets deleted after the test case.
     instances_to_delete.append(instance)
@@ -106,6 +110,7 @@ def test_create_instance_with_processing_units(
         instance_id=alt_instance_id,
         configuration_name=instance_config.name,
         processing_units=processing_units,
+        labels=_helpers.systest_instance_labels(),
     )
     operation = instance.create()
     # Make sure this instance gets deleted after the test case.

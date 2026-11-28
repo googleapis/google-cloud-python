@@ -14,7 +14,6 @@
 
 import datetime
 import os
-import time
 
 import pytest
 
@@ -209,8 +208,7 @@ def shared_instance(
     if _helpers.CREATE_INSTANCE:
         from google.cloud.spanner_admin_instance_v1.types import spanner_instance_admin
 
-        create_time = str(int(time.time()))
-        labels = {"python-spanner-systests": "true", "created": create_time}
+        labels = _helpers.systest_instance_labels()
 
         request = spanner_instance_admin.CreateInstanceRequest(
             parent=spanner_client.project_name,
@@ -223,25 +221,23 @@ def shared_instance(
                 edition=spanner_instance_admin.Instance.Edition.ENTERPRISE,
             ),
         )
-        created_op = _helpers.retry_429_503(
-            spanner_client.instance_admin_api.create_instance
-        )(request=request)
-        created_op.result(instance_operation_timeout)  # block until completion
-
         instance = spanner_client.instance(
             shared_instance_id, instance_config.name, labels=labels
         )
-
+        created_op = _helpers.retry_429_503(
+            spanner_client.instance_admin_api.create_instance
+        )(request=request)
+        try:
+            created_op.result(instance_operation_timeout)  # block until completion
+            _helpers.cleanup_stale_databases(instance)
+            yield instance
+        finally:
+            _helpers.scrub_instance_ignore_not_found(instance)
     else:  # reuse existing instance
         instance = spanner_client.instance(shared_instance_id)
         instance.reload()
-
-    _helpers.cleanup_stale_databases(instance)
-
-    yield instance
-
-    if _helpers.CREATE_INSTANCE:
-        _helpers.retry_429_503(instance.delete)()
+        _helpers.cleanup_stale_databases(instance)
+        yield instance
 
 
 @pytest.fixture(scope="session")
