@@ -168,11 +168,20 @@ class TimeArray(core.BaseDatetimeArray):
             )  # Integers are stored with nanosecond precision.
             return x.astype(_NP_BOX_DTYPE).item().time()
 
-    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", _NP_DTYPE}
+    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", "<m8[ns]"}
 
     def astype(self, dtype, copy=True):
-        deltas = self._ndarray - _NPEPOCH
         stype = str(dtype)
+        if stype.startswith("datetime"):
+            if stype == "datetime" or stype == "datetime64":
+                dtype = self._ndarray.dtype
+            return self._ndarray.astype(dtype, copy=copy)
+        elif stype.startswith("<M8"):
+            if stype == "<M8":
+                dtype = self._ndarray.dtype
+            return self._ndarray.astype(dtype, copy=copy)
+
+        deltas = self._ndarray - _NPEPOCH
         if stype in self.__return_deltas:
             return deltas
         elif stype.startswith("timedelta64[") or stype.startswith("<m8["):
