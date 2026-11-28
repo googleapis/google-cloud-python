@@ -469,12 +469,17 @@ def test_astype_copy(dtype):
     [
         ("<M8[ns]", True),
         ("<M8", True),
+        ("=M8[ns]", True),
+        ("M8[ns]", True),
+        ("M8", True),
         ("datetime64[ns]", True),
         ("datetime64", True),
         ("datetime", True),
         ("<M8[us]", False),
         ("<M8[ms]", False),
         ("<M8[s]", False),
+        ("=M8[us]", False),
+        ("M8[us]", False),
         ("datetime64[us]", False),
         ("datetime64[ms]", False),
         ("datetime64[s]", False),
@@ -493,7 +498,9 @@ def test_asdatetime(array_dtype, dtype, same):
         b = a.astype(dt, copy=copy)
         assert b is not a._ndarray
         target_np_dtype = (
-            a._ndarray.dtype if dt in ("datetime", "datetime64", "<M8") else dt
+            a._ndarray.dtype
+            if dt in ("datetime", "datetime64", "<M8", "=M8", "M8")
+            else dt
         )
         np.testing.assert_array_equal(b[:2], a._ndarray[:2].astype(target_np_dtype))
         assert pd.isna(b[2]) and str(b[2]) == "NaT"

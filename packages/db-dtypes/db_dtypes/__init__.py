@@ -172,19 +172,16 @@ class TimeArray(core.BaseDatetimeArray):
 
     def astype(self, dtype, copy=True):
         stype = str(dtype)
-        if stype.startswith("datetime"):
-            if stype == "datetime" or stype == "datetime64":
-                dtype = self._ndarray.dtype
-            return self._ndarray.astype(dtype, copy=copy)
-        elif stype.startswith("<M8"):
-            if stype == "<M8":
+        clean_stype = stype.lstrip("<>=|")
+        if stype.startswith("datetime") or clean_stype.startswith("M8"):
+            if stype in ("datetime", "datetime64") or clean_stype == "M8":
                 dtype = self._ndarray.dtype
             return self._ndarray.astype(dtype, copy=copy)
 
         deltas = self._ndarray - _NPEPOCH
-        if stype in self.__return_deltas:
+        if stype in self.__return_deltas or clean_stype in ("m8", "m8[ns]"):
             return deltas
-        elif stype.startswith("timedelta64[") or stype.startswith("<m8["):
+        elif stype.startswith("timedelta64[") or clean_stype.startswith("m8["):
             return deltas.astype(dtype, copy=False)
         else:
             return super().astype(dtype, copy=copy)
@@ -301,12 +298,9 @@ class DateArray(core.BaseDatetimeArray):
 
     def astype(self, dtype, copy=True):
         stype = str(dtype)
-        if stype.startswith("datetime"):
-            if stype == "datetime" or stype == "datetime64":
-                dtype = self._ndarray.dtype
-            return self._ndarray.astype(dtype, copy=copy)
-        elif stype.startswith("<M8"):
-            if stype == "<M8":
+        clean_stype = stype.lstrip("<>=|")
+        if stype.startswith("datetime") or clean_stype.startswith("M8"):
+            if stype in ("datetime", "datetime64") or clean_stype == "M8":
                 dtype = self._ndarray.dtype
             return self._ndarray.astype(dtype, copy=copy)
 
