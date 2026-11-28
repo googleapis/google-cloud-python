@@ -47,7 +47,7 @@ class SystemTestRunner:
         if os.getenv(BIGTABLE_EMULATOR):
             return
 
-        clear_stale_instances(project_id, "python-bigtable-tests", older_than_days=1)
+        clear_stale_instances(project_id, older_than_days=1)
 
     @pytest.fixture(scope="session")
     def init_table_id(self, start_timestamp):
