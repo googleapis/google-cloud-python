@@ -405,7 +405,7 @@ def _pb_timestamp_to_datetime(timestamp_pb):
     :returns: A UTC datetime object converted from a protobuf timestamp.
     """
     return _EPOCH + datetime.timedelta(
-        seconds=timestamp_pb.seconds, microseconds=(timestamp_pb.nanos / 1000.0)
+        seconds=timestamp_pb.seconds, microseconds=(timestamp_pb.nanos // 1000)
     )
 
 

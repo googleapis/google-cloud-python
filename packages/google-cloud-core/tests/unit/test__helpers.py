@@ -536,6 +536,23 @@ class Test__pb_timestamp_to_datetime(unittest.TestCase):
         timestamp = Timestamp(seconds=61, nanos=1234000)
         self.assertEqual(self._call_fut(timestamp), dt_stamp)
 
+    def test_nanos_are_truncated_not_rounded(self):
+        import datetime
+        from google.protobuf.timestamp_pb2 import Timestamp
+        from google.cloud._helpers import UTC
+
+        timestamp = Timestamp(seconds=0, nanos=123456789)
+        expected = datetime.datetime(
+            1970, 1, 1, 0, 0, 0, microsecond=123456, tzinfo=UTC
+        )
+        self.assertEqual(self._call_fut(timestamp), expected)
+
+        timestamp = Timestamp(seconds=0, nanos=999999999)
+        expected = datetime.datetime(
+            1970, 1, 1, 0, 0, 0, microsecond=999999, tzinfo=UTC
+        )
+        self.assertEqual(self._call_fut(timestamp), expected)
+
 
 class Test__from_any_pb(unittest.TestCase):
     def _call_fut(self, pb_type, any_pb):
