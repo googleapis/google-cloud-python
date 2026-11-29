@@ -623,6 +623,11 @@ class TestSpannerDialect(fixtures.TestBase):
         assert dialect.has_table(mock_connection, "my_table") is False
         mock_connection.close.assert_not_called()
 
+        with pytest.raises(NoSuchTableError, match=r"\.missing_view"):
+            dialect.get_view_definition(mock_connection, "missing_view")
+
+        mock_connection.close.assert_not_called()
+
     def test_engine_to_connection_nested_calls_open_and_close_once(self):
         """Test nested decorated calls reuse the opened connection and close once."""
         dialect = SpannerDialect()
