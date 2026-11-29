@@ -12,12 +12,75 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import time
+
 import pytest
+from google.api_core import exceptions
 
 from google.cloud import spanner_v1
 from google.cloud.spanner_admin_database_v1 import DatabaseDialect
+from google.cloud.spanner_v1._async import instance as async_instance_mod
 
 from .. import _helpers
+
+
+async def _scrub_instance_ignore_not_found(to_scrub):
+    """Delete backups, disable DB drop protection, and delete an async instance."""
+    try:
+        async for database_pb in await to_scrub.list_databases():
+            db = await to_scrub.database(database_pb.name.split("/")[-1])
+            try:
+                await db.reload()
+                if db.enable_drop_protection:
+                    db.enable_drop_protection = False
+                    operation = await db.update(["enable_drop_protection"])
+                    await operation.result(
+                        _helpers.DATABASE_OPERATION_TIMEOUT_IN_SECONDS
+                    )
+            except exceptions.NotFound:
+                pass
+    except exceptions.NotFound:
+        return
+
+    try:
+        async for backup_pb in await to_scrub.list_backups():
+            for db_name in backup_pb.referencing_databases:
+                db = await to_scrub.database(db_name.split("/")[-1])
+                try:
+                    await db.drop()
+                except exceptions.NotFound:
+                    pass
+            try:
+                await to_scrub._client.database_admin_api.delete_backup(
+                    name=backup_pb.name
+                )
+            except exceptions.NotFound:
+                pass
+    except (exceptions.MethodNotImplemented, exceptions.NotFound):
+        pass
+
+    try:
+        await to_scrub.delete()
+    except exceptions.NotFound:
+        pass
+
+
+async def _cleanup_old_instances(spanner_client):
+    """Sweep stale labeled system-test instances older than 3 hours."""
+    cutoff = int(time.time()) - 3 * 60 * 60
+    instance_filter = "labels.python-spanner-systests:true"
+
+    async for instance_pb in await spanner_client.list_instances(
+        filter_=instance_filter
+    ):
+        instance = async_instance_mod.Instance.from_pb(instance_pb, spanner_client)
+        if "created" in instance.labels:
+            try:
+                create_time = int(instance.labels["created"])
+            except ValueError:
+                continue
+            if create_time <= cutoff:
+                await _scrub_instance_ignore_not_found(instance)
 
 
 @pytest.fixture(scope="session")
@@ -140,10 +203,9 @@ async def shared_instance(
     instance_config,
 ):
     spanner_client._instance_admin_api = None
+    await _cleanup_old_instances(spanner_client)
 
     if _helpers.CREATE_INSTANCE:
-        import time
-
         from google.cloud.spanner_admin_instance_v1.types import spanner_instance_admin
 
         create_time = str(int(time.time()))
@@ -160,22 +222,21 @@ async def shared_instance(
                 edition=spanner_instance_admin.Instance.Edition.ENTERPRISE,
             ),
         )
-        created_op = await spanner_client.instance_admin_api.create_instance(
-            request=request
-        )
-        await created_op.result(instance_operation_timeout)
-
         instance = spanner_client.instance(
             shared_instance_id, instance_config.name, labels=labels
         )
+        created_op = await spanner_client.instance_admin_api.create_instance(
+            request=request
+        )
+        try:
+            await created_op.result(instance_operation_timeout)
+            yield instance
+        finally:
+            await _scrub_instance_ignore_not_found(instance)
     else:
         instance = spanner_client.instance(shared_instance_id, instance_config.name)
         await instance.reload()
-
-    yield instance
-
-    if _helpers.CREATE_INSTANCE:
-        await instance.delete()
+        yield instance
 
 
 @pytest.fixture(scope="session")
