@@ -386,3 +386,34 @@ def test_add_resource_labels(resource_type, os_environ, record_attrs, expected_l
     labels = add_resource_labels(resource, record)
 
     assert expected_labels == labels
+
+
+def test_add_resource_labels_gae_trace_id_does_not_leak():
+    """Verify that adding a trace_id to a GAE log record does not pollute the
+    cached environmental labels dictionary for subsequent log records without a trace.
+    https://github.com/googleapis/google-cloud-python/issues/17321
+    """
+    _monitored_resources._get_environmental_labels.cache_clear()
+    resource = Resource(type=_monitored_resources._GAE_RESOURCE_TYPE, labels={})
+
+    record_with_trace = logging.LogRecord(
+        "logname", None, None, None, "test", None, None
+    )
+    record_with_trace._trace = "TRACE-1"
+
+    record_no_trace = logging.LogRecord("logname", None, None, None, "test", None, None)
+    record_no_trace._trace = None
+
+    record_diff_trace = logging.LogRecord(
+        "logname", None, None, None, "test", None, None
+    )
+    record_diff_trace._trace = "TRACE-2"
+
+    labels_1 = add_resource_labels(resource, record_with_trace)
+    assert labels_1 == {_monitored_resources._GAE_TRACE_ID_LABEL: "TRACE-1"}
+
+    labels_2 = add_resource_labels(resource, record_no_trace)
+    assert labels_2 == {}
+
+    labels_3 = add_resource_labels(resource, record_diff_trace)
+    assert labels_3 == {_monitored_resources._GAE_TRACE_ID_LABEL: "TRACE-2"}
