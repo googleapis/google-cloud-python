@@ -16,6 +16,7 @@ import operator
 import os
 import time
 import uuid
+import warnings
 
 from google.api_core import datetime_helpers, exceptions
 from test_utils import retry
@@ -145,8 +146,14 @@ def scrub_instance_ignore_not_found(to_scrub):
                     operation.result(DATABASE_OPERATION_TIMEOUT_IN_SECONDS)
             except exceptions.NotFound:
                 pass
+            except Exception as exc:
+                warnings.warn(
+                    f"Failed to disable drop protection for database {db.name}: {exc}"
+                )
     except exceptions.NotFound:
         return
+    except Exception as exc:
+        warnings.warn(f"Failed to list databases for instance {to_scrub.name}: {exc}")
 
     scrub_instance_backups(to_scrub)
 
