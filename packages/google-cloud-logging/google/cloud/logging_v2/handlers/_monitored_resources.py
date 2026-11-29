@@ -294,13 +294,14 @@ def add_resource_labels(resource: Resource, record: logging.LogRecord):
         return None
 
     # Get environmental labels from the resource type
-    labels = _get_environmental_labels(resource.type).copy()
+    labels = _get_environmental_labels(resource.type)
 
     # Add labels from log record
     if (
         resource.type == _GAE_RESOURCE_TYPE
         and getattr(record, "_trace", None) is not None
     ):
+        labels = labels.copy()
         labels[_GAE_TRACE_ID_LABEL] = record._trace
 
     return labels
