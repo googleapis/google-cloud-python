@@ -51,8 +51,6 @@ _DEFAULT_CHANNEL_OPTIONS = [
 def _invoke_factories(
     mock_storage_client,
     mock_transport_cls,
-    *,
-    ssl_credentials=None,
     **transport_kwargs,
 ):
     """Invokes transport and channel factories using StorageGrpcTransport's call shape."""
@@ -70,7 +68,7 @@ def _invoke_factories(
         credentials=transport_kwargs.get("credentials"),
         credentials_file=None,
         scopes=transport_kwargs.get("scopes"),
-        ssl_credentials=ssl_credentials,
+        ssl_credentials=None,
         quota_project_id=transport_kwargs.get("quota_project_id"),
         options=_DEFAULT_CHANNEL_OPTIONS,
     )
@@ -421,7 +419,17 @@ class TestGrpcClient(unittest.TestCase):
     ):
         import grpc
 
-        mock_create_channel.return_value = mock.MagicMock(spec=grpc.Channel)
+        from google.cloud._storage_v2.services.storage.transports import (
+            base as storage_transports_base,
+        )
+        from google.cloud._storage_v2.types import storage
+
+        mock_channel = mock.MagicMock(spec=grpc.Channel)
+        mock_channel.unary_unary.return_value.with_call.return_value = (
+            storage.Bucket(),
+            mock.MagicMock(),
+        )
+        mock_create_channel.return_value = mock_channel
         mock_creds = _make_credentials()
         scopes = ["https://www.googleapis.com/auth/devstorage.read_only"]
         cases = [
@@ -452,6 +460,7 @@ class TestGrpcClient(unittest.TestCase):
             expected_quota_project,
         ) in cases:
             mock_create_channel.reset_mock()
+            mock_channel.reset_mock()
             with self.subTest(opts=opts):
                 client = grpc_client.GrpcClient(
                     project="test-project",
@@ -478,10 +487,24 @@ class TestGrpcClient(unittest.TestCase):
                     mock_create_channel.call_args.kwargs["options"],
                     _DEFAULT_CHANNEL_OPTIONS,
                 )
-                wrapped_get_bucket = client.grpc_client.transport._wrapped_methods[
-                    client.grpc_client.transport.get_bucket
+                client.grpc_client.get_bucket(name="projects/_/buckets/test-bucket")
+                call_metadata = (
+                    mock_channel.unary_unary.return_value.with_call.call_args.kwargs[
+                        "metadata"
+                    ]
+                )
+                expected_key, expected_user_agent = (
+                    storage_transports_base.DEFAULT_CLIENT_INFO.to_grpc_metadata()
+                )
+                api_client_headers = [
+                    value for key, value in call_metadata if key == expected_key
                 ]
-                self.assertTrue(wrapped_get_bucket._default_metadata)
+                self.assertEqual(len(api_client_headers), 1)
+                # Newer google-api-core normalizes whitespace and deduplicates tokens.
+                self.assertEqual(
+                    list(dict.fromkeys(api_client_headers[0].split())),
+                    list(dict.fromkeys(expected_user_agent.split())),
+                )
 
     @mock.patch("google.auth.default")
     @mock.patch("google.api_core.grpc_helpers.create_channel")
