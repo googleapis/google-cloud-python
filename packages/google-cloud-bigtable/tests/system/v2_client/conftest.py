@@ -84,7 +84,7 @@ def cleanup_old_instances(admin_client, in_emulator):
         return
     from tests.system.utils import clear_stale_instances
 
-    clear_stale_instances(admin_client.project)
+    clear_stale_instances(admin_client.project, older_than_days=1)
 
 
 @pytest.fixture(scope="session")
