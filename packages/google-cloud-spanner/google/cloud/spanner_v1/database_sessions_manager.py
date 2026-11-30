@@ -147,12 +147,16 @@ class DatabaseSessionsManager(object):
     def _build_multiplexed_session(self) -> Session:
         """Builds and returns a new multiplexed session for the database session manager.
 
+        Uses the pool's ``database_role`` if set, falling back to the database's
+        ``database_role``, matching non-multiplexed pooled sessions.
+
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: a new multiplexed session."""
+        database_role = (
+            getattr(self._pool, "database_role", None) or self._database.database_role
+        )
         session = Session(
-            database=self._database,
-            database_role=self._database.database_role,
-            is_multiplexed=True,
+            database=self._database, database_role=database_role, is_multiplexed=True
         )
         session.create()
         return session

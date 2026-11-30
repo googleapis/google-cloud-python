@@ -164,6 +164,9 @@ class Session(object):
     async def create(self):
         """Create this session, bound to its database.
 
+        Uses this session's :attr:`database_role` as ``creator_role`` if set,
+        falling back to the database's ``database_role``.
+
         See
         https://cloud.google.com/spanner/reference/rpc/google.spanner.v1#google.spanner.v1.Spanner.CreateSession
 
@@ -185,8 +188,9 @@ class Session(object):
             )
 
         create_session_request = CreateSessionRequest(database=database.name)
-        if database.database_role is not None:
-            create_session_request.session.creator_role = database.database_role
+        database_role = self._database_role or database.database_role
+        if database_role:
+            create_session_request.session.creator_role = database_role
 
         if self._labels:
             create_session_request.session.labels = self._labels
@@ -221,6 +225,8 @@ class Session(object):
                     metadata=call_metadata,
                 )
         self._session_id = session_pb.name.split("/")[-1]
+        if database_role:
+            self._database_role = database_role
 
     @CrossSync.convert
     async def exists(self):

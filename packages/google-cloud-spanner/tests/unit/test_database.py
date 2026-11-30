@@ -1959,6 +1959,31 @@ class TestDatabase(_BaseTest):
         self.assertIs(session._database, database)
         self.assertEqual(session.labels, labels)
 
+    def test_session_factory_database_role_precedence(self):
+        client = _Client()
+        instance = _Instance(self.INSTANCE_NAME, client=client)
+
+        # Pool-only role is inherited when database_role is omitted.
+        pool_only = _Pool()
+        pool_only.database_role = "pool-role"
+        db_pool_only = self._make_one(self.DATABASE_ID, instance, pool=pool_only)
+        self.assertEqual(db_pool_only.session().database_role, "pool-role")
+
+        # Pool role takes precedence over database role, and explicit arg overrides both.
+        db_both = self._make_one(
+            self.DATABASE_ID, instance, pool=pool_only, database_role="db-role"
+        )
+        self.assertEqual(db_both.session().database_role, "pool-role")
+        self.assertEqual(
+            db_both.session(database_role="session-role").database_role, "session-role"
+        )
+
+        # Falls back to database role when pool has no database_role.
+        db_only = self._make_one(
+            self.DATABASE_ID, instance, pool=_Pool(), database_role="db-role"
+        )
+        self.assertEqual(db_only.session().database_role, "db-role")
+
     def test_snapshot_defaults(self):
         from google.cloud.spanner_v1.database import SnapshotCheckout
         from google.cloud.spanner_v1.snapshot import Snapshot

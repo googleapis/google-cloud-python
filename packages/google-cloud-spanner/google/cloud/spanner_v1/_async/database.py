@@ -1037,13 +1037,17 @@ class Database(object):
 
         :type database_role: str
         :param database_role: (Optional) user-assigned database_role for the session.
+                              Defaults to the pool's ``database_role`` if set, then
+                              the database's ``database_role``.
 
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: a session bound to this database.
         """
-        # If role is specified in param, then that role is used
-        # instead.
-        role = database_role or self._database_role
+        role = (
+            database_role
+            or getattr(self._pool, "database_role", None)
+            or self._database_role
+        )
         is_multiplexed = False
         if self.sessions_manager._use_multiplexed(
             transaction_type=TransactionType.READ_ONLY
