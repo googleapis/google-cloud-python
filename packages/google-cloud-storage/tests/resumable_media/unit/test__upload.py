@@ -1116,7 +1116,7 @@ class TestResumableUpload(object):
         exc_info.match("virtual")
 
 
-@mock.patch("random.randrange", return_value=1234567890123456789)
+@mock.patch("secrets.randbelow", return_value=1234567890123456789)
 def test_get_boundary(mock_rand):
     result = _upload.get_boundary()
     assert result == b"===============1234567890123456789=="
@@ -1173,6 +1173,32 @@ class Test_construct_multipart_request(object):
         )
         assert payload == expected_payload
         mock_get_boundary.assert_called_once_with()
+
+    def test_boundary_in_payload_is_redrawn(self):
+        first = b"===============0=="
+        second = b"===============1=="
+        # Data carrying the first boundary would close the media part early
+        # and append a part of its own, so that boundary must be discarded.
+        data = (
+            b"harmless\r\n--" + first + b"\r\n" + JSON_TYPE_LINE + b"\r\n"
+            b'{"name": "attacker-chosen-name"}\r\n'
+            b"--" + first + b"--\r\n"
+        )
+        metadata = {"name": "hi-file.bin"}
+        content_type = "application/octet-stream"
+
+        with mock.patch(
+            "google.cloud.storage._media._upload.get_boundary",
+            side_effect=[first, second],
+        ) as mock_get_boundary:
+            payload, multipart_boundary = _upload.construct_multipart_request(
+                data, metadata, content_type
+            )
+
+        assert mock_get_boundary.call_count == 2
+        assert multipart_boundary == second
+        assert payload.count(b"--" + second) == 3
+        assert payload.endswith(b"--" + second + b"--")
 
 
 def test_get_total_bytes():
