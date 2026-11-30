@@ -15,6 +15,7 @@
 """Cloud Spanner DB-API Connection class unit tests."""
 
 import datetime
+import os
 import unittest
 import warnings
 
@@ -39,7 +40,11 @@ from google.cloud.spanner_dbapi.parsed_statement import (
     StatementType,
 )
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from tests._builders import build_connection, build_session
+from tests._builders import (
+    build_connection,
+    build_scoped_credentials,
+    build_session,
+)
 
 PROJECT = "test-project"
 INSTANCE = "test-instance"
@@ -89,6 +94,16 @@ class TestConnection(unittest.TestCase):
     def test_autocommit_setter_transaction_started(self, mock_commit):
         connection = self._make_connection()
         connection._spanner_transaction_started = True
+
+        connection.autocommit = True
+
+        mock_commit.assert_called_once()
+        self.assertTrue(connection._autocommit)
+
+    @mock.patch("google.cloud.spanner_dbapi.connection.Connection.commit")
+    def test_autocommit_setter_with_pending_ddl_statements(self, mock_commit):
+        connection = self._make_connection()
+        connection._ddl_statements = ["CREATE TABLE t (id INT64) PRIMARY KEY (id)"]
 
         connection.autocommit = True
 
@@ -344,6 +359,22 @@ class TestConnection(unittest.TestCase):
         mock_release.assert_called_once_with()
         self.assertEqual(len(transaction_helper._statement_result_details_list), 0)
 
+    def test_commit_with_failing_ddl_resets_connection(self):
+        connection = self._under_test
+        connection._spanner_transaction_started = True
+        connection._ddl_statements = ["CREATE TABLE t (id INT64) PRIMARY KEY (id)"]
+        connection.database.update_ddl = mock.MagicMock(
+            side_effect=Exception("DDL execution failed")
+        )
+
+        with mock.patch.object(
+            connection, "_reset_post_commit_or_rollback"
+        ) as mock_reset:
+            with pytest.raises(Exception, match="DDL execution failed"):
+                connection.commit()
+
+        mock_reset.assert_called_once()
+
     @mock.patch.object(warnings, "warn")
     def test_commit_in_autocommit_mode(self, mock_warn):
         self._under_test._autocommit = True
@@ -395,12 +426,16 @@ class TestConnection(unittest.TestCase):
         mock_transaction.rollback = mock_rollback
         transaction_helper = self._under_test._transaction_helper
         transaction_helper._statement_result_details_list = [{}, {}]
+        self._under_test._ddl_statements = [
+            "CREATE TABLE t (id INT64) PRIMARY KEY (id)"
+        ]
         with mock.patch(
             "google.cloud.spanner_dbapi.connection.Connection._release_session"
         ) as mock_release:
             self._under_test.rollback()
 
         self.assertEqual(len(transaction_helper._statement_result_details_list), 0)
+        self.assertEqual(self._under_test._ddl_statements, [])
         mock_rollback.assert_called_once_with()
         mock_release.assert_called_once_with()
 
@@ -943,6 +978,59 @@ class TestConnection(unittest.TestCase):
         self.assertIn(
             "instance_type must be one of 'cloud' or 'omni'", str(ctx.exception)
         )
+
+    def test_connect_non_omni_client_options_end_to_end(self):
+        from google.api_core.client_options import ClientOptions
+
+        from google.cloud.spanner_dbapi import connect
+
+        credentials = build_scoped_credentials()
+        env_patch = {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}
+
+        with mock.patch.dict(os.environ, env_patch, clear=False):
+            os.environ.pop("SPANNER_EMULATOR_HOST", None)
+
+            conn_universe = connect(
+                "test-instance",
+                project="test-project",
+                credentials=credentials,
+                client_options=ClientOptions(universe_domain="custom-universe.test"),
+            )
+            self.assertEqual(
+                conn_universe.spanner_client._client_options.universe_domain,
+                "custom-universe.test",
+            )
+            self.assertEqual(
+                conn_universe.spanner_client._host, "spanner.googleapis.com"
+            )
+            self.assertNotIn("client_options", conn_universe._connection_variables)
+
+            conn_endpoint = connect(
+                "test-instance",
+                project="test-project",
+                credentials=credentials,
+                client_options={
+                    "universe_domain": "custom-universe.test",
+                    "api_endpoint": "spanner.custom-universe.test:443",
+                },
+            )
+            self.assertEqual(
+                conn_endpoint.spanner_client._client_options.universe_domain,
+                "custom-universe.test",
+            )
+            self.assertEqual(
+                conn_endpoint.spanner_client._host,
+                "spanner.custom-universe.test:443",
+            )
+            self.assertNotIn("client_options", conn_endpoint._connection_variables)
+
+            with self.assertRaisesRegex(ValueError, r"does not accept.*unknown_option"):
+                connect(
+                    "test-instance",
+                    project="test-project",
+                    credentials=credentials,
+                    client_options={"unknown_option": "value"},
+                )
 
     def test_partition_query_data_boost_enabled(self):
         from google.cloud.spanner_dbapi.parse_utils import classify_statement

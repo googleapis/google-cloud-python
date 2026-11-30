@@ -14,6 +14,7 @@
 
 """An async client for interacting with Google Cloud Storage using the gRPC API."""
 
+import google.auth
 import grpc
 from google.auth import credentials as auth_credentials
 
@@ -22,8 +23,29 @@ from google.cloud._storage_v2.services.storage.transports.base import (
     DEFAULT_CLIENT_INFO,
 )
 from google.cloud.storage import __version__
+from google.cloud.storage.grpc_client import (
+    _resolve_grpc_config,
+    _resolve_universe_domain,
+    _validate_universe_domain,
+)
 
-_DEFAULT_HOST = "storage.googleapis.com"
+# Detect a dead connection while an RPC or bidi stream is open. Without HTTP/2
+# keepalive, a pending recv() on a bidi stream can block indefinitely when the
+# path to the server silently drops traffic or the peer stops responding while
+# its kernel still ACKs TCP keepalives. While an RPC is open, send a ping after
+# 30 s without activity and drop the connection if it is not ACKed within 20 s,
+# so the stream fails with a retryable error instead of hanging. On a stream
+# with no outgoing data, gRPC limits these pings to one per minute.
+# grpc.http2.ping_timeout_ms is set alongside keepalive_timeout_ms because
+# grpc-python otherwise waits its 60 s default for the ping ACK.
+# keepalive_permit_without_calls is intentionally left unset so channels with no
+# open RPC send no pings (more frequent or idle pings can trigger GOAWAY
+# too_many_pings from GCS frontends).
+_KEEPALIVE_CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
+    ("grpc.keepalive_time_ms", 30000),
+    ("grpc.keepalive_timeout_ms", 20000),
+    ("grpc.http2.ping_timeout_ms", 20000),
+)
 
 
 def _validate_metadata(metadata):
@@ -78,6 +100,7 @@ class AsyncGrpcClient:
                 raise ValueError(
                     "Either client_options or `client_option.api_endpoint` is None. Please provide api_endpoint when `AnonymousCredentials` is used "
                 )
+            self._universe_domain = _resolve_universe_domain(client_options)
             self._grpc_client = self._create_anonymous_client(
                 client_options, credentials
             )
@@ -92,12 +115,18 @@ class AsyncGrpcClient:
         if agent_version not in client_info.user_agent:
             client_info.user_agent += f" {agent_version} "
 
+        self._universe_domain = _resolve_universe_domain(client_options)
         self._grpc_client = self._create_async_grpc_client(
             credentials=credentials,
             client_info=client_info,
             client_options=client_options,
             attempt_direct_path=attempt_direct_path,
         )
+
+    @property
+    def universe_domain(self) -> str:
+        """The universe domain used by the client instance."""
+        return self._universe_domain
 
     def _create_anonymous_client(self, client_options, credentials):
         channel = grpc.aio.insecure_channel(client_options.api_endpoint)
@@ -121,26 +150,35 @@ class AsyncGrpcClient:
         client_options=None,
         attempt_direct_path=True,
     ):
+        (
+            universe_domain,
+            host,
+            quota_project_id,
+            attempt_direct_path,
+        ) = _resolve_grpc_config(client_options, attempt_direct_path)
         transport_cls = storage_v2.StorageAsyncClient.get_transport_class(
             "grpc_asyncio"
         )
+        if credentials is None:
+            credentials, _ = google.auth.default(
+                default_scopes=transport_cls.AUTH_SCOPES
+            )
+        _validate_universe_domain(universe_domain, credentials)
 
         primary_user_agent = client_info.to_user_agent()
 
-        host = _DEFAULT_HOST
-        quota_project_id = None
-        if client_options:
-            host = getattr(client_options, "api_endpoint", None) or _DEFAULT_HOST
-            quota_project_id = getattr(client_options, "quota_project_id", None)
+        channel_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _KEEPALIVE_CHANNEL_OPTIONS
 
         channel = transport_cls.create_channel(
             host=host,
             quota_project_id=quota_project_id,
             attempt_direct_path=attempt_direct_path,
             credentials=credentials,
-            options=(("grpc.primary_user_agent", primary_user_agent),),
+            options=channel_options,
         )
-        transport = transport_cls(channel=channel)
+        transport = transport_cls(host=host, channel=channel)
 
         return storage_v2.StorageAsyncClient(
             transport=transport,
