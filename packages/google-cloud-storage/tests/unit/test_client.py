@@ -291,7 +291,7 @@ class TestClient(unittest.TestCase):
             "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
         }
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             client = self._make_one(project="PROJECT", credentials=credentials)
 
         self.assertEqual(client._connection.API_BASE_URL, expected_api_endpoint)
@@ -305,7 +305,7 @@ class TestClient(unittest.TestCase):
             "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
         }
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             with self.assertRaisesRegex(ValueError, "does not match"):
                 self._make_one(project="PROJECT", credentials=credentials)
 
@@ -319,7 +319,7 @@ class TestClient(unittest.TestCase):
             "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
         }
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             client = self._make_one(
                 project="PROJECT",
                 credentials=credentials,
@@ -336,7 +336,7 @@ class TestClient(unittest.TestCase):
         client_options = {"api_endpoint": api_endpoint}
         environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": universe_domain}
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             client = self._make_one(
                 project="PROJECT",
                 credentials=credentials,
@@ -350,7 +350,7 @@ class TestClient(unittest.TestCase):
         credentials = _make_credentials()
         environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": _DEFAULT_UNIVERSE_DOMAIN}
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             client = self._make_one(project="PROJECT", credentials=credentials)
 
         self.assertIsNone(client._universe_domain)
@@ -363,7 +363,7 @@ class TestClient(unittest.TestCase):
         credentials = _make_credentials()
         environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": ""}
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             with self.assertRaises(ValueError):
                 self._make_one(project="PROJECT", credentials=credentials)
 
@@ -375,7 +375,7 @@ class TestClient(unittest.TestCase):
             "GOOGLE_API_USE_CLIENT_CERTIFICATE": "true",
         }
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             with self.assertRaisesRegex(ValueError, "mTLS"):
                 self._make_one(project="PROJECT", credentials=credentials)
 
@@ -388,7 +388,7 @@ class TestClient(unittest.TestCase):
             "GOOGLE_CLOUD_UNIVERSE_DOMAIN": universe_domain,
         }
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             client = self._make_one()
 
         self.assertEqual(client.universe_domain, universe_domain)
@@ -596,7 +596,7 @@ class TestClient(unittest.TestCase):
         }
         klass = self._get_target_class()
 
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             client = klass.create_anonymous_client()
 
         self.assertIsNone(client.project)

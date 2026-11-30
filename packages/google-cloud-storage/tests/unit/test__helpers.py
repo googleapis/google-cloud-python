@@ -86,26 +86,26 @@ class Test__get_universe_domain_override(unittest.TestCase):
         return _get_universe_domain_override()
 
     def test_wo_env_var(self):
-        with mock.patch("os.environ", {}):
+        with mock.patch.dict("os.environ", {}, clear=True):
             self.assertIsNone(self._call_fut())
 
     def test_w_default_universe(self):
         environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "googleapis.com"}
-        with mock.patch("os.environ", environ):
+        with mock.patch.dict("os.environ", environ, clear=True):
             self.assertIsNone(self._call_fut())
 
     def test_w_non_default_universe(self):
         for value in ("example.com", "  example.com  "):
             with self.subTest(value=value):
                 environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
-                with mock.patch("os.environ", environ):
+                with mock.patch.dict("os.environ", environ, clear=True):
                     self.assertEqual(self._call_fut(), "example.com")
 
     def test_w_empty_value(self):
         for value in ("", "   "):
             with self.subTest(value=value):
                 environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
-                with mock.patch("os.environ", environ):
+                with mock.patch.dict("os.environ", environ, clear=True):
                     with self.assertRaises(ValueError):
                         self._call_fut()
 
