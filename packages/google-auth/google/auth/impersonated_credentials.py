@@ -254,6 +254,8 @@ class Credentials(
 
         super(Credentials, self).__init__()
 
+        # Validate early to fail fast before cloning/scoping source_credentials
+        # or triggering a metadata lookup on uncached compute_engine.Credentials.
         if universe_domain is not None:
             _helpers.validate_universe_domain(universe_domain)
 
@@ -273,9 +275,13 @@ class Credentials(
             ):
                 self._source_credentials._create_self_signed_jwt(None)
 
-        source_universe = self._source_credentials.universe_domain
+        source_universe = getattr(self._source_credentials, "universe_domain", None)
+        if source_universe is None:
+            source_universe = credentials.DEFAULT_UNIVERSE_DOMAIN
         if universe_domain is not None:
             _helpers.compare_universe_domains(universe_domain, source_universe)
+        else:
+            _helpers.validate_universe_domain(source_universe)
         self._universe_domain = source_universe
         self._target_principal = target_principal
         self._target_scopes = target_scopes
@@ -512,10 +518,10 @@ class Credentials(
 
         source_credentials_info = info.get("source_credentials")
         universe_domain = info.get("universe_domain")
-        if (
-            universe_domain is not None
-            and source_credentials_info.get("universe_domain") is None
-        ):
+        source_universe_domain = source_credentials_info.get("universe_domain")
+        if source_universe_domain is not None:
+            _helpers.validate_universe_domain(source_universe_domain)
+        elif universe_domain is not None:
             source_credentials_info = {
                 **source_credentials_info,
                 "universe_domain": universe_domain,

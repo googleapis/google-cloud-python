@@ -22,6 +22,7 @@ from unittest import mock
 import pytest  # type: ignore
 
 from google.auth import _helpers, crypt, exceptions, impersonated_credentials, transport
+from google.auth import credentials as auth_credentials
 from google.auth.impersonated_credentials import Credentials
 from google.oauth2 import credentials, service_account
 
@@ -31,6 +32,9 @@ with open(os.path.join(DATA_DIR, "privatekey.pem"), "rb") as fh:
     PRIVATE_KEY_BYTES = fh.read()
 
 SERVICE_ACCOUNT_JSON_FILE = os.path.join(DATA_DIR, "service_account.json")
+EXTERNAL_ACCOUNT_AUTHORIZED_USER_JSON_FILE = os.path.join(
+    DATA_DIR, "external_account_authorized_user.json"
+)
 IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_FILE = os.path.join(
     DATA_DIR, "impersonated_service_account_authorized_user_source.json"
 )
@@ -47,6 +51,9 @@ ID_TOKEN_EXPIRY = 1564475051
 
 with open(SERVICE_ACCOUNT_JSON_FILE, "rb") as fh:
     SERVICE_ACCOUNT_INFO = json.load(fh)
+
+with open(EXTERNAL_ACCOUNT_AUTHORIZED_USER_JSON_FILE, "rb") as fh:
+    EXTERNAL_ACCOUNT_AUTHORIZED_USER_INFO = json.load(fh)
 
 with open(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_FILE, "rb") as fh:
     IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO = json.load(fh)
@@ -1093,6 +1100,10 @@ class TestImpersonatedCredentials(object):
                 SERVICE_ACCOUNT_INFO,
                 id="service_account_source",
             ),
+            pytest.param(
+                EXTERNAL_ACCOUNT_AUTHORIZED_USER_INFO,
+                id="external_account_authorized_user_source",
+            ),
         ],
     )
     def test_from_impersonated_service_account_info_top_level_universe_domain(
@@ -1247,3 +1258,73 @@ class TestImpersonatedCredentials(object):
                 target_scopes=self.TARGET_SCOPES,
                 universe_domain="   ",
             )
+
+    @pytest.mark.parametrize(
+        "top_level_universe,source_universe",
+        [
+            pytest.param(None, "", id="empty_source_universe"),
+            pytest.param("googleapis.com", "", id="default_top_level_empty_source"),
+            pytest.param("example.com", "", id="custom_top_level_empty_source"),
+            pytest.param(None, "   ", id="whitespace_source_universe"),
+            pytest.param(
+                None, "googleapis.com@testdomain.com", id="userinfo_injection_source"
+            ),
+            pytest.param(None, 123, id="non_string_source_universe"),
+        ],
+    )
+    def test_from_impersonated_service_account_info_invalid_source_universe_domain(
+        self, top_level_universe, source_universe
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        if top_level_universe is None:
+            info.pop("universe_domain", None)
+        else:
+            info["universe_domain"] = top_level_universe
+        info["source_credentials"]["universe_domain"] = source_universe
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="must be a valid non-empty domain string",
+        ):
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+
+    @pytest.mark.parametrize(
+        "invalid_source_universe",
+        [
+            pytest.param("   ", id="whitespace"),
+            pytest.param("googleapis.com@testdomain.com", id="userinfo_injection"),
+        ],
+    )
+    def test_constructor_invalid_source_universe_domain_when_universe_omitted(
+        self, invalid_source_universe
+    ):
+        source = service_account.Credentials(
+            SIGNER, "some@email.com", TOKEN_URI, universe_domain=invalid_source_universe
+        )
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="must be a valid non-empty domain string",
+        ):
+            impersonated_credentials.Credentials(
+                source_credentials=source,
+                target_principal=self.TARGET_PRINCIPAL,
+                target_scopes=self.TARGET_SCOPES,
+            )
+
+    def test_impersonated_credentials_source_universe_none_defaults_to_default_universe(
+        self,
+    ):
+        source = mock.Mock(spec=["universe_domain", "refresh", "apply", "token_state"])
+        source.universe_domain = None
+        source.token_state = auth_credentials.TokenState.FRESH
+
+        creds = impersonated_credentials.Credentials(
+            source_credentials=source,
+            target_principal=self.TARGET_PRINCIPAL,
+            target_scopes=self.TARGET_SCOPES,
+        )
+
+        assert creds.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN
