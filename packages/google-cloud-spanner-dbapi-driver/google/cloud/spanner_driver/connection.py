@@ -139,7 +139,8 @@ def _database_path(connection_string: str) -> str:
     """Return the project, instance and database part of a connection string."""
     path = re.split(r"[?;]", connection_string, maxsplit=1)[0]
     match = _DATABASE_PATH_PATTERN.search(path)
-    return match.group(0).lstrip("/") or "<unknown>"
+    database_path = match.group(0).lstrip("/") if match else ""
+    return database_path or "<unknown>"
 
 
 def connect(connection_string: str) -> Connection:
