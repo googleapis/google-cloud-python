@@ -14,12 +14,7 @@
 
 """Client for interacting with the Google Cloud Translation API."""
 
-from google.cloud.client import (
-    Client as BaseClient,
-)
-from google.cloud.client import (
-    _validate_credentials_universe,
-)
+from google.cloud.client import Client as BaseClient
 
 from google.cloud.translate_v2._http import Connection
 
@@ -85,7 +80,7 @@ class Client(BaseClient):
             client_options=client_options,
             _http=_http,
         )
-        _validate_credentials_universe(self._universe_domain, self._credentials)
+        self._validate_universe_domain()
         self._connection = Connection(self, client_info=client_info)
 
     def get_languages(self, target_language=None):
