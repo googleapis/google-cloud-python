@@ -14,10 +14,7 @@
 
 """Client for interacting with the Google Cloud RuntimeConfig API."""
 
-from google.cloud.client import (
-    ClientWithProject,
-    _validate_credentials_universe,
-)
+from google.cloud.client import ClientWithProject
 
 from google.cloud.runtimeconfig._http import Connection
 from google.cloud.runtimeconfig.config import Config
@@ -76,7 +73,7 @@ class Client(ClientWithProject):
             client_options=client_options,
             _http=_http,
         )
-        _validate_credentials_universe(self._universe_domain, self._credentials)
+        self._validate_universe_domain()
         self._connection = Connection(self, client_info=client_info)
 
     def config(self, config_name):
