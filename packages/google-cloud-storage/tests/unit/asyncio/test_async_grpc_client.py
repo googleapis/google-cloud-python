@@ -736,10 +736,9 @@ class TestAsyncGrpcClient:
 
         relay = await asyncio.start_server(on_connect, "127.0.0.1", 0)
         relay_port = relay.sockets[0].getsockname()[1]
-        fast_keepalive = (
-            ("grpc.keepalive_time_ms", 100),
-            ("grpc.keepalive_timeout_ms", 100),
-            ("grpc.http2.ping_timeout_ms", 100),
+        # Reuse the production keys so a typo there is caught; only shrink values.
+        fast_keepalive = tuple(
+            (key, 100) for key, _ in async_grpc_client._KEEPALIVE_CHANNEL_OPTIONS
         )
 
         def insecure_channel(target, credentials=None, **kwargs):
@@ -778,4 +777,9 @@ class TestAsyncGrpcClient:
             relay.close()
             for writer in writers:
                 writer.close()
+            await asyncio.gather(
+                relay.wait_closed(),
+                *(writer.wait_closed() for writer in writers),
+                return_exceptions=True,
+            )
             await server.stop(0)
