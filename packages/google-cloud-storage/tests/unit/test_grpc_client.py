@@ -29,6 +29,8 @@ def _hermetic_env(monkeypatch):
     monkeypatch.delenv(
         "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT", raising=False
     )
+    monkeypatch.delenv("GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS", raising=False)
+    monkeypatch.delenv("GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS", raising=False)
 
 
 def _make_credentials(spec=None):
@@ -458,8 +460,73 @@ class TestGrpcClient(unittest.TestCase):
         self.assertEqual(mock_create_channel.call_args.args[0], "storage.example.com")
         self.assertFalse(mock_create_channel.call_args.kwargs["attempt_direct_path"])
 
+    @mock.patch("google.api_core.grpc_helpers.create_channel")
+    def test_real_gapic_client_integration_interconnect(self, mock_create_channel):
+        import grpc
+
+        mock_create_channel.return_value = mock.MagicMock(spec=grpc.Channel)
+        client = grpc_client.GrpcClient(
+            project="test-project",
+            credentials=_make_credentials(),
+            attempt_direct_path_xds_over_interconnect=True,
+        )
+        self.assertEqual(client.universe_domain, "googleapis.com")
+        self.assertEqual(
+            client.grpc_client.api_endpoint, "storage-direct.googleapis.com:443"
+        )
+        self.assertEqual(
+            mock_create_channel.call_args.args[0], "storage-direct.googleapis.com"
+        )
+        kwargs = mock_create_channel.call_args.kwargs
+        self.assertTrue(kwargs["attempt_direct_path"])
+        self.assertTrue(kwargs["attempt_direct_path_xds_over_interconnect"])
+
+    @mock.patch("google.cloud._storage_v2.StorageClient")
+    def test_universe_domain_and_interconnect_from_env(self, mock_storage_client):
+        mock_transport_cls = mock.MagicMock()
+        mock_storage_client.get_transport_class.return_value = mock_transport_cls
+        creds = _make_credentials()
+        creds.universe_domain = "example.com"
+        env = {
+            "GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com",
+            "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "true",
+        }
+
+        with mock.patch.dict("os.environ", env):
+            client = grpc_client.GrpcClient(project="test-project", credentials=creds)
+
+        self.assertEqual(client.universe_domain, "example.com")
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.example.com",
+            credentials=creds,
+            attempt_direct_path=False,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageClient")
+    def test_invalid_interconnect_env_raises_outside_default_universe(
+        self, mock_storage_client
+    ):
+        # The variable is validated in every universe domain.
+        mock_transport_cls = mock.MagicMock()
+        mock_storage_client.get_transport_class.return_value = mock_transport_cls
+        creds = _make_credentials()
+        creds.universe_domain = "example.com"
+        env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "invalid"}
+
+        with mock.patch.dict("os.environ", env):
+            with self.assertRaisesRegex(
+                ValueError, "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT"
+            ):
+                grpc_client.GrpcClient(
+                    project="test-project",
+                    credentials=creds,
+                    client_options={"universe_domain": "example.com"},
+                )
+        mock_transport_cls.create_channel.assert_not_called()
+
     def test_rewrite_host_for_interconnect_delimiters(self):
         cases = [
+            ("", "storage-direct.googleapis.com"),
             ("storage.googleapis.com", "storage-direct.googleapis.com"),
             ("storage.googleapis.com:443", "storage-direct.googleapis.com:443"),
             ("storage.googleapis.com/path", "storage-direct.googleapis.com/path"),
