@@ -1552,3 +1552,39 @@ def _drain_stream(iterator):
     while consuming trailing gRPC metadata so the stream terminates cleanly with status OK.
     """
     _GLOBAL_STREAM_DRAINER.drain(iterator)
+
+
+def _resolve_database_role(session_role=None, pool=None, database=None):
+    """Resolve the effective FGAC database role with precedence:
+    session > explicit pool > database.
+
+    When ``pool`` is an :class:`~google.cloud.spanner_v1.pool.AbstractSessionPool`
+    instance, only a role explicitly configured on the pool (not a role inherited
+    from a previously bound database via ``bind()``) takes precedence over
+    ``database.database_role``.
+
+    :type session_role: str or None
+    :param session_role: (Optional) Role explicitly requested for a session.
+
+    :type pool: :class:`~google.cloud.spanner_v1.pool.AbstractSessionPool` or None
+    :param pool: (Optional) Session pool associated with the operation.
+
+    :type database: :class:`~google.cloud.spanner_v1.database.Database` or None
+    :param database: (Optional) Database associated with the operation.
+
+    :rtype: str or None
+    :returns: The resolved database role, or ``None`` if unset.
+    """
+    if session_role:
+        return session_role
+    pool_role = None
+    if pool is not None:
+        if hasattr(type(pool), "_explicit_database_role"):
+            pool_role = pool._explicit_database_role if pool._database_role else None
+        else:
+            pool_role = getattr(pool, "database_role", None)
+    if pool_role:
+        return pool_role
+    if database is not None:
+        return getattr(database, "database_role", None) or None
+    return None

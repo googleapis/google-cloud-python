@@ -50,6 +50,7 @@ from google.cloud.spanner_v1._helpers import (
     _merge_query_options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
+    _resolve_database_role,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import (
     add_span_event,
@@ -148,7 +149,9 @@ class Database(object):
     :param database_dialect:
         (Optional) database dialect for the database
     :type database_role: str or None
-    :param database_role: (Optional) user-assigned database_role for the session.
+    :param database_role: (Optional) user-assigned database_role for sessions
+        created for this database. Overridden if an explicit ``database_role``
+        is set on ``pool`` or on an individual session.
     :type enable_drop_protection: boolean
     :param enable_drop_protection: (Optional) Represents whether the database
         has drop protection enabled or not.
@@ -395,9 +398,13 @@ class Database(object):
 
     @property
     def database_role(self):
-        """User-assigned database_role for sessions created by the pool.
-        :rtype: str
-        :returns: a str with the name of the database role."""
+        """User-assigned database_role for sessions created for this database.
+
+        Overridden if an explicit ``database_role`` is set on the session pool
+        or on an individual session.
+
+        :rtype: str or None
+        :returns: a str with the name of the database role, or None if unset."""
         return self._database_role
 
     @property
@@ -910,15 +917,14 @@ class Database(object):
 
         :type database_role: str
         :param database_role: (Optional) user-assigned database_role for the session.
-                              Defaults to the pool's ``database_role`` if set, then
-                              the database's ``database_role``.
+                              Defaults to the pool's explicitly configured
+                              ``database_role`` if set, then the database's
+                              ``database_role``.
 
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: a session bound to this database."""
-        role = (
-            database_role
-            or getattr(self._pool, "database_role", None)
-            or self._database_role
+        role = _resolve_database_role(
+            session_role=database_role, pool=self._pool, database=self
         )
         is_multiplexed = False
         if self.sessions_manager._use_multiplexed(

@@ -3489,3 +3489,82 @@ class TestRequestIdHelpers(unittest.TestCase):
         expected = f"{REQ_ID_VERSION}.{REQ_RAND_PROCESS_ID}.5.10."
         self.assertEqual(db._req_id_prefix, expected)
         self.assertEqual(db.__dict__["_req_id_prefix"], expected)
+
+
+class TestResolveDatabaseRole(unittest.TestCase):
+    def test_precedence_session_pool_database(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1._helpers import _resolve_database_role
+        from google.cloud.spanner_v1.pool import BurstyPool
+
+        db = mock.Mock(database_role="db-role")
+        pool = BurstyPool(database_role="pool-role")
+
+        self.assertEqual(
+            _resolve_database_role(session_role="sess-role", pool=pool, database=db),
+            "sess-role",
+        )
+        self.assertEqual(
+            _resolve_database_role(session_role=None, pool=pool, database=db),
+            "pool-role",
+        )
+        self.assertEqual(
+            _resolve_database_role(session_role="", pool=pool, database=db),
+            "pool-role",
+        )
+        self.assertEqual(
+            _resolve_database_role(pool=BurstyPool(), database=db),
+            "db-role",
+        )
+        self.assertIsNone(
+            _resolve_database_role(
+                session_role="",
+                pool=BurstyPool(database_role=""),
+                database=mock.Mock(database_role=""),
+            )
+        )
+
+    def test_shared_bound_pool_without_explicit_role_does_not_leak(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1._helpers import _resolve_database_role
+        from google.cloud.spanner_v1.pool import BurstyPool
+
+        pool = BurstyPool()
+        db_admin = mock.Mock(database_role="admin-role")
+        db_restricted = mock.Mock(database_role="restricted-role")
+        db_none = mock.Mock(database_role=None)
+
+        pool.bind(db_admin)
+        self.assertEqual(pool.database_role, "admin-role")
+        self.assertEqual(
+            _resolve_database_role(pool=pool, database=db_restricted),
+            "restricted-role",
+        )
+        self.assertIsNone(_resolve_database_role(pool=pool, database=db_none))
+
+        pool.bind(db_restricted)
+        self.assertEqual(pool.database_role, "restricted-role")
+        self.assertEqual(
+            _resolve_database_role(pool=pool, database=db_admin),
+            "admin-role",
+        )
+
+    def test_cleared_pool_role_and_duck_typed_pool(self):
+        from unittest import mock
+
+        from google.cloud.spanner_v1._helpers import _resolve_database_role
+        from google.cloud.spanner_v1.pool import BurstyPool
+
+        db = mock.Mock(database_role="db-role")
+        pool = BurstyPool(database_role="pool-role")
+        pool._database_role = None
+        self.assertEqual(_resolve_database_role(pool=pool, database=db), "db-role")
+
+        duck_pool = mock.Mock(database_role="duck-role")
+        self.assertEqual(
+            _resolve_database_role(pool=duck_pool, database=db), "duck-role"
+        )
+        self.assertEqual(_resolve_database_role(pool=object(), database=db), "db-role")
+        self.assertIsNone(_resolve_database_role())

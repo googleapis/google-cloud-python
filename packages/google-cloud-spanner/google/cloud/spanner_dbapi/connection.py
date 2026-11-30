@@ -952,7 +952,8 @@ def connect(
 
     :type database_role: str
     :param database_role: (Optional) The database role to connect as when using
-        fine-grained access controls.
+        fine-grained access controls. If ``pool`` is also provided with an
+        explicit ``database_role``, the pool's ``database_role`` takes precedence.
 
     :type data_boost_enabled: bool
     :param data_boost_enabled: (Optional) Whether to enable DataBoost for

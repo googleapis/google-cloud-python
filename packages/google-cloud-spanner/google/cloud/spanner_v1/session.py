@@ -31,6 +31,7 @@ from google.cloud.spanner_v1._helpers import (
     _get_retry_delay,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
+    _resolve_database_role,
     _resource_info_from_database,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import (
@@ -69,6 +70,7 @@ class Session(object):
 
     :type database_role: str
     :param database_role: (Optional) user-assigned database_role for the session.
+        When set, overrides the database's ``database_role`` during :meth:`create`.
 
     :type is_multiplexed: bool
     :param is_multiplexed: (Optional) whether this session is a multiplexed session."""
@@ -114,10 +116,13 @@ class Session(object):
 
     @property
     def database_role(self):
-        """User-assigned database-role for the session.
+        """Effective database role for the session.
 
-        :rtype: str
-        :returns: the database role str (None if no database role were assigned)."""
+        Initialized from ``database_role`` and updated to the database's
+        ``database_role`` during :meth:`create` if inherited.
+
+        :rtype: str or None
+        :returns: the database role str (None if no database role was assigned)."""
         return self._database_role
 
     @property
@@ -170,7 +175,9 @@ class Session(object):
                 _metadata_with_leader_aware_routing(database._route_to_leader_enabled)
             )
         create_session_request = CreateSessionRequest(database=database.name)
-        database_role = self._database_role or database.database_role
+        database_role = _resolve_database_role(
+            session_role=self._database_role, database=database
+        )
         if database_role:
             create_session_request.session.creator_role = database_role
         if self._labels:

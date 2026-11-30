@@ -697,10 +697,28 @@ class TestDatabaseSessionManager(TestCase):
     def test_build_multiplexed_session_empty_pool_role_falls_back_to_database_role(
         self,
     ):
-        pool = BurstyPool(database_role="")
-        database = build_database(pool=pool, database_role="database-role")
+        # Use an unbound pool so this exercises the manager's fallback rather than bind().
+        database = build_database(database_role="database-role")
+        unbound_pool = BurstyPool(database_role="")
+        manager = DatabaseSessionsManager(database, pool=unbound_pool)
+        self._assert_build_multiplexed_session_role(database, manager, "database-role")
+
+    def test_build_multiplexed_session_shared_pool_does_not_leak_role(self):
+        shared_pool = BurstyPool()
+        db_admin = build_database(pool=shared_pool, database_role="admin-role")
+        db_restricted = build_database(
+            pool=shared_pool, database_role="restricted-role"
+        )
+        db_none = build_database(pool=shared_pool, database_role=None)
+
         self._assert_build_multiplexed_session_role(
-            database, database._sessions_manager, "database-role"
+            db_admin, db_admin._sessions_manager, "admin-role"
+        )
+        self._assert_build_multiplexed_session_role(
+            db_restricted, db_restricted._sessions_manager, "restricted-role"
+        )
+        self._assert_build_multiplexed_session_role(
+            db_none, db_none._sessions_manager, None
         )
 
     def test_build_multiplexed_session_falls_back_when_pool_none_or_minimal(self):
