@@ -165,13 +165,7 @@ class BaseClient(ClientWithProject):
                 )
         self._client_options = client_options
 
-        universe_domain = universe.determine_domain(
-            self._client_options.universe_domain if self._client_options else None,
-            os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN"),
-        ).strip()
-        if not universe_domain:  # pragma: NO COVER
-            raise universe.EmptyUniverseError()
-        self._universe_domain = universe_domain
+        self._universe_domain = _helpers._resolve_client_universe(self._client_options)
         if self._emulator_host is None:
             _helpers._validate_credentials_universe(
                 self._universe_domain, self._credentials

@@ -554,6 +554,25 @@ def test_baseclient_anonymous_credentials_exempt_from_universe_mismatch():
     assert client._target == "firestore.tpc.test"
 
 
+def test_validate_credentials_universe_aio_anonymous():
+    from google.cloud.firestore_v1._helpers import _validate_credentials_universe
+
+    aio_credentials = pytest.importorskip("google.auth.aio.credentials")
+    _validate_credentials_universe("tpc.test", aio_credentials.AnonymousCredentials())
+
+
+def test_validate_credentials_universe_missing_cache_flag():
+    from google.auth import compute_engine
+
+    from google.cloud.firestore_v1._helpers import _validate_credentials_universe
+
+    missing_flag_creds = compute_engine.Credentials()
+    if hasattr(missing_flag_creds, "_universe_domain_cached"):
+        delattr(missing_flag_creds, "_universe_domain_cached")
+    assert not hasattr(missing_flag_creds, "_universe_domain_cached")
+    _validate_credentials_universe("tpc.test", missing_flag_creds)
+
+
 def test_baseclient_compute_engine_credentials_universe_validation():
     from google.api_core import universe
     from google.auth import compute_engine
@@ -581,6 +600,30 @@ def test_baseclient_compute_engine_credentials_universe_validation():
                 credentials=cached_creds,
                 client_options={"universe_domain": "tpc.test"},
             )
+
+
+def test_resolve_client_universe():
+    from google.api_core import universe
+    from google.api_core.client_options import ClientOptions
+
+    from google.cloud.firestore_v1._helpers import _resolve_client_universe
+
+    with mock.patch.dict("os.environ", {}, clear=True):
+        assert _resolve_client_universe(None) == "googleapis.com"
+        assert _resolve_client_universe({"universe_domain": " tpc.test "}) == "tpc.test"
+        assert (
+            _resolve_client_universe(ClientOptions(universe_domain="tpc.test"))
+            == "tpc.test"
+        )
+        with pytest.raises(universe.EmptyUniverseError):
+            _resolve_client_universe({"universe_domain": "   "})
+        with pytest.raises(TypeError, match="client_options must be"):
+            _resolve_client_universe("invalid")  # type: ignore[arg-type]
+
+    with mock.patch.dict(
+        "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": " env.test "}, clear=True
+    ):
+        assert _resolve_client_universe(None) == "env.test"
 
 
 def test_baseclient_field_path():
