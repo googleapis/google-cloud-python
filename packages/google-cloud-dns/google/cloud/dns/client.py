@@ -15,10 +15,7 @@
 """Client for interacting with the Google Cloud DNS API."""
 
 from google.api_core import page_iterator
-from google.cloud.client import (
-    ClientWithProject,
-    _validate_credentials_universe,
-)
+from google.cloud.client import ClientWithProject
 
 from google.cloud.dns._http import Connection
 from google.cloud.dns.zone import ManagedZone
@@ -78,7 +75,7 @@ class Client(ClientWithProject):
             client_options=client_options,
             _http=_http,
         )
-        _validate_credentials_universe(self._universe_domain, self._credentials)
+        self._validate_universe_domain()
         self._connection = Connection(self, client_info=client_info)
 
     def quotas(self):
