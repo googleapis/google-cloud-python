@@ -88,15 +88,17 @@ def _resolve_grpc_config(
     """Resolves universe domain, target host, quota project, and DirectPath flags.
 
     DirectPath (including DirectPath over Interconnect) is only attempted in the
-    default universe.
+    default universe. In any other universe the Interconnect argument and
+    environment variable are not used.
     """
     universe_domain = _resolve_universe_domain(client_options)
-    use_dp_interconnect = _resolve_direct_path_interconnect(
-        attempt_direct_path_xds_over_interconnect
-    )
     if universe_domain.lower() != _DEFAULT_UNIVERSE_DOMAIN.lower():
         attempt_direct_path = False
         use_dp_interconnect = False
+    else:
+        use_dp_interconnect = _resolve_direct_path_interconnect(
+            attempt_direct_path_xds_over_interconnect
+        )
 
     host = _get_option(client_options, "api_endpoint") or f"storage.{universe_domain}"
     if use_dp_interconnect:
@@ -177,7 +179,8 @@ class GrpcClient(ClientWithProject):
         (Optional) Whether to attempt DirectPath over Cloud Interconnect
         using xDS and standard TLS. Can also be overridden via the
         ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
-        variable (``"true"`` or ``"false"``). Defaults to ``False``.
+        variable (``"true"`` or ``"false"``). Not used outside the default
+        universe domain. Defaults to ``False``.
 
     :type enable_metrics: bool or None
     :param enable_metrics:

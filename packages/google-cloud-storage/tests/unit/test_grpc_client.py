@@ -503,14 +503,35 @@ class TestGrpcClient(unittest.TestCase):
         )
 
     @mock.patch("google.cloud._storage_v2.StorageClient")
-    def test_invalid_interconnect_env_raises_outside_default_universe(
+    def test_interconnect_env_not_read_outside_default_universe(
         self, mock_storage_client
     ):
-        # The variable is validated in every universe domain.
-        mock_transport_cls = mock.MagicMock()
-        mock_storage_client.get_transport_class.return_value = mock_transport_cls
         creds = _make_credentials()
         creds.universe_domain = "example.com"
+
+        for value in ("invalid", "1", "true"):
+            mock_transport_cls = mock.MagicMock()
+            mock_storage_client.get_transport_class.return_value = mock_transport_cls
+            env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": value}
+            with self.subTest(value=value), mock.patch.dict("os.environ", env):
+                client = grpc_client.GrpcClient(
+                    project="test-project",
+                    credentials=creds,
+                    client_options={"universe_domain": "example.com"},
+                )
+                self.assertEqual(client.universe_domain, "example.com")
+                mock_transport_cls.create_channel.assert_called_once_with(
+                    host="storage.example.com",
+                    credentials=creds,
+                    attempt_direct_path=False,
+                )
+
+    @mock.patch("google.cloud._storage_v2.StorageClient")
+    def test_invalid_interconnect_env_raises_in_default_universe(
+        self, mock_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_storage_client.get_transport_class.return_value = mock_transport_cls
         env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "invalid"}
 
         with mock.patch.dict("os.environ", env):
@@ -518,9 +539,7 @@ class TestGrpcClient(unittest.TestCase):
                 ValueError, "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT"
             ):
                 grpc_client.GrpcClient(
-                    project="test-project",
-                    credentials=creds,
-                    client_options={"universe_domain": "example.com"},
+                    project="test-project", credentials=_make_credentials()
                 )
         mock_transport_cls.create_channel.assert_not_called()
 

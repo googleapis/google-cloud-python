@@ -94,7 +94,8 @@ class AsyncGrpcClient:
         (Optional) Whether to attempt DirectPath over Cloud Interconnect
         using xDS and standard TLS. Can also be overridden via the
         ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
-        variable (``"true"`` or ``"false"``). Defaults to ``False``.
+        variable (``"true"`` or ``"false"``). Not used outside the default
+        universe domain. Defaults to ``False``.
 
     :type enable_metrics: bool or None
     :param enable_metrics:

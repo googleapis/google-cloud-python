@@ -915,15 +915,44 @@ class TestAsyncGrpcClient:
             options=expected_options,
         )
 
+    @pytest.mark.parametrize("value", ["invalid", "1", "true"])
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
-    def test_invalid_interconnect_env_raises_outside_default_universe(
-        self, mock_async_storage_client
+    def test_interconnect_env_not_read_outside_default_universe(
+        self, mock_async_storage_client, value
     ):
-        # The variable is validated in every universe domain.
         mock_transport_cls = mock.MagicMock()
         mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
         creds = _make_credentials()
         creds.universe_domain = "example.com"
+        env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": value}
+
+        with mock.patch.dict("os.environ", env):
+            client = async_grpc_client.AsyncGrpcClient(
+                credentials=creds,
+                client_options={"universe_domain": "example.com"},
+            )
+
+        assert client.universe_domain == "example.com"
+        primary_ua = mock_async_storage_client.call_args.kwargs[
+            "client_info"
+        ].to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_ua),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.example.com",
+            quota_project_id=None,
+            attempt_direct_path=False,
+            credentials=creds,
+            options=expected_options,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_invalid_interconnect_env_raises_in_default_universe(
+        self, mock_async_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
         env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "invalid"}
 
         with mock.patch.dict("os.environ", env):
@@ -931,10 +960,7 @@ class TestAsyncGrpcClient:
                 ValueError,
                 match="GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT",
             ):
-                async_grpc_client.AsyncGrpcClient(
-                    credentials=creds,
-                    client_options={"universe_domain": "example.com"},
-                )
+                async_grpc_client.AsyncGrpcClient(credentials=_make_credentials())
         mock_transport_cls.create_channel.assert_not_called()
 
     @mock.patch("google.api_core.grpc_helpers_async.create_channel")
