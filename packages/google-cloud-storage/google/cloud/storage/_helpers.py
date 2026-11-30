@@ -23,12 +23,15 @@ import logging
 import os
 import secrets
 import sys
+from collections.abc import Mapping
 from contextlib import contextmanager
 from hashlib import md5
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import google.auth.credentials
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as api_exceptions
 from google.api_core import universe
 from google.auth import environment_vars
@@ -115,23 +118,47 @@ def _get_api_endpoint_override():
     return None
 
 
-def _get_universe_domain_override():
-    """Returns the non-default universe domain set in the environment, if any.
+# TODO(universe-domain): Replace with google.api_core.universe.resolve_client_universe
+# once minimum allowed google-api-core version exceeds 2.44.0.
+def _resolve_client_universe(
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+) -> str:
+    """Resolve a client's universe domain from ``client_options`` or the environment.
 
-    :rtype: str or None
-    :returns: The value of ``GOOGLE_CLOUD_UNIVERSE_DOMAIN`` without surrounding
-        whitespace, or ``None`` if the variable is unset or names the default
-        universe.
+    Follows AIP-4113 precedence: ``client_options.universe_domain``, then
+    ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``, then ``"googleapis.com"``.
 
-    :raises ValueError: If the variable is set to an empty string.
+    Args:
+        client_options: Optional ``ClientOptions`` instance or mapping passed to
+            ``Client.__init__``. If ``None``, falls back to
+            ``GOOGLE_CLOUD_UNIVERSE_DOMAIN`` and then ``"googleapis.com"``.
+
+    Returns:
+        The resolved universe domain string, without surrounding whitespace.
+
+    Raises:
+        google.api_core.universe.EmptyUniverseError: If the configured universe
+            domain is empty or contains only whitespace.
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
     """
-    env_universe_domain = os.environ.get(_UNIVERSE_DOMAIN_ENV_VAR)
-    if env_universe_domain is None:
-        return None
-    universe_domain = universe.determine_domain(None, env_universe_domain.strip())
-    if universe_domain == _DEFAULT_UNIVERSE_DOMAIN:
-        return None
-    return universe_domain
+    if client_options is None:
+        options_universe = None
+    elif isinstance(client_options, Mapping):
+        options_universe = client_options.get("universe_domain")
+    elif isinstance(client_options, client_options_lib.ClientOptions):
+        options_universe = client_options.universe_domain
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    # Older google-api-core releases return the value with its surrounding
+    # whitespace, so strip it here.
+    return universe.determine_domain(
+        options_universe,
+        os.getenv(_UNIVERSE_DOMAIN_ENV_VAR),
+    ).strip()
 
 
 def _validate_signing_credentials_universe_domain(client, credentials, api_endpoint):

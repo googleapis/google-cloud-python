@@ -78,36 +78,93 @@ class Test__get_api_endpoint_override(unittest.TestCase):
         self.assertEqual(override, BASE_URL)
 
 
-class Test__get_universe_domain_override(unittest.TestCase):
+class Test__resolve_client_universe(unittest.TestCase):
     @staticmethod
-    def _call_fut():
-        from google.cloud.storage._helpers import _get_universe_domain_override
+    def _call_fut(*args, **kwargs):
+        from google.cloud.storage._helpers import _resolve_client_universe
 
-        return _get_universe_domain_override()
+        return _resolve_client_universe(*args, **kwargs)
 
-    def test_wo_env_var(self):
+    @staticmethod
+    def _options(universe_domain):
+        import types
+
+        from google.api_core.client_options import ClientOptions
+
+        return (
+            ClientOptions(universe_domain=universe_domain),
+            {"universe_domain": universe_domain},
+            types.MappingProxyType({"universe_domain": universe_domain}),
+        )
+
+    def test_wo_client_options_wo_env_var(self):
         with mock.patch.dict("os.environ", {}, clear=True):
-            self.assertIsNone(self._call_fut())
+            self.assertEqual(self._call_fut(), "googleapis.com")
+            self.assertEqual(self._call_fut(None), "googleapis.com")
 
-    def test_w_default_universe(self):
-        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "googleapis.com"}
-        with mock.patch.dict("os.environ", environ, clear=True):
-            self.assertIsNone(self._call_fut())
+    def test_w_env_var(self):
+        from google.api_core.client_options import ClientOptions
 
-    def test_w_non_default_universe(self):
-        for value in ("example.com", "  example.com  "):
-            with self.subTest(value=value):
-                environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
+        cases = (
+            ("example.com", "example.com"),
+            ("  example.com  ", "example.com"),
+            ("googleapis.com", "googleapis.com"),
+        )
+        for value, expected in cases:
+            environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
+            for client_options in (None, {}, {"api_endpoint": "x"}, ClientOptions()):
+                with self.subTest(value=value, client_options=client_options):
+                    with mock.patch.dict("os.environ", environ, clear=True):
+                        self.assertEqual(self._call_fut(client_options), expected)
+
+    def test_w_client_options(self):
+        cases = (
+            ("example.com", "example.com"),
+            ("  example.com  ", "example.com"),
+            ("googleapis.com", "googleapis.com"),
+        )
+        for value, expected in cases:
+            for client_options in self._options(value):
+                with self.subTest(value=value, client_options=client_options):
+                    with mock.patch.dict("os.environ", {}, clear=True):
+                        self.assertEqual(self._call_fut(client_options), expected)
+
+    def test_client_options_take_precedence_over_env_var(self):
+        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "other.example.com"}
+        for client_options in self._options("example.com"):
+            with self.subTest(client_options=client_options):
                 with mock.patch.dict("os.environ", environ, clear=True):
-                    self.assertEqual(self._call_fut(), "example.com")
+                    self.assertEqual(self._call_fut(client_options), "example.com")
 
-    def test_w_empty_value(self):
+    def test_w_empty_env_var(self):
+        from google.api_core.universe import EmptyUniverseError
+
         for value in ("", "   "):
             with self.subTest(value=value):
                 environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
                 with mock.patch.dict("os.environ", environ, clear=True):
-                    with self.assertRaises(ValueError):
+                    with self.assertRaises(EmptyUniverseError):
                         self._call_fut()
+
+    def test_w_empty_client_options_universe_domain(self):
+        from google.api_core.universe import EmptyUniverseError
+
+        # An empty value in client_options is an error; the environment
+        # variable is not used as a fallback.
+        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}
+        for value in ("", "   "):
+            for client_options in self._options(value):
+                with self.subTest(value=value, client_options=client_options):
+                    with mock.patch.dict("os.environ", environ, clear=True):
+                        with self.assertRaises(EmptyUniverseError):
+                            self._call_fut(client_options)
+
+    def test_w_invalid_client_options_type(self):
+        for client_options in (object(), "example.com", ["example.com"]):
+            with self.subTest(client_options=client_options):
+                with mock.patch.dict("os.environ", {}, clear=True):
+                    with self.assertRaisesRegex(TypeError, "client_options must be"):
+                        self._call_fut(client_options)
 
 
 class Test__validate_signing_credentials_universe_domain(unittest.TestCase):

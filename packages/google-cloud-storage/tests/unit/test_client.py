@@ -367,6 +367,74 @@ class TestClient(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self._make_one(project="PROJECT", credentials=credentials)
 
+    def test_ctor_w_empty_universe_domain_option(self):
+        from google.api_core.client_options import ClientOptions
+
+        credentials = _make_credentials()
+        # The environment variable is not used when client_options sets an
+        # empty universe domain.
+        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}
+
+        for value in ("", "   "):
+            for client_options in (
+                {"universe_domain": value},
+                ClientOptions(universe_domain=value),
+            ):
+                with self.subTest(value=value, client_options=client_options):
+                    with mock.patch.dict("os.environ", environ, clear=True):
+                        with self.assertRaisesRegex(ValueError, "empty string"):
+                            self._make_one(
+                                project="PROJECT",
+                                credentials=credentials,
+                                client_options=client_options,
+                            )
+
+    def test_ctor_w_universe_domain_option_w_whitespace(self):
+        universe_domain = "example.com"
+        credentials = _make_credentials(universe_domain=universe_domain)
+        environ = {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
+
+        with mock.patch.dict("os.environ", environ, clear=True):
+            client = self._make_one(
+                project="PROJECT",
+                credentials=credentials,
+                client_options={"universe_domain": f"  {universe_domain}  "},
+            )
+
+        self.assertEqual(client.universe_domain, universe_domain)
+        self.assertEqual(client.api_endpoint, f"https://storage.{universe_domain}")
+
+    def test_ctor_w_default_universe_domain_option(self):
+        # Naming the default universe in client_options keeps the explicit
+        # endpoint for that universe, and takes precedence over the
+        # environment variable.
+        credentials = _make_credentials()
+        environ = {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com",
+        }
+
+        with mock.patch.dict("os.environ", environ, clear=True):
+            client = self._make_one(
+                project="PROJECT",
+                credentials=credentials,
+                client_options={"universe_domain": _DEFAULT_UNIVERSE_DOMAIN},
+            )
+
+        self.assertEqual(client._universe_domain, _DEFAULT_UNIVERSE_DOMAIN)
+        self.assertEqual(client.universe_domain, _DEFAULT_UNIVERSE_DOMAIN)
+        self.assertEqual(
+            client.api_endpoint, f"https://storage.{_DEFAULT_UNIVERSE_DOMAIN}"
+        )
+
+    def test_ctor_w_invalid_client_options_type(self):
+        credentials = _make_credentials()
+
+        with self.assertRaisesRegex(TypeError, "client_options must be"):
+            self._make_one(
+                project="PROJECT", credentials=credentials, client_options=object()
+            )
+
     def test_ctor_w_universe_domain_env_and_mtls(self):
         universe_domain = "example.com"
         credentials = _make_credentials(universe_domain=universe_domain)

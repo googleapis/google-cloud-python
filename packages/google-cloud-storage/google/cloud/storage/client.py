@@ -44,7 +44,7 @@ from google.cloud.storage._helpers import (
     _get_api_endpoint_override,
     _get_environ_project,
     _get_storage_emulator_override,
-    _get_universe_domain_override,
+    _resolve_client_universe,
     _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
     create_trace_span_helper,
@@ -112,7 +112,8 @@ class Client(ClientWithProject):
     :param client_options: (Optional) Client options used to set user options on the client.
         A non-default universe domain or api endpoint should be set through client_options.
         If ``universe_domain`` is not set here, the ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``
-        environment variable is used.
+        environment variable is used. An empty universe domain raises
+        ``google.api_core.universe.EmptyUniverseError``.
 
     :type use_auth_w_custom_endpoint: bool
     :param use_auth_w_custom_endpoint:
@@ -187,10 +188,15 @@ class Client(ClientWithProject):
                     client_options
                 )
 
-        if client_options and client_options.universe_domain:
-            self._universe_domain = client_options.universe_domain
+        # ``_universe_domain`` stays ``None`` for the default universe unless
+        # ``client_options`` names it, so the default endpoint handling applies.
+        universe_domain = _resolve_client_universe(client_options)
+        if (
+            client_options and client_options.universe_domain
+        ) or universe_domain != _DEFAULT_UNIVERSE_DOMAIN:
+            self._universe_domain = universe_domain
         else:
-            self._universe_domain = _get_universe_domain_override()
+            self._universe_domain = None
 
         storage_emulator_override = _get_storage_emulator_override()
         api_endpoint_override = _get_api_endpoint_override()
