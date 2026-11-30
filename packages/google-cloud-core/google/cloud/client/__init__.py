@@ -294,6 +294,22 @@ class Client(_ClientFactoryMixin):
             )
         )
 
+    def _validate_universe_domain(self) -> bool:
+        """Validate that resolved credentials match the client universe domain.
+
+        Returns:
+            bool: ``True`` when credentials match :attr:`universe_domain` or
+            validation is exempted (``None``, ``AnonymousCredentials``, or
+            uncached ``compute_engine.Credentials``).
+
+        Raises:
+            google.api_core.universe.UniverseMismatchError: If the credentials
+                have an in-memory universe domain configured for a different
+                universe than :attr:`universe_domain`.
+        """
+        _validate_credentials_universe(self._universe_domain, self._credentials)
+        return True
+
     def _get_default_host(self) -> Optional[str]:
         """Extract the default service hostname from an attached connection."""
         connection = getattr(self, "_connection", None)
@@ -313,7 +329,7 @@ class Client(_ClientFactoryMixin):
         :returns: An HTTP object.
         """
         if self._http_internal is None:
-            _validate_credentials_universe(self._universe_domain, self._credentials)
+            self._validate_universe_domain()
             session_kwargs = {"refresh_timeout": _CREDENTIALS_REFRESH_TIMEOUT}
             default_host = self._get_default_host()
             if default_host is not None:

@@ -34,7 +34,6 @@ from google.cloud import _helpers
 from google.cloud import _http
 from google.cloud.client import (
     _CREDENTIALS_REFRESH_TIMEOUT,
-    _validate_credentials_universe,
     Client,
     ClientWithProject,
 )
@@ -230,9 +229,7 @@ class TestClientAndConnectionUniverse:
             _http=object(), client_options={"universe_domain": CUSTOM_UNIVERSE}
         )
         assert custom_http_client.universe_domain == CUSTOM_UNIVERSE
-        _validate_credentials_universe(
-            custom_http_client.universe_domain, custom_http_client._credentials
-        )
+        assert custom_http_client._validate_universe_domain() is True
 
         anon_client = _MockServiceClient(
             credentials=auth_credentials.AnonymousCredentials(),
