@@ -16,6 +16,7 @@
 
 import contextlib
 import os
+from collections.abc import Mapping
 
 import google.api_core.client_options
 import grpc
@@ -34,6 +35,18 @@ from google.cloud.ndb import __version__
 from google.cloud.ndb import context as context_module
 from google.cloud.ndb import key as key_module
 
+try:
+    # google.auth.aio was added in google-auth 2.28.0; older supported versions
+    # only provide synchronous AnonymousCredentials.
+    from google.auth.aio import credentials as _aio_credentials
+
+    _ANONYMOUS_CREDENTIAL_TYPES: tuple[type, ...] = (
+        auth_credentials.AnonymousCredentials,
+        _aio_credentials.AnonymousCredentials,
+    )
+except ImportError:  # pragma: NO COVER
+    _ANONYMOUS_CREDENTIAL_TYPES = (auth_credentials.AnonymousCredentials,)
+
 _CLIENT_INFO = client_info.ClientInfo(
     user_agent="google-cloud-ndb/{}".format(__version__)
 )
@@ -42,19 +55,38 @@ DATASTORE_API_HOST = "datastore.googleapis.com"
 
 
 # TODO(universe-domain): Replace with
-# google.api_core.universe.validate_credentials_universe once minimum
-# google-api-core version exceeds 2.44.0.
+# google.api_core.universe.resolve_client_universe once
+# testing/constraints-3.10.txt exceeds google-api-core 2.44.0.
+def _resolve_client_universe(client_options=None):
+    """Resolve a client's universe domain from ``client_options`` or the environment."""
+    if client_options is None:
+        options_universe = None
+    elif isinstance(client_options, Mapping):
+        options_universe = client_options.get("universe_domain")
+    elif isinstance(client_options, google.api_core.client_options.ClientOptions):
+        options_universe = client_options.universe_domain
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    return universe.determine_domain(
+        options_universe,
+        os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN"),
+    ).strip()
+
+
+# TODO(universe-domain): Replace with
+# google.api_core.universe.validate_credentials_universe once
+# testing/constraints-3.10.txt exceeds google-api-core 2.44.0.
 def _validate_credentials_universe(client_universe, credentials):
     """Validate that resolved client credentials match ``client_universe``."""
-    if credentials is None or isinstance(
-        credentials, auth_credentials.AnonymousCredentials
-    ):
+    if credentials is None or isinstance(credentials, _ANONYMOUS_CREDENTIAL_TYPES):
         return
     # Avoid synchronous GCE metadata server HTTP calls when
     # compute_engine.Credentials hasn't resolved its universe yet.
-    if (
-        isinstance(credentials, compute_engine.Credentials)
-        and getattr(credentials, "_universe_domain_cached", None) is False
+    if isinstance(credentials, compute_engine.Credentials) and not getattr(
+        credentials, "_universe_domain_cached", False
     ):
         return
     cred_universe = getattr(credentials, "universe_domain", universe.DEFAULT_UNIVERSE)
@@ -141,10 +173,7 @@ class Client(google_client.ClientWithProject):
         if isinstance(client_options, dict):
             client_options = google.api_core.client_options.from_dict(client_options)
 
-        universe_domain = universe.determine_domain(
-            client_options.universe_domain if client_options else None,
-            os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN"),
-        ).strip()
+        universe_domain = _resolve_client_universe(client_options)
         self._universe_domain = universe_domain
 
         # Use Datastore API host from client_options if provided, otherwise

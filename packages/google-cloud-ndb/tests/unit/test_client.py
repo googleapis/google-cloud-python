@@ -367,3 +367,39 @@ class TestClient:
                 credentials=creds,
                 client_options=ClientOptions(universe_domain="tpc.test"),
             )
+
+    @staticmethod
+    def test_validate_credentials_universe_aio_anonymous_exempt():
+        aio_credentials = pytest.importorskip("google.auth.aio.credentials")
+        creds = aio_credentials.AnonymousCredentials()
+        client_module._validate_credentials_universe("tpc.test", creds)
+
+    @staticmethod
+    def test_validate_credentials_universe_missing_cache_attr_exempt():
+        creds = compute_engine.Credentials.__new__(compute_engine.Credentials)
+        assert not hasattr(creds, "_universe_domain_cached")
+        client_module._validate_credentials_universe("tpc.test", creds)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "client_options,env_universe,expected",
+        [
+            (None, None, "googleapis.com"),
+            (None, "  env.test  ", "env.test"),
+            ({"universe_domain": "  dict.test  "}, None, "dict.test"),
+            (ClientOptions(universe_domain="  opts.test  "), None, "opts.test"),
+        ],
+    )
+    def test_resolve_client_universe(client_options, env_universe, expected):
+        env = (
+            {}
+            if env_universe is None
+            else {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": env_universe}
+        )
+        with mock.patch.dict("google.cloud.ndb.client.os.environ", env, clear=True):
+            assert client_module._resolve_client_universe(client_options) == expected
+
+    @staticmethod
+    def test_resolve_client_universe_invalid_type_raises():
+        with pytest.raises(TypeError, match="client_options must be"):
+            client_module._resolve_client_universe("invalid")
