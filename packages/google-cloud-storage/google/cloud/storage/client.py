@@ -45,6 +45,7 @@ from google.cloud.storage._helpers import (
     _get_environ_project,
     _get_storage_emulator_override,
     _get_universe_domain_override,
+    _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
     create_trace_span_helper,
 )
@@ -1998,6 +1999,10 @@ class Client(ClientWithProject):
         :param access_token: (Optional) Access token for a service account.
 
         :raises: :exc:`ValueError` when mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when ``credentials`` sign the policy, report
+                a non-default universe domain that differs from the universe
+                domain of the client, and the policy URL uses the default
+                endpoint of the client's universe domain.
 
         :rtype: dict
         :returns: Signed POST policy.
@@ -2006,6 +2011,14 @@ class Client(ClientWithProject):
             raise ValueError(
                 "Only one of virtual_hosted_style and bucket_bound_hostname "
                 "can be specified."
+            )
+
+        # A bucket-bound hostname replaces the endpoint in the policy URL, and
+        # ``credentials`` do not sign the policy when an access token and a
+        # service account email are both passed.
+        if not bucket_bound_hostname and not (access_token and service_account_email):
+            _validate_signing_credentials_universe_domain(
+                self, credentials, self.api_endpoint
             )
 
         credentials = self._credentials if credentials is None else credentials
@@ -2062,7 +2075,12 @@ class Client(ClientWithProject):
 
         # sign the policy and get its cryptographic signature
         if access_token and service_account_email:
-            signature = _sign_message(str_to_sign, access_token, service_account_email)
+            signature = _sign_message(
+                str_to_sign,
+                access_token,
+                service_account_email,
+                universe_domain=self.universe_domain,
+            )
             signature_bytes = base64.b64decode(signature)
         else:
             signature_bytes = credentials.sign_bytes(str_to_sign)

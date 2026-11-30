@@ -110,6 +110,145 @@ class Test__get_universe_domain_override(unittest.TestCase):
                         self._call_fut()
 
 
+class Test__validate_signing_credentials_universe_domain(unittest.TestCase):
+    @staticmethod
+    def _call_fut(client, credentials, api_endpoint=None):
+        from google.cloud.storage._helpers import (
+            _validate_signing_credentials_universe_domain,
+        )
+
+        if api_endpoint is None:
+            api_endpoint = client.api_endpoint
+
+        return _validate_signing_credentials_universe_domain(
+            client, credentials, api_endpoint
+        )
+
+    @staticmethod
+    def _make_client(universe_domain="googleapis.com"):
+        return mock.Mock(
+            spec=["universe_domain", "api_endpoint"],
+            universe_domain=universe_domain,
+            api_endpoint=f"https://storage.{universe_domain}",
+        )
+
+    @staticmethod
+    def _make_signing_credentials(universe_domain):
+        import google.auth.credentials
+
+        class _SigningCredentials(
+            google.auth.credentials.Credentials, google.auth.credentials.Signing
+        ):
+            pass
+
+        return mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
+
+    def test_w_non_signing_credentials(self):
+        import google.auth.credentials
+
+        client = self._make_client(universe_domain="example.com")
+        token_credentials = mock.Mock(
+            spec=google.auth.credentials.Credentials,
+            universe_domain="other.example.com",
+        )
+
+        for credentials in (
+            None,
+            google.auth.credentials.AnonymousCredentials(),
+            token_credentials,
+            object(),
+        ):
+            with self.subTest(credentials=credentials):
+                self.assertIsNone(self._call_fut(client, credentials))
+
+    def test_w_credentials_wo_universe_domain(self):
+        import google.auth.credentials
+
+        client = self._make_client(universe_domain="example.com")
+        credentials = mock.Mock(spec=google.auth.credentials.Signing)
+
+        self.assertIsNone(self._call_fut(client, credentials))
+
+    def test_w_credentials_in_default_universe(self):
+        from google.auth import compute_engine
+
+        # Credentials report the default universe domain when none was set on
+        # them, so that value is not compared with the client.
+        client = self._make_client(universe_domain="example.com")
+        id_token_credentials = compute_engine.IDTokenCredentials(
+            mock.Mock(),
+            "audience",
+            service_account_email="service-account@example.com",
+            signer=mock.Mock(),
+        )
+        self.assertEqual(id_token_credentials.universe_domain, "googleapis.com")
+
+        for credentials in (
+            self._make_signing_credentials("googleapis.com"),
+            id_token_credentials,
+        ):
+            with self.subTest(credentials=credentials):
+                self.assertIsNone(self._call_fut(client, credentials))
+
+    def test_w_client_wo_universe_domain(self):
+        from google.cloud.storage.client import Client
+
+        credentials = self._make_signing_credentials("example.com")
+
+        for client in (None, mock.create_autospec(Client, instance=True)):
+            with self.subTest(client=client):
+                self.assertIsNone(
+                    self._call_fut(
+                        client, credentials, "https://storage.googleapis.com"
+                    )
+                )
+
+    def test_w_other_endpoint(self):
+        client = self._make_client(universe_domain="example.com")
+        credentials = self._make_signing_credentials("other.example.com")
+
+        for api_endpoint in (
+            "https://storage.custom.example.com",
+            "https://storage.googleapis.com",
+            "http://localhost:8080",
+            "https://storage.example.com/",
+            "http://storage.example.com",
+        ):
+            with self.subTest(api_endpoint=api_endpoint):
+                self.assertIsNone(self._call_fut(client, credentials, api_endpoint))
+
+    def test_w_matching_universe_domain(self):
+        client = self._make_client(universe_domain="example.com")
+        credentials = self._make_signing_credentials("example.com")
+
+        self.assertIsNone(self._call_fut(client, credentials))
+
+    def test_w_mismatched_universe_domain(self):
+        cases = (
+            ("example.com", "other.example.com"),
+            ("googleapis.com", "example.com"),
+        )
+        for client_universe_domain, credentials_universe_domain in cases:
+            with self.subTest(
+                client=client_universe_domain, credentials=credentials_universe_domain
+            ):
+                client = self._make_client(universe_domain=client_universe_domain)
+                credentials = self._make_signing_credentials(
+                    credentials_universe_domain
+                )
+                with self.assertRaises(ValueError) as exc_info:
+                    self._call_fut(client, credentials)
+
+                self.assertEqual(
+                    str(exc_info.exception),
+                    f"The universe domain of the signing credentials "
+                    f"({credentials_universe_domain}) does not match the universe "
+                    f"domain of the client ({client_universe_domain}). Pass "
+                    f"credentials from the client's universe domain, or configure "
+                    f"the client for the universe domain of the credentials.",
+                )
+
+
 class Test__get_environ_project(unittest.TestCase):
     @staticmethod
     def _call_fut():

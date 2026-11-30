@@ -28,6 +28,7 @@ from hashlib import md5
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
+import google.auth.credentials
 from google.api_core import exceptions as api_exceptions
 from google.api_core import universe
 from google.auth import environment_vars
@@ -131,6 +132,67 @@ def _get_universe_domain_override():
     if universe_domain == _DEFAULT_UNIVERSE_DOMAIN:
         return None
     return universe_domain
+
+
+def _validate_signing_credentials_universe_domain(client, credentials, api_endpoint):
+    """Checks per-call signing credentials against the client's universe domain.
+
+    The default Storage endpoint of a universe domain accepts a signed URL or
+    POST policy only from an identity in that universe domain. This function
+    raises when the result targets the default endpoint of the client's
+    universe domain and ``credentials`` report a different, non-default
+    universe domain.
+
+    It does nothing when the two cannot be compared:
+
+    - ``credentials`` cannot sign, or do not report a universe domain.
+    - ``credentials`` report the default universe domain. Credentials also
+      report that value when no universe domain was set on them.
+    - ``api_endpoint`` is not the default Storage endpoint of the client's
+      universe domain, for example a custom endpoint or an emulator.
+
+    :type client: :class:`~google.cloud.storage.client.Client`
+    :param client: The client used for the signing call.
+
+    :type credentials: :class:`google.auth.credentials.Signing` or ``NoneType``
+    :param credentials: The credentials passed for a single signing call.
+
+    :type api_endpoint: str
+    :param api_endpoint: The endpoint used in the signed URL or POST policy.
+
+    :raises ValueError: If ``credentials`` report a non-default universe domain
+        that differs from the universe domain of ``client``.
+    """
+    if not isinstance(credentials, google.auth.credentials.Signing):
+        return
+
+    credentials_universe_domain = getattr(credentials, "universe_domain", None)
+    if not isinstance(credentials_universe_domain, str):
+        return
+
+    if credentials_universe_domain == _DEFAULT_UNIVERSE_DOMAIN:
+        return
+
+    client_universe_domain = getattr(client, "universe_domain", None)
+    if not isinstance(client_universe_domain, str):
+        return
+
+    default_api_endpoint = _DEFAULT_SCHEME + _STORAGE_HOST_TEMPLATE.format(
+        universe_domain=client_universe_domain
+    )
+    if api_endpoint != default_api_endpoint:
+        return
+
+    if credentials_universe_domain != client_universe_domain:
+        raise ValueError(
+            "The universe domain of the signing credentials ({cred_ud}) does "
+            "not match the universe domain of the client ({client_ud}). Pass "
+            "credentials from the client's universe domain, or configure the "
+            "client for the universe domain of the credentials.".format(
+                cred_ud=credentials_universe_domain,
+                client_ud=client_universe_domain,
+            )
+        )
 
 
 def _virtual_hosted_style_base_url(url, bucket, trailing_slash=False):

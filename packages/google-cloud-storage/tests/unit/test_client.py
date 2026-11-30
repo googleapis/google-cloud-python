@@ -69,7 +69,7 @@ def _make_credentials(project=None, universe_domain=_DEFAULT_UNIVERSE_DOMAIN):
     )
 
 
-def _create_signing_credentials():
+def _create_signing_credentials(universe_domain=_DEFAULT_UNIVERSE_DOMAIN):
     import google.auth.credentials
 
     class _SigningCredentials(
@@ -77,9 +77,7 @@ def _create_signing_credentials():
     ):
         pass
 
-    credentials = mock.Mock(
-        spec=_SigningCredentials, universe_domain=_DEFAULT_UNIVERSE_DOMAIN
-    )
+    credentials = mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
     credentials.sign_bytes = mock.Mock(return_value=b"Signature_bytes")
     credentials.signer_email = "test@mail.com"
     return credentials
@@ -3273,6 +3271,262 @@ class TestClient(unittest.TestCase):
             policy["url"], "https://storage.googleapis.com/" + BUCKET_NAME + "/"
         )
         self.assertEqual(policy["fields"]["policy"], EXPECTED_POLICY)
+
+    def _signed_policy_v4_w_universe_domain_helper(
+        self,
+        client_universe_domain="example.com",
+        credentials_universe_domain="other.example.com",
+        client_credentials=None,
+        client_options=None,
+        environ=None,
+        raises=None,
+        raises_regex="signing credentials",
+        **kw,
+    ):
+        import datetime
+
+        if (
+            client_options is None
+            and environ is None
+            and client_universe_domain != _DEFAULT_UNIVERSE_DOMAIN
+        ):
+            client_options = {"universe_domain": client_universe_domain}
+
+        if client_credentials is None:
+            client_credentials = _make_credentials(
+                universe_domain=client_universe_domain
+            )
+
+        # Keep the runner's environment out of client construction.
+        environ = {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false", **(environ or {})}
+        with mock.patch.dict("os.environ", environ, clear=True):
+            client = self._make_one(
+                project="PROJECT",
+                credentials=client_credentials,
+                client_options=client_options,
+            )
+
+        if "credentials" in kw:
+            credentials = kw.pop("credentials")
+        else:
+            credentials = _create_signing_credentials(credentials_universe_domain)
+
+        dtstamps_patch, now_patch, expire_secs_patch = _time_functions_patches()
+        with dtstamps_patch, now_patch, expire_secs_patch:
+            if raises:
+                with self.assertRaisesRegex(raises, raises_regex):
+                    client.generate_signed_post_policy_v4(
+                        "bucket-name",
+                        "object-name",
+                        expiration=datetime.datetime(2020, 3, 12),
+                        credentials=credentials,
+                        **kw,
+                    )
+            else:
+                policy = client.generate_signed_post_policy_v4(
+                    "bucket-name",
+                    "object-name",
+                    expiration=datetime.datetime(2020, 3, 12),
+                    credentials=credentials,
+                    **kw,
+                )
+
+        if raises:
+            return None, credentials
+
+        return policy, credentials
+
+    def test_get_signed_policy_v4_w_credentials_universe_domain_mismatch(self):
+        cases = (
+            ("example.com", "other.example.com"),
+            (_DEFAULT_UNIVERSE_DOMAIN, "example.com"),
+        )
+        for client_universe_domain, credentials_universe_domain in cases:
+            for virtual_hosted_style in (False, True):
+                with self.subTest(
+                    client=client_universe_domain,
+                    credentials=credentials_universe_domain,
+                    virtual_hosted_style=virtual_hosted_style,
+                ):
+                    _, credentials = self._signed_policy_v4_w_universe_domain_helper(
+                        client_universe_domain=client_universe_domain,
+                        credentials_universe_domain=credentials_universe_domain,
+                        virtual_hosted_style=virtual_hosted_style,
+                        raises=ValueError,
+                    )
+                    credentials.sign_bytes.assert_not_called()
+
+    def test_get_signed_policy_v4_w_credentials_universe_domain_match(self):
+        policy, credentials = self._signed_policy_v4_w_universe_domain_helper(
+            client_universe_domain="example.com",
+            credentials_universe_domain="example.com",
+        )
+
+        self.assertEqual(policy["url"], "https://storage.example.com/bucket-name/")
+        credentials.sign_bytes.assert_called_once()
+
+    def test_get_signed_policy_v4_w_credentials_universe_domain_from_env(self):
+        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}
+
+        policy, credentials = self._signed_policy_v4_w_universe_domain_helper(
+            credentials_universe_domain="example.com", environ=environ
+        )
+        self.assertEqual(policy["url"], "https://storage.example.com/bucket-name/")
+        credentials.sign_bytes.assert_called_once()
+
+        _, credentials = self._signed_policy_v4_w_universe_domain_helper(
+            credentials_universe_domain="other.example.com",
+            environ=environ,
+            raises=ValueError,
+        )
+        credentials.sign_bytes.assert_not_called()
+
+    def test_get_signed_policy_v4_w_client_credentials_passed_explicitly(self):
+        client_credentials = _create_signing_credentials("example.com")
+
+        policy, credentials = self._signed_policy_v4_w_universe_domain_helper(
+            client_credentials=client_credentials, credentials=client_credentials
+        )
+
+        self.assertEqual(policy["url"], "https://storage.example.com/bucket-name/")
+        credentials.sign_bytes.assert_called_once()
+
+    def test_get_signed_policy_v4_w_credentials_universe_domain_not_checked(self):
+        host = "https://storage.custom.example.com"
+        cases = (
+            # The policy URL does not use the default endpoint of the client.
+            (
+                {"bucket_bound_hostname": "https://cdn.example.com"},
+                "https://cdn.example.com/",
+            ),
+            (
+                {"client_options": {"api_endpoint": host}},
+                f"{host}/bucket-name/",
+            ),
+            (
+                {
+                    "client_options": {"api_endpoint": host},
+                    "virtual_hosted_style": True,
+                },
+                "https://bucket-name.storage.custom.example.com/",
+            ),
+            (
+                {"environ": {_API_ENDPOINT_OVERRIDE_ENV_VAR: host}},
+                f"{host}/bucket-name/",
+            ),
+            (
+                {"environ": {STORAGE_EMULATOR_ENV_VAR: "http://localhost:8080"}},
+                "http://localhost:8080/bucket-name/",
+            ),
+        )
+        for case, expected_url in cases:
+            with self.subTest(**case):
+                policy, credentials = self._signed_policy_v4_w_universe_domain_helper(
+                    client_universe_domain=_DEFAULT_UNIVERSE_DOMAIN,
+                    credentials_universe_domain="example.com",
+                    **case,
+                )
+
+                self.assertEqual(policy["url"], expected_url)
+                credentials.sign_bytes.assert_called_once()
+
+    def test_get_signed_policy_v4_w_default_universe_credentials(self):
+        # Credentials report the default universe domain when none was set on
+        # them, so that value is not compared with the client.
+        policy, credentials = self._signed_policy_v4_w_universe_domain_helper(
+            client_universe_domain="example.com",
+            credentials_universe_domain=_DEFAULT_UNIVERSE_DOMAIN,
+        )
+
+        self.assertEqual(policy["url"], "https://storage.example.com/bucket-name/")
+        credentials.sign_bytes.assert_called_once()
+
+    def test_get_signed_policy_v4_w_custom_endpoint_and_universe_domain(self):
+        host = "https://storage.custom.example.com"
+
+        policy, credentials = self._signed_policy_v4_w_universe_domain_helper(
+            client_options={"universe_domain": "example.com", "api_endpoint": host},
+        )
+
+        self.assertEqual(policy["url"], f"{host}/bucket-name/")
+        credentials.sign_bytes.assert_called_once()
+
+    def test_get_signed_policy_v4_w_service_account_credentials_universe_domain(
+        self,
+    ):
+        credentials = _FAKE_CREDENTIALS.with_universe_domain("example.com")
+
+        policy, _ = self._signed_policy_v4_w_universe_domain_helper(
+            client_universe_domain="example.com", credentials=credentials
+        )
+        self.assertEqual(policy["url"], "https://storage.example.com/bucket-name/")
+        self.assertTrue(policy["fields"]["x-goog-signature"])
+
+        for client_universe_domain in (_DEFAULT_UNIVERSE_DOMAIN, "other.example.com"):
+            with self.subTest(client=client_universe_domain):
+                self._signed_policy_v4_w_universe_domain_helper(
+                    client_universe_domain=client_universe_domain,
+                    credentials=credentials,
+                    raises=ValueError,
+                )
+
+    def test_get_signed_policy_v4_w_non_signing_credentials_universe_domain(self):
+        # Credentials that cannot sign keep raising AttributeError.
+        credentials = _make_credentials(universe_domain="other.example.com")
+
+        self._signed_policy_v4_w_universe_domain_helper(
+            credentials=credentials,
+            raises=AttributeError,
+            raises_regex="private key",
+        )
+
+    def test_get_signed_policy_v4_w_access_token_and_other_universe_credentials(
+        self,
+    ):
+        # ``credentials`` do not sign the policy when both an access token and
+        # a service account email are passed. The client's universe domain is
+        # used for that signing request.
+        cases = (
+            ("example.com", "other.example.com"),
+            (_DEFAULT_UNIVERSE_DOMAIN, "example.com"),
+        )
+        for client_universe_domain, credentials_universe_domain in cases:
+            with self.subTest(client=client_universe_domain):
+                with mock.patch(
+                    "google.cloud.storage.client._sign_message",
+                    return_value=b"DEADBEEF",
+                ) as sign_message:
+                    policy, credentials = (
+                        self._signed_policy_v4_w_universe_domain_helper(
+                            client_universe_domain=client_universe_domain,
+                            credentials_universe_domain=credentials_universe_domain,
+                            service_account_email="test@mail.com",
+                            access_token="token",
+                        )
+                    )
+
+                self.assertEqual(
+                    policy["url"],
+                    f"https://storage.{client_universe_domain}/bucket-name/",
+                )
+                credentials.sign_bytes.assert_not_called()
+                sign_message.assert_called_once_with(
+                    mock.ANY,
+                    "token",
+                    "test@mail.com",
+                    universe_domain=client_universe_domain,
+                )
+
+    def test_get_signed_policy_v4_w_partial_token_and_other_universe_credentials(self):
+        for case in (
+            {"access_token": "token"},
+            {"service_account_email": "test@mail.com"},
+        ):
+            with self.subTest(**case):
+                _, credentials = self._signed_policy_v4_w_universe_domain_helper(
+                    raises=ValueError, **case
+                )
+                credentials.sign_bytes.assert_not_called()
 
     def test_get_signed_policy_v4_with_access_token(self):
         import datetime
