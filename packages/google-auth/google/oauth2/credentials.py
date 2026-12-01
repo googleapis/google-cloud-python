@@ -607,9 +607,8 @@ class UserAccessTokenCredentials(credentials.CredentialsWithQuotaProject):
         self._quota_project_id = quota_project_id
         self._universe_domain_cached = False
 
-    @property
-    def universe_domain(self):
-        """str: The universe domain resolved from the environment or Cloud SDK."""
+    def _resolve_universe_domain(self):
+        """Resolves, validates, and caches the active Cloud SDK universe domain."""
         if getattr(self, "_universe_domain_cached", False):
             return self._universe_domain
 
@@ -620,6 +619,11 @@ class UserAccessTokenCredentials(credentials.CredentialsWithQuotaProject):
         self._universe_domain = sdk_universe
         self._universe_domain_cached = True
         return self._universe_domain
+
+    @property
+    def universe_domain(self):
+        """str: The universe domain resolved from the environment or Cloud SDK."""
+        return self._resolve_universe_domain()
 
     def with_account(self, account):
         """Create a new instance with the given account.
@@ -659,10 +663,7 @@ class UserAccessTokenCredentials(credentials.CredentialsWithQuotaProject):
             google.auth.exceptions.UserAccessTokenError: If the access token
                 refresh failed.
         """
-        # Resolve and validate the active Cloud SDK universe domain once before
-        # fetching a token; subsequent calls reuse the cached value.
-        _ = self.universe_domain
-
+        self._resolve_universe_domain()
         self.token = _cloud_sdk.get_auth_access_token(self._account)
 
     @_helpers.copy_docstring(credentials.Credentials)
