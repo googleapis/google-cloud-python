@@ -5,6 +5,7 @@
 """Private module for fetching Google BigQuery credentials."""
 
 import logging
+import warnings
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +38,39 @@ google.oauth2.service_account.Credentials.from_service_account_info class
 method from the google-auth package."""
         )
 
+    # TODO(security): Raise NotImplementedError when
+    # auth_local_webserver=False or auth_redirect_uri is provided, and force
+    # use_local_webserver=True to avoid pydata-google-auth's _run_webapp() flow.
+    if not auth_local_webserver:
+        warnings.warn(
+            "auth_local_webserver=False is deprecated and will be removed in "
+            "a future version due to security risks in the console/webapp "
+            "OAuth redirect flow. Use auth_local_webserver=True (the default) "
+            "for local development, or authenticate headless environments "
+            "using Application Default Credentials "
+            "(`gcloud auth application-default login --no-browser`) or "
+            "explicit `credentials`.",
+            FutureWarning,
+            stacklevel=2,
+        )
+
+    if auth_redirect_uri is not None:
+        warnings.warn(
+            "auth_redirect_uri is deprecated and will be removed in a future "
+            "version along with auth_local_webserver=False. Use Application "
+            "Default Credentials "
+            "(`gcloud auth application-default login --no-browser`) or pass "
+            "explicit `credentials` instead.",
+            FutureWarning,
+            stacklevel=2,
+        )
+
     credentials, default_project_id = pydata_google_auth.default(
         SCOPES,
         client_id=client_id,
         client_secret=client_secret,
         credentials_cache=get_credentials_cache(reauth),
-        auth_local_webserver=auth_local_webserver,
+        use_local_webserver=auth_local_webserver,
         redirect_uri=auth_redirect_uri,
     )
 

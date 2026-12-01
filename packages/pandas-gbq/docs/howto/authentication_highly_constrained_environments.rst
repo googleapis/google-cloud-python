@@ -14,6 +14,27 @@ the ``credentials`` argument to explicitly pass in Google
 
 .. _authentication_hce:
 
+.. warning::
+
+   The ``auth_local_webserver=False`` and ``auth_redirect_uri`` workflows on
+   this page are **deprecated** and will be removed in a future release due to
+   OAuth security risks in the console/webapp redirect flow (including
+   unvalidated OAuth ``state`` and static redirect page code exposure).
+
+   Instead, use one of these recommended alternatives for headless or remote
+   environments:
+
+   * **Application Default Credentials via gcloud CLI:** run
+     ``gcloud auth application-default login --no-browser`` on the remote
+     machine and complete the remote-bootstrap prompt on a browser-equipped
+     machine.
+   * **Service accounts / Workload Identity Federation:** configure ADC or pass
+     an explicit ``credentials`` object.
+   * **Google Colab:** use native Colab authentication (automatically detected
+     by ``pandas-gbq``).
+
+   See the `Authentication guide <authentication.html>`_ for details.
+
 
 Authenticating from Highly Constrained Development Environments
 ---------------------------------------------------------------
@@ -47,8 +68,8 @@ page.
    you/your institution can create and host an institution-specific OAuth
    authentication page and associate a redirect URI to that Cloud Project.
 
-OPTION 1 - Testing Mode
-^^^^^^^^^^^^^^^^^^^^^^^
+OPTION 1 - Testing Mode (Deprecated)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 This approach is for limited use, such as when testing your product. It is not
 intended for production use. If you have fewer than 100 users, it is possible to
@@ -145,8 +166,8 @@ To run this code sample, you will need to have ``python-bigquery-pandas`` instal
 
     print(df)
 
-OPTION 2 - Institution-specific authentication page
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OPTION 2 - Institution-specific authentication page (Deprecated)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 To access Bigquery programmatically, you will need your Client ID and your Client Secret, an OAuth authorization page, and an assigned redirect URI.
 

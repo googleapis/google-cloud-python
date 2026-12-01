@@ -172,11 +172,16 @@ def read_gbq(
     auth_local_webserver : bool, default True
         Use the `local webserver flow
         <https://googleapis.dev/python/google-auth-oauthlib/latest/reference/google_auth_oauthlib.flow.html#google_auth_oauthlib.flow.InstalledAppFlow.run_local_server>`_
-        instead of the `console flow
-        <https://googleapis.dev/python/google-auth-oauthlib/latest/reference/google_auth_oauthlib.flow.html#google_auth_oauthlib.flow.InstalledAppFlow.run_console>`_
         when getting user credentials. Your code must run on the same machine
         as your web browser and your web browser can access your application
         via ``localhost:808X``.
+
+        Setting ``auth_local_webserver=False`` is deprecated and will be
+        removed in a future version due to OAuth security risks in the
+        console/webapp redirect flow. For headless or remote environments,
+        authenticate with Application Default Credentials
+        (``gcloud auth application-default login --no-browser``) or pass
+        explicit ``credentials``.
 
         .. versionadded:: 0.2.0
     dialect : str, default 'standard'
@@ -269,9 +274,11 @@ def read_gbq(
         or
         :func:`google.oauth2.service_account.Credentials.from_service_account_file`
         instead.
-    auth_redirect_uri : str
-        Path to the authentication page for organization-specific authentication
-        workflows. Used when ``auth_local_webserver=False``.
+    auth_redirect_uri : str, deprecated
+        Deprecated. Will be removed in a future version along with
+        ``auth_local_webserver=False``. Path to the authentication page for
+        organization-specific authentication workflows. Used when
+        ``auth_local_webserver=False``.
     client_id : str
         The Client ID for the Google Cloud Project the user is attempting to
         connect to.
@@ -470,11 +477,16 @@ def to_gbq(
     auth_local_webserver : bool, default True
         Use the `local webserver flow
         <https://googleapis.dev/python/google-auth-oauthlib/latest/reference/google_auth_oauthlib.flow.html#google_auth_oauthlib.flow.InstalledAppFlow.run_local_server>`_
-        instead of the `console flow
-        <https://googleapis.dev/python/google-auth-oauthlib/latest/reference/google_auth_oauthlib.flow.html#google_auth_oauthlib.flow.InstalledAppFlow.run_console>`_
         when getting user credentials. Your code must run on the same machine
         as your web browser and your web browser can access your application
         via ``localhost:808X``.
+
+        Setting ``auth_local_webserver=False`` is deprecated and will be
+        removed in a future version due to OAuth security risks in the
+        console/webapp redirect flow. For headless or remote environments,
+        authenticate with Application Default Credentials
+        (``gcloud auth application-default login --no-browser``) or pass
+        explicit ``credentials``.
 
         .. versionadded:: 0.2.0
     table_schema : list of dicts, optional
@@ -533,9 +545,11 @@ def to_gbq(
         or
         :func:`google.oauth2.service_account.Credentials.from_service_account_file`
         instead.
-    auth_redirect_uri : str
-        Path to the authentication page for organization-specific authentication
-        workflows. Used when ``auth_local_webserver=False``.
+    auth_redirect_uri : str, deprecated
+        Deprecated. Will be removed in a future version along with
+        ``auth_local_webserver=False``. Path to the authentication page for
+        organization-specific authentication workflows. Used when
+        ``auth_local_webserver=False``.
     client_id : str
         The Client ID for the Google Cloud Project the user is attempting to
         connect to.

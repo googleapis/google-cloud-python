@@ -282,6 +282,26 @@ def test_to_gbq_with_private_key_raises_notimplementederror():
         )
 
 
+def test_to_gbq_with_auth_local_webserver_false_warns_deprecated():
+    with pytest.warns(FutureWarning, match="auth_local_webserver=False is deprecated"):
+        gbq.to_gbq(
+            DataFrame([[1]]),
+            "dataset.tablename",
+            project_id="my-project",
+            auth_local_webserver=False,
+        )
+
+
+def test_to_gbq_with_auth_redirect_uri_warns_deprecated():
+    with pytest.warns(FutureWarning, match="auth_redirect_uri is deprecated"):
+        gbq.to_gbq(
+            DataFrame([[1]]),
+            "dataset.tablename",
+            project_id="my-project",
+            auth_redirect_uri="https://example.com/oauth.html",
+        )
+
+
 def test_to_gbq_doesnt_run_query(mock_bigquery_client):
     gbq.to_gbq(DataFrame([[1]]), "dataset.tablename", project_id="my-project")
     mock_bigquery_client.query.assert_not_called()
@@ -591,6 +611,24 @@ def test_read_gbq_with_private_raises_notimplmentederror():
     with pytest.raises(NotImplementedError, match="private_key"):
         gbq.read_gbq(
             "SELECT 1", project_id="my-project", private_key="path/to/key.json"
+        )
+
+
+def test_read_gbq_with_auth_local_webserver_false_warns_deprecated():
+    with pytest.warns(FutureWarning, match="auth_local_webserver=False is deprecated"):
+        gbq.read_gbq(
+            "SELECT 1",
+            project_id="my-project",
+            auth_local_webserver=False,
+        )
+
+
+def test_read_gbq_with_auth_redirect_uri_warns_deprecated():
+    with pytest.warns(FutureWarning, match="auth_redirect_uri is deprecated"):
+        gbq.read_gbq(
+            "SELECT 1",
+            project_id="my-project",
+            auth_redirect_uri="https://example.com/oauth.html",
         )
 
 

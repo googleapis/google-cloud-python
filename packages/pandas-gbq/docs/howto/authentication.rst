@@ -184,11 +184,10 @@ credentials are not found.
    credentials = pydata_google_auth.get_user_credentials(
        SCOPES,
        # Note, this doesn't work if you're running from a notebook on a
-       # remote sever, such as over SSH or with Google Colab. In those cases,
+       # remote server, such as over SSH or with Google Colab. In those cases,
        # install the gcloud command line interface and authenticate with the
-       # `gcloud auth application-default login` command and the `--no-browser`
-       # option.
-       auth_local_webserver=True,
+       # `gcloud auth application-default login --no-browser` command.
+       use_local_webserver=True,
    )
 
    df = pandas_gbq.read_gbq(
@@ -212,14 +211,50 @@ credentials are not found.
           SCOPES,
           # Use the NOOP cache to avoid writing credentials to disk.
           credentials_cache=pydata_google_auth.cache.NOOP,
+          use_local_webserver=True,
       )
 
 Additional information on the user credentials authentication mechanism
 can be found in the `Google Cloud authentication guide
 <https://cloud.google.com/docs/authentication/end-user>`__.
 
+Authenticating in Headless or Remote Environments
+-------------------------------------------------
+
+When running on a remote server, SSH session, or container where a local web
+browser cannot reach ``localhost``, use one of the following recommended
+authentication methods instead of ``auth_local_webserver=False`` (which is
+deprecated and will be removed in a future release):
+
+1. **Application Default Credentials with the gcloud CLI (recommended):**
+   Run the following command on the remote machine and follow the remote
+   bootstrap prompts on a machine with a browser:
+
+   .. code-block:: shell
+
+      $ gcloud auth application-default login --no-browser
+
+   ``pandas-gbq`` automatically discovers Application Default Credentials
+   before falling back to interactive user OAuth.
+
+2. **Service accounts or Workload Identity Federation:**
+   For non-interactive servers, CI/CD, and containers, attach a service
+   account, configure Workload Identity Federation, set
+   ``GOOGLE_APPLICATION_CREDENTIALS``, or pass explicit ``credentials``.
+
+3. **Google Colab:**
+   ``pandas-gbq`` automatically uses native Colab authentication
+   (``google.colab.auth.authenticate_user()``) when running in Colab.
+
 Authenticating from Highly Constrained Development Environments
 ---------------------------------------------------------------
+
+.. warning::
+
+   The legacy ``auth_local_webserver=False`` and ``auth_redirect_uri``
+   workflows described in the constrained-environment guide are deprecated and
+   will be removed in a future release due to OAuth security risks. Prefer the
+   methods in `Authenticating in Headless or Remote Environments`_ above.
 
 The instructions above may not be adequate for users who are working in
 a *highly constrained development environment*:

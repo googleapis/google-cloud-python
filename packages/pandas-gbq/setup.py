@@ -27,14 +27,14 @@ dependencies = [
     "pyarrow >= 12.0.0",
     # See https://arrow.apache.org/release/22.0.0.html
     "pyarrow >= 22.0.0; python_version >= '3.14'",
-    "pydata-google-auth >=1.5.0",
+    "pydata-google-auth >=1.9.1",
     "psutil >=5.9.8",
     # Note: google-api-core and google-auth are also included via transitive
     # dependency on google-cloud-bigquery, but this library also uses them
     # directly.
     "google-api-core >= 2.34.0, <3.0.0",
     "google-auth >=2.62.0",
-    "google-auth-oauthlib >=0.7.0",
+    "google-auth-oauthlib >=1.5.0",
     # Please also update the minimum version in pandas_gbq/features.py to
     # allow pandas-gbq to detect invalid package versions at runtime.
     "google-cloud-bigquery >=3.43.0,<4.0.0",

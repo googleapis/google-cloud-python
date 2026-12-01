@@ -5,6 +5,14 @@
 Sign in to BigQuery
 ===================
 
+.. warning::
+
+   This copy-paste OAuth redirect flow (``auth_local_webserver=False`` /
+   ``auth_redirect_uri``) is deprecated and will be removed in a future release
+   of ``pandas-gbq``. Use ``auth_local_webserver=True`` (the default) locally,
+   or authenticate headless environments with
+   ``gcloud auth application-default login --no-browser``.
+
 You are seeing this page because you are attempting to access BigQuery via one 
 of several possible methods, including: 
   
