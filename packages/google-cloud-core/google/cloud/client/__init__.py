@@ -401,7 +401,11 @@ class Client(_ClientFactoryMixin):
                 self._credentials,
                 **session_kwargs,
             )
-            self._http_internal.configure_mtls_channel(self._client_cert_source)
+            if (
+                self._universe_domain.lower()
+                == google.api_core.universe.DEFAULT_UNIVERSE
+            ):
+                self._http_internal.configure_mtls_channel(self._client_cert_source)
         return self._http_internal
 
     def close(self):

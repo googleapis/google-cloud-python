@@ -375,6 +375,22 @@ class TestClientAndConnectionUniverse:
             no_mtls_conn.get_api_base_url_for_mtls() == "https://nomtls.googleapis.com"
         )
 
+    def test_http_does_not_configure_mtls_outside_default_universe(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", "true")
+        tpc_client = _MockServiceClient(
+            credentials=_FakeCredentials(CUSTOM_UNIVERSE),
+            client_options={"universe_domain": CUSTOM_UNIVERSE},
+        )
+        with mock.patch(
+            "google.auth.transport.requests.AuthorizedSession"
+        ) as mock_session_cls:
+            mock_session = mock.Mock()
+            mock_session_cls.return_value = mock_session
+            _ = tpc_client._http
+            mock_session.configure_mtls_channel.assert_not_called()
+
 
 class TestMakeSecureChannelDefaultHost:
     def test_forwards_or_omits_default_host_by_signature(self) -> None:
