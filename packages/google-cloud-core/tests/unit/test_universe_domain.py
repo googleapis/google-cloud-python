@@ -452,3 +452,46 @@ class TestMakeSecureChannelDefaultHost:
                 options=(("grpc.primary_user_agent", "agent"),),
                 **expected_extra,
             )
+
+
+class TestIsGoogleapisUrl:
+    @pytest.mark.parametrize(
+        ("url_or_target", "expected"),
+        [
+            ("https://googleapis.com", True),
+            ("https://storage.googleapis.com", True),
+            ("https://storage.googleapis.com:443/v1/b", True),
+            ("HTTP://STORAGE.GOOGLEAPIS.COM", True),
+            (
+                "https://iam.googleapis.com/v1/projects/-/serviceAccounts/sa@proj.iam.gserviceaccount.com",
+                True,
+            ),
+            ("storage.googleapis.com:443", True),
+            ("google-c2p:///storage.googleapis.com", True),
+            ("dns:///storage.googleapis.com:443", True),
+            ("dns://8.8.8.8:53/storage.googleapis.com:443", True),
+            ("dns:storage.googleapis.com", True),
+            ("https://storage.apis-tpclp.goog", False),
+            ("localhost:9023", False),
+            ("https://other-googleapis.com", False),
+            ("https://googleapis.com.example.com", False),
+            ("https://storage.googleapis.com.", False),
+            ("https://-a.googleapis.com", False),
+            ("https://user@storage.googleapis.com", False),
+            ("dns://user@8.8.8.8/storage.googleapis.com:443", False),
+            ("https://storage.googleapis.com#frag", False),
+            ("https://storage.googleapis.com:notaport", False),
+            ("https://storage.googleapis.com:99999", False),
+            ("ftp://storage.googleapis.com", False),
+            ("ftp:storage.googleapis.com", False),
+            ("http:storage.googleapis.com", False),
+            ("https:///storage.googleapis.com", False),
+            ("google-c2p://storage.googleapis.com", False),
+            ("google-c2p:///storage.googleapis.com/extra", False),
+            ("storage.googleapis.com/extra", False),
+            ("", False),
+            (None, False),
+        ],
+    )
+    def test_is_googleapis_url(self, url_or_target: Any, expected: bool) -> None:
+        assert _http._is_googleapis_url(url_or_target) is expected
