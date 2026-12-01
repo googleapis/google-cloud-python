@@ -312,6 +312,7 @@ class TestClientAndConnectionUniverse:
         for api_base_url, expected_host in [
             ("mock.apis-tpclp.goog:443", "mock.apis-tpclp.goog"),
             ("https:///", None),
+            ("https://[invalid-ipv6", None),
         ]:
             edge_client = _MockServiceClient(
                 credentials=auth_credentials.AnonymousCredentials()
@@ -330,6 +331,16 @@ class TestClientAndConnectionUniverse:
                 mock_session_cls.assert_called_once_with(
                     edge_client._credentials, **expected_kwargs
                 )
+
+        # Custom api_endpoint override still mints JWT audience for canonical service host
+        override_client = _MockServiceClient(
+            credentials=_FakeCredentials(CUSTOM_UNIVERSE),
+            client_options={
+                "universe_domain": CUSTOM_UNIVERSE,
+                "api_endpoint": "https://my-proxy.internal:8443",
+            },
+        )
+        assert override_client._get_default_host() == f"mock.{CUSTOM_UNIVERSE}"
 
     def test_mtls_gating_and_fallbacks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         tpc_client = _MockServiceClient(

@@ -376,13 +376,28 @@ class Client(_ClientFactoryMixin):
     def _get_default_host(self) -> Optional[str]:
         """Extract the default service hostname from an attached connection."""
         connection = getattr(self, "_connection", None)
-        api_base_url = getattr(connection, "API_BASE_URL", None)
+        template = getattr(connection, "DEFAULT_API_ENDPOINT_TEMPLATE", None)
+        api_base_url: Any
+        if (
+            getattr(connection, "_custom_api_endpoint", False)
+            and isinstance(template, str)
+            and template
+        ):
+            api_base_url = template.format(
+                universe_domain=self._universe_domain,
+                UNIVERSE_DOMAIN=self._universe_domain,
+            )
+        else:
+            api_base_url = getattr(connection, "API_BASE_URL", None)
         if not isinstance(api_base_url, str) or not api_base_url:
             return None
-        parsed = urlsplit(
-            api_base_url if "://" in api_base_url else f"//{api_base_url}"
-        )
-        return parsed.hostname
+        try:
+            parsed = urlsplit(
+                api_base_url if "://" in api_base_url else f"//{api_base_url}"
+            )
+            return parsed.hostname
+        except ValueError:
+            return None
 
     @property
     def _http(self):
