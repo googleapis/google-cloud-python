@@ -469,7 +469,7 @@ except ImportError:  # pragma: NO COVER
                 and opts_universe is None
             )
             needs_cred_clear = clear_credentials and bool(
-                client_options.credentials_file
+                getattr(client_options, "credentials_file", None)
                 or getattr(client_options, "api_key", None)
             )
             if needs_universe or needs_endpoint or needs_cred_clear:

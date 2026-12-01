@@ -3113,12 +3113,21 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         universe_domain=EXTENDED_OPS_CUSTOM_UNIVERSE,
     )
 
-    with mock.patch.object(
-        google.auth,
-        "load_credentials_from_file",
-        autospec=True,
-        spec_set=True,
-        return_value=(ga_credentials.AnonymousCredentials(), None),
+    with (
+        mock.patch.object(
+            google.auth,
+            "load_credentials_from_file",
+            autospec=True,
+            spec_set=True,
+            return_value=(ga_credentials.AnonymousCredentials(), None),
+        ),
+        mock.patch.object(
+            google.auth,
+            "default",
+            autospec=True,
+            spec_set=True,
+            return_value=(ga_credentials.AnonymousCredentials(), None),
+        ),
     ):
         client_from_file = {{ service.client_name }}(
             transport=transport_name,
@@ -3236,10 +3245,17 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
             channel=mock.MagicMock(spec=grpc.Channel),
             client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
         )
-        assert (
-            user_channel_transport.{{ op_prop }}.api_endpoint
-            == {{ op_tpclp_endpoint }}
-        )
+        with mock.patch.object(
+            google.auth,
+            "default",
+            autospec=True,
+            spec_set=True,
+            return_value=(ga_credentials.AnonymousCredentials(), None),
+        ):
+            assert (
+                user_channel_transport.{{ op_prop }}.api_endpoint
+                == {{ op_tpclp_endpoint }}
+            )
     {% endif %}
 
 
