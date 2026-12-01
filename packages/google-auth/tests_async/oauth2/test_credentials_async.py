@@ -536,7 +536,10 @@ class TestUserAccessTokenCredentials(object):
         "google.auth._cloud_sdk.get_auth_access_token", return_value="mock-token"
     )
     def test_refresh_caches_resolved_universe_domain(self, mock_get_token, mock_get_ud):
-        cred = _credentials_async.UserAccessTokenCredentials()
+        with pytest.warns(
+            UserWarning, match="UserAccessTokenCredentials is deprecated"
+        ):
+            cred = _credentials_async.UserAccessTokenCredentials()
         assert cred.universe_domain == "custom-universe.goog"
 
         cred.refresh(None)
@@ -552,9 +555,31 @@ class TestUserAccessTokenCredentials(object):
     )
     @mock.patch("google.auth._cloud_sdk.get_auth_access_token")
     def test_refresh_blocks_invalid_universe_format(self, mock_get_token, mock_get_ud):
-        cred = _credentials_async.UserAccessTokenCredentials()
+        with pytest.warns(
+            UserWarning, match="UserAccessTokenCredentials is deprecated"
+        ):
+            cred = _credentials_async.UserAccessTokenCredentials()
 
         with pytest.raises(exceptions.InvalidValue):
             cred.refresh(None)
 
         mock_get_token.assert_not_called()
+
+    @mock.patch(
+        "google.auth._cloud_sdk.get_universe_domain",
+        return_value="custom-universe.goog",
+    )
+    def test_with_account_and_quota_project_universe_caching(self, mock_get_ud):
+        with pytest.warns(
+            UserWarning, match="UserAccessTokenCredentials is deprecated"
+        ):
+            cred = _credentials_async.UserAccessTokenCredentials()
+            uncached_clone = cred.with_account("user@example.com")
+            assert mock_get_ud.call_count == 0
+            assert cred.universe_domain == "custom-universe.goog"
+            cached_clone = cred.with_quota_project("project-foo")
+
+        assert cached_clone.universe_domain == "custom-universe.goog"
+        assert mock_get_ud.call_count == 1
+        assert uncached_clone.universe_domain == "custom-universe.goog"
+        assert mock_get_ud.call_count == 2

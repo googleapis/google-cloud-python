@@ -31,6 +31,8 @@ _CLOUD_SDK_POSIX_COMMAND = "gcloud"
 _CLOUD_SDK_WINDOWS_COMMAND = "gcloud.cmd"
 # The command to get the Cloud SDK configuration
 _CLOUD_SDK_CONFIG_GET_PROJECT_COMMAND = ("config", "get", "project")
+# The environment variable overriding the universe domain
+_UNIVERSE_DOMAIN_ENV_VAR = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
 # The command to get the active Cloud SDK universe domain
 _CLOUD_SDK_CONFIG_GET_UNIVERSE_DOMAIN_COMMAND = (
     "config",
@@ -163,7 +165,7 @@ def get_universe_domain():
         Optional[str]: The universe domain if set, otherwise None.
     """
     # Check standard environment variable first
-    env_universe = os.environ.get("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+    env_universe = os.environ.get(_UNIVERSE_DOMAIN_ENV_VAR)
     if env_universe and env_universe.strip():
         return env_universe.strip()
 
@@ -180,5 +182,5 @@ def get_universe_domain():
         )
         universe_domain = _helpers.from_bytes(universe_domain).strip()
         return universe_domain if universe_domain else None
-    except (subprocess.CalledProcessError, OSError, IOError):
+    except (subprocess.SubprocessError, OSError, ValueError):
         return None

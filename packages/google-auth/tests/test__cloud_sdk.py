@@ -177,6 +177,7 @@ def test_get_auth_access_token_with_exception(check_output):
         _cloud_sdk.get_auth_access_token(account="account")
 
 
+@mock.patch("os.name", new="posix")
 @pytest.mark.parametrize(
     "data, expected_universe_domain",
     [
@@ -196,7 +197,12 @@ def test_get_universe_domain_success(monkeypatch, data, expected_universe_domain
         universe_domain = _cloud_sdk.get_universe_domain()
 
     assert universe_domain == expected_universe_domain
-    assert check_output.called
+    assert check_output.call_args[0][0] == (
+        "gcloud",
+        "config",
+        "get",
+        "core/universe_domain",
+    )
 
 
 @mock.patch("os.name", new="nt")
@@ -220,12 +226,35 @@ def test_get_universe_domain_windows(monkeypatch):
     )
 
 
-def test_get_universe_domain_error(monkeypatch):
+@pytest.mark.parametrize(
+    "error",
+    [
+        subprocess.CalledProcessError(1, "gcloud"),
+        OSError("gcloud not found"),
+        subprocess.TimeoutExpired("gcloud", 10),
+    ],
+)
+def test_get_universe_domain_error(monkeypatch, error):
     monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
     check_output_patch = mock.patch(
         "subprocess.check_output",
         autospec=True,
-        side_effect=subprocess.CalledProcessError(1, "gcloud"),
+        side_effect=error,
+    )
+
+    with check_output_patch as check_output:
+        universe_domain = _cloud_sdk.get_universe_domain()
+
+    assert universe_domain is None
+    assert check_output.called
+
+
+def test_get_universe_domain_decoding_error(monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    check_output_patch = mock.patch(
+        "subprocess.check_output",
+        autospec=True,
+        return_value=b"\xff\xfe\x00\x00invalid-bytes",
     )
 
     with check_output_patch as check_output:

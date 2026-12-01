@@ -1187,6 +1187,14 @@ class TestUserAccessTokenCredentials(object):
             creds = credentials.UserAccessTokenCredentials()
 
         with pytest.raises(exceptions.InvalidValue) as exc_info:
+            _ = creds.universe_domain
+
+        assert "Universe domain must be a valid non-empty domain string" in str(
+            exc_info.value
+        )
+        assert not creds._universe_domain_cached
+
+        with pytest.raises(exceptions.InvalidValue) as exc_info:
             creds.refresh(None)
 
         assert "Universe domain must be a valid non-empty domain string" in str(
@@ -1212,3 +1220,20 @@ class TestUserAccessTokenCredentials(object):
         assert with_acct.universe_domain == "custom-universe.goog"
         assert with_quota.universe_domain == "custom-universe.goog"
         assert mock_get_ud.call_count == 1
+
+    @mock.patch(
+        "google.auth._cloud_sdk.get_universe_domain",
+        return_value="custom-universe.goog",
+    )
+    def test_with_account_and_quota_project_uncached_resolve_lazily(self, mock_get_ud):
+        with pytest.warns(
+            UserWarning, match="UserAccessTokenCredentials is deprecated"
+        ):
+            creds = credentials.UserAccessTokenCredentials()
+            with_acct = creds.with_account("user@example.com")
+            with_quota = creds.with_quota_project("project-foo")
+
+        assert mock_get_ud.call_count == 0
+        assert with_acct.universe_domain == "custom-universe.goog"
+        assert with_quota.universe_domain == "custom-universe.goog"
+        assert mock_get_ud.call_count == 2
