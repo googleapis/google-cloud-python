@@ -45,6 +45,8 @@ class TestConnect(unittest.TestCase):
             (f'{database};credentials_json={{"key":"VALUE"}}', database),
             (f"{database}?credentials=/projects/VALUE.json", database),
             (f"{database};autocommit=true;client_cert_key=VALUE", database),
+            (f'{database}|credentials_json={{"key":"VALUE"}}', database),
+            (f"{database}|credentials=/databases/value", database),
             (f"user:VALUE@localhost:9010/{database};usePlainText=true", database),
             (f"user:p/VALUE@x@localhost:9010/{database}", database),
             (
