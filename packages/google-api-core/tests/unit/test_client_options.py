@@ -153,6 +153,26 @@ def test_from_dict_bad_argument():
         )
 
 
+def test_from_dict_with_both_cert_sources():
+    with pytest.raises(ValueError):
+        client_options.from_dict(
+            {
+                "client_cert_source": get_client_cert,
+                "client_encrypted_cert_source": get_client_encrypted_cert,
+            }
+        )
+
+
+def test_from_dict_with_both_api_key_and_credentials_file():
+    with pytest.raises(ValueError):
+        client_options.from_dict(
+            {
+                "api_key": "api-key",
+                "credentials_file": "path/to/credentials.json",
+            }
+        )
+
+
 def test_repr():
     expected_keys = set(
         [

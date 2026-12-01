@@ -128,12 +128,6 @@ class ClientOptions(object):
         if credentials_file is not None:
             warnings.warn(general_helpers._CREDENTIALS_FILE_WARNING, DeprecationWarning)
 
-        if client_cert_source and client_encrypted_cert_source:
-            raise ValueError(
-                "client_cert_source and client_encrypted_cert_source are mutually exclusive"
-            )
-        if api_key and credentials_file:
-            raise ValueError("api_key and credentials_file are mutually exclusive")
         self.api_endpoint = api_endpoint
         self.client_cert_source = client_cert_source
         self.client_encrypted_cert_source = client_encrypted_cert_source
@@ -144,6 +138,15 @@ class ClientOptions(object):
         self.api_audience = api_audience
         self.universe_domain = universe_domain
         self.tracer_provider = tracer_provider
+        self._validate_options()
+
+    def _validate_options(self) -> None:
+        if self.client_cert_source and self.client_encrypted_cert_source:
+            raise ValueError(
+                "client_cert_source and client_encrypted_cert_source are mutually exclusive"
+            )
+        if self.api_key and self.credentials_file:
+            raise ValueError("api_key and credentials_file are mutually exclusive")
 
     def __repr__(self) -> str:
         return "ClientOptions: " + repr(self.__dict__)
@@ -165,4 +168,5 @@ def from_dict(options: Mapping[str, object]) -> ClientOptions:
         else:
             raise ValueError("ClientOptions does not accept an option '" + key + "'")
 
+    client_options._validate_options()
     return client_options
