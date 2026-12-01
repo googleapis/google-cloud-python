@@ -363,17 +363,20 @@ class Client(_ClientFactoryMixin):
         )
 
     def _validate_universe_domain(self) -> bool:
-        """Validate that resolved credentials match the client universe domain.
+        """Validate that resolved credentials match :attr:`universe_domain`.
+
+        Runs automatically on lazy :attr:`_http` creation (skipped if a custom
+        ``_http`` session is passed). Subclasses may call it in ``__init__``
+        to fail fast.
 
         Returns:
-            bool: ``True`` when credentials match :attr:`universe_domain` or
-            validation is exempted (``None``, ``AnonymousCredentials``, or
-            uncached ``compute_engine.Credentials``).
+            bool: ``True`` if credentials match or validation is exempted
+            (``None``, ``AnonymousCredentials``, or uncached
+            ``compute_engine.Credentials``).
 
         Raises:
-            google.api_core.universe.UniverseMismatchError: If the credentials
-                have an in-memory universe domain configured for a different
-                universe than :attr:`universe_domain`.
+            google.api_core.universe.UniverseMismatchError: If credentials are
+                configured for a different universe than :attr:`universe_domain`.
         """
         _validate_credentials_universe(self.universe_domain, self._credentials)
         return True

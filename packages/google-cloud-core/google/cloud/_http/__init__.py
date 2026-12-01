@@ -302,7 +302,7 @@ class JSONConnection(Connection):
     """The base of the API call URL."""
 
     DEFAULT_API_ENDPOINT_TEMPLATE: Optional[str] = None
-    """Template for default base URL with ``{universe_domain}`` placeholder."""
+    """Template for default base URL with ``{universe_domain}`` or ``{UNIVERSE_DOMAIN}`` placeholder."""
 
     API_BASE_MTLS_URL: Optional[str] = None
     """The base of the API call URL for mutual TLS."""
@@ -348,16 +348,17 @@ class JSONConnection(Connection):
 
         Typically, you shouldn't need to use this method.
 
-        The logic is as follows:
+        Precedence:
 
-        If `api_base_url` is provided, just return this value; otherwise, the
-        return value depends `GOOGLE_API_USE_MTLS_ENDPOINT` environment variable
-        value.
-
-        If the environment variable value is "always", return `API_BASE_MTLS_URL`.
-        If the environment variable value is "never", return `API_BASE_URL`.
-        Otherwise, if `ALLOW_AUTO_SWITCH_TO_MTLS_URL` is True and the underlying
-        http is mTLS, then return `API_BASE_MTLS_URL`; otherwise return `API_BASE_URL`.
+        1. Explicit ``api_base_url`` argument.
+        2. Custom ``api_endpoint`` on the connection or client (returns ``API_BASE_URL``).
+        3. Non-default ``universe_domain``: raises ``MutualTLSChannelError`` when
+           ``GOOGLE_API_USE_MTLS_ENDPOINT="always"``; otherwise returns ``API_BASE_URL``.
+        4. Non-``googleapis.com`` ``API_BASE_URL`` (e.g. emulator): returns ``API_BASE_URL``.
+        5. ``GOOGLE_API_USE_MTLS_ENDPOINT``: ``"always"`` returns ``API_BASE_MTLS_URL``
+           (or raises ``ValueError`` if unset); ``"never"`` returns ``API_BASE_URL``;
+           ``"auto"`` uses ``API_BASE_MTLS_URL`` only when ``ALLOW_AUTO_SWITCH_TO_MTLS_URL``
+           is True, ``API_BASE_MTLS_URL`` is set, and ``self.http.is_mtls`` is True.
 
         :type api_base_url: str
         :param api_base_url: User provided api base url. It takes precedence over
