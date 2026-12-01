@@ -34,7 +34,9 @@ def run_quickstart(instance_id, database_id):
     # Get a Cloud Spanner database by ID.
     database = instance.database(database_id)
 
-    # Execute a simple SQL statement.
+    # Execute a simple SQL statement. This prints "[1]".
+    # Raises google.api_core.exceptions.NotFound if the instance or the
+    # database does not exist. Recovery: check instance_id and database_id.
     with database.snapshot() as snapshot:
         results = snapshot.execute_sql("SELECT 1")
 
