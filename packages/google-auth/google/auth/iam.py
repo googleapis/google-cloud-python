@@ -22,6 +22,8 @@ API`_'s auth-related functionality.
 import base64
 import http.client as http_client
 import json
+import urllib.parse
+from typing import Optional
 
 from google.auth import _exponential_backoff, _helpers, credentials, crypt, exceptions
 from google.auth.transport import _mtls_helper
@@ -54,6 +56,68 @@ _IAM_ENDPOINT = _IAM_BASE_URL + ":generateAccessToken"
 _IAM_SIGN_ENDPOINT = _IAM_BASE_URL + ":signBlob"
 _IAM_SIGNJWT_ENDPOINT = _IAM_BASE_URL + ":signJwt"
 _IAM_IDTOKEN_ENDPOINT = _IAM_BASE_URL + ":generateIdToken"
+
+
+def _build_iam_endpoint(
+    target_principal: str,
+    universe_domain: str,
+    iam_endpoint_override: Optional[str],
+    action: str,
+) -> str:
+    """Builds an IAM Credentials API URL, using ``iam_endpoint_override`` when set.
+
+    When ``iam_endpoint_override`` is not set, uses ``_IAM_DOMAIN`` (which
+    respects mTLS configuration) for the default universe domain and
+    ``iamcredentials.<universe_domain>`` for non-default universe domains.
+
+    Args:
+        target_principal (str): The target service account email (or ``"{}"``
+            to produce a format template).
+        universe_domain (str): The configured universe domain.
+        iam_endpoint_override (Optional[str]): Optional IAM endpoint override
+            URL (either a full ``:generateAccessToken`` URL or a base origin /
+            path prefix).
+        action (str): The IAM Credentials API RPC suffix (for example,
+            ``"generateAccessToken"``, ``"signBlob"``, ``"signJwt"``, or
+            ``"generateIdToken"``).
+
+    Returns:
+        str: The resolved IAM Credentials API endpoint URL.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid
+            when ``iam_endpoint_override`` is unset, or if
+            ``iam_endpoint_override`` is missing a URL scheme or host.
+    """
+    if not iam_endpoint_override:
+        _helpers.validate_universe_domain(universe_domain)
+        if universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN:
+            domain = _IAM_DOMAIN
+        else:
+            domain = f"iamcredentials.{universe_domain}"
+        return (
+            f"https://{domain}/v1/projects/-/"
+            f"serviceAccounts/{target_principal}:{action}"
+        )
+
+    try:
+        parsed = urllib.parse.urlsplit(iam_endpoint_override)
+        hostname = parsed.hostname
+    except ValueError as exc:
+        raise exceptions.InvalidValue(
+            f"Invalid iam_endpoint_override: {iam_endpoint_override}"
+        ) from exc
+
+    if not parsed.scheme or not hostname:
+        raise exceptions.InvalidValue(
+            f"Invalid iam_endpoint_override: {iam_endpoint_override}"
+        )
+    if parsed.path.endswith(":generateAccessToken"):
+        path = parsed.path[: -len(":generateAccessToken")] + f":{action}"
+    else:
+        base_path = parsed.path.rstrip("/")
+        path = f"{base_path}/v1/projects/-/serviceAccounts/{target_principal}:{action}"
+    return urllib.parse.urlunsplit(parsed._replace(path=path))
 
 
 class Signer(crypt.Signer):

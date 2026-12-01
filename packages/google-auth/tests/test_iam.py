@@ -110,3 +110,189 @@ class TestSigner(object):
         with pytest.raises(exceptions.TransportError):
             signer.sign("123")
         request.call_count == 3
+
+
+@pytest.mark.parametrize(
+    "universe_domain,override,action,expected_url",
+    [
+        pytest.param(
+            "googleapis.com",
+            None,
+            "generateAccessToken",
+            "https://iamcredentials.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken",
+            id="default_universe",
+        ),
+        pytest.param(
+            "GOOGLEAPIS.COM",
+            None,
+            "generateIdToken",
+            "https://iamcredentials.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateIdToken",
+            id="default_universe_uppercase",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            "signBlob",
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="custom_universe_sign_blob",
+        ),
+        pytest.param(
+            "example.com",
+            None,
+            "signJwt",
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signJwt",
+            id="custom_universe_sign_jwt",
+        ),
+        pytest.param(
+            "example.com",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken?alt=json",
+            "generateIdToken",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateIdToken?alt=json",
+            id="override_rewrites_action_and_preserves_query",
+        ),
+        pytest.param(
+            "example.com",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken?alt=json",
+            "generateAccessToken",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken?alt=json",
+            id="override_preserves_generate_access_token",
+        ),
+        pytest.param(
+            "googleapis.com",
+            "https://proxy.example.com/iam/",
+            "signBlob",
+            "https://proxy.example.com/iam/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="override_proxy_path_prefix",
+        ),
+        pytest.param(
+            "googleapis.com",
+            "https://us-east1-iamcredentials.googleapis.com",
+            "signBlob",
+            "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="override_origin_only",
+        ),
+        pytest.param(
+            "googleapis.com",
+            "https://us-east1-iamcredentials.googleapis.com/",
+            "signBlob",
+            "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="override_origin_with_trailing_slash",
+        ),
+    ],
+)
+def test_build_iam_endpoint(universe_domain, override, action, expected_url):
+    with mock.patch("google.auth.iam._IAM_DOMAIN", "iamcredentials.googleapis.com"):
+        assert (
+            iam._build_iam_endpoint("sa@example.com", universe_domain, override, action)
+            == expected_url
+        )
+
+
+@pytest.mark.parametrize(
+    "universe_domain,expected_url",
+    [
+        pytest.param(
+            "googleapis.com",
+            "https://iamcredentials.mtls.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="default_universe_uses_mtls",
+        ),
+        pytest.param(
+            "GOOGLEAPIS.COM",
+            "https://iamcredentials.mtls.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="default_universe_uppercase_uses_mtls",
+        ),
+        pytest.param(
+            "example.com",
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="non_default_universe_omits_mtls",
+        ),
+    ],
+)
+def test_build_iam_endpoint_mtls_scoped_to_default_universe(
+    universe_domain, expected_url
+):
+    with mock.patch(
+        "google.auth.iam._IAM_DOMAIN", "iamcredentials.mtls.googleapis.com"
+    ):
+        url = iam._build_iam_endpoint(
+            "sa@example.com",
+            universe_domain,
+            None,
+            "signBlob",
+        )
+    assert url == expected_url
+
+
+def test_build_iam_endpoint_template_placeholder():
+    default_template = iam._build_iam_endpoint(
+        "{}",
+        google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN,
+        None,
+        "generateIdToken",
+    )
+    assert default_template == iam._IAM_IDTOKEN_ENDPOINT
+
+    custom_template = iam._build_iam_endpoint(
+        "{}",
+        "custom.universe.domain",
+        None,
+        "generateIdToken",
+    )
+    assert (
+        custom_template == "https://iamcredentials.custom.universe.domain/v1/projects/-"
+        "/serviceAccounts/{}:generateIdToken"
+    )
+    assert (
+        custom_template.format("sa@example.com")
+        == "https://iamcredentials.custom.universe.domain/v1/projects/-"
+        "/serviceAccounts/sa@example.com:generateIdToken"
+    )
+
+
+@pytest.mark.parametrize(
+    "bad_override",
+    [
+        "us-east1-iamcredentials.googleapis.com",
+        "https://",
+        "https://:443/path",
+        "https://[invalid",
+    ],
+)
+def test_build_iam_endpoint_invalid_override(bad_override):
+    with pytest.raises(exceptions.InvalidValue, match="Invalid iam_endpoint_override"):
+        iam._build_iam_endpoint(
+            "sa@example.com", "googleapis.com", bad_override, "signBlob"
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_universe_domain",
+    [
+        None,
+        "",
+        "   ",
+        "example.com/path",
+    ],
+)
+def test_build_iam_endpoint_invalid_universe_domain(bad_universe_domain):
+    with pytest.raises(
+        exceptions.InvalidValue,
+        match="Universe domain must be a valid non-empty domain string.",
+    ):
+        iam._build_iam_endpoint(
+            "sa@example.com", bad_universe_domain, None, "generateIdToken"
+        )
