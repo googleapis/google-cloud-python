@@ -15,11 +15,15 @@
 #
 """Google Cloud Storage utilities."""
 
+import copy
 import os
 import re
-from typing import Dict, List, Optional, Tuple
+from collections.abc import Mapping
+from typing import Any, Dict, List, Optional, Tuple, Union
 
+from google.api_core import client_options as client_options_lib
 from google.api_core.gapic_v1 import client_info
+from google.api_core.universe import EmptyUniverseError
 
 from google.cloud import (  # type: ignore[attr-defined]
     documentai,
@@ -27,6 +31,77 @@ from google.cloud import (  # type: ignore[attr-defined]
     storage,
 )
 from google.cloud.documentai_toolbox import constants
+
+_DEFAULT_UNIVERSE = "googleapis.com"
+_UNIVERSE_DOMAIN_ENV = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+
+
+# TODO(universe-domain): Replace with google.api_core.universe.resolve_client_universe
+# once minimum allowed google-api-core version exceeds 2.44.0.
+def _resolve_client_universe(
+    client_options: Optional[
+        Union[client_options_lib.ClientOptions, Mapping[str, Any]]
+    ] = None,
+) -> str:
+    """Resolve universe_domain from client_options, env var, or default."""
+    if isinstance(client_options, Mapping):
+        client_options = client_options_lib.from_dict(client_options)
+    elif client_options is not None and not isinstance(
+        client_options, client_options_lib.ClientOptions
+    ):
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or "
+            f"None; got {type(client_options).__name__}."
+        )
+
+    options_universe = (
+        getattr(client_options, "universe_domain", None)
+        if client_options is not None
+        else None
+    )
+    if options_universe is not None:
+        if not isinstance(options_universe, str):
+            raise TypeError(
+                "universe_domain must be a string; "
+                f"got {type(options_universe).__name__}."
+            )
+        resolved = options_universe.strip()
+        if not resolved:
+            raise EmptyUniverseError()
+        return resolved
+
+    env_universe = os.getenv(_UNIVERSE_DOMAIN_ENV)
+    if env_universe is not None:
+        resolved = env_universe.strip()
+        if not resolved:
+            raise EmptyUniverseError()
+        return resolved
+
+    return _DEFAULT_UNIVERSE
+
+
+def _get_documentai_client_options(
+    location: str,
+    client_options: Optional[
+        Union[client_options_lib.ClientOptions, Mapping[str, Any]]
+    ] = None,
+) -> client_options_lib.ClientOptions:
+    """Build regional Document AI ClientOptions honoring universe_domain."""
+    universe_domain = _resolve_client_universe(client_options)
+    if client_options is None:
+        return client_options_lib.ClientOptions(
+            api_endpoint=f"{location}-documentai.{universe_domain}",
+            universe_domain=universe_domain,
+        )
+    if isinstance(client_options, Mapping):
+        opts = client_options_lib.from_dict(client_options)
+    else:
+        opts = copy.copy(client_options)
+    if getattr(opts, "universe_domain", None) is None:
+        opts.universe_domain = universe_domain
+    if not opts.api_endpoint:
+        opts.api_endpoint = f"{location}-documentai.{universe_domain}"
+    return opts
 
 
 def _get_client_info(module: Optional[str] = None) -> client_info.ClientInfo:
