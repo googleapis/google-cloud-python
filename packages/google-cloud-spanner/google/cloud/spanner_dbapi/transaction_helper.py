@@ -51,9 +51,11 @@ class TransactionRetryHelper:
         # new cursor object used in the retry
         self._cursor_map: Dict[Cursor, Cursor] = {}
 
-    def _set_connection_for_retry(self):
+    def _set_connection_for_retry(self) -> None:
+        # Only reset Spanner-side transaction and batch state here. Client-side
+        # transaction state (such as whether begin() was called) must remain
+        # active across retry attempts.
         self._connection._spanner_transaction_started = False
-        self._connection._transaction_begin_marked = False
         self._connection._batch_mode = BatchMode.NONE
 
     def reset(self):

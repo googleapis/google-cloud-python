@@ -1913,3 +1913,316 @@ class TestCursor(unittest.TestCase):
             )
             self.assertNotIn("WHERE 1=1 WHERE 1=1", retried_statements[0].sql)
             self.assertNotIn("WHERE 1=1 WHERE 1=1", retried_statements[1].sql)
+
+    def _assert_autocommit_begin_retry_preserves_state(self, use_sql_begin: bool):
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        cursor = self._make_one(connection)
+        if use_sql_begin:
+            cursor.execute("BEGIN")
+            self.assertEqual(
+                cursor.transaction_helper._statement_result_details_list, []
+            )
+        else:
+            connection.begin()
+        self.assertTrue(connection._transaction_begin_marked)
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                mock_result_set,
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+        cursor.execute("UPDATE singers SET name = 'b' WHERE id = 2")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertTrue(connection._client_transaction_started)
+        self.assertEqual(connection.run_statement.call_count, 4)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_autocommit_explicit_begin_retry_preserves_transaction_state(self):
+        """Retrying after Aborted in an autocommit + begin() transaction must not fall back to autocommit."""
+        self._assert_autocommit_begin_retry_preserves_state(use_sql_begin=False)
+
+    def test_autocommit_sql_begin_retry_preserves_transaction_state(self):
+        """Successful SQL BEGIN is not replayed as a statement and preserves transaction state on retry."""
+        self._assert_autocommit_begin_retry_preserves_state(use_sql_begin=True)
+
+    def test_failed_sql_begin_is_recorded_and_verified_on_retry(self):
+        """A failing SQL BEGIN must still be recorded and fail deterministically on retry."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(
+            OperationalError, "A transaction has already started"
+        ):
+            cursor.execute("BEGIN")
+
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection.run_statement.call_count, 2)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_should_record_execute_for_retry_matrix(self):
+        """Verify _should_record_execute_for_retry across all statement types and outcomes."""
+        from google.cloud.spanner_dbapi.parsed_statement import ClientSideStatementType
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+        error = RuntimeError("failure")
+
+        cursor._in_retry_mode = True
+        cursor._parsed_statement = ParsedStatement(StatementType.UPDATE, Statement("u"))
+        self.assertFalse(cursor._should_record_execute_for_retry(None))
+        self.assertFalse(cursor._should_record_execute_for_retry(error))
+
+        cursor._in_retry_mode = False
+        cursor._parsed_statement = None
+        self.assertTrue(cursor._should_record_execute_for_retry(None))
+        self.assertTrue(cursor._should_record_execute_for_retry(error))
+
+        cursor._parsed_statement = ParsedStatement(
+            StatementType.DDL, Statement("CREATE TABLE T (Id INT64) PRIMARY KEY (Id)")
+        )
+        self.assertFalse(cursor._should_record_execute_for_retry(None))
+        self.assertFalse(cursor._should_record_execute_for_retry(error))
+
+        cursor._parsed_statement = ParsedStatement(
+            StatementType.CLIENT_SIDE, Statement("CUSTOM"), None
+        )
+        self.assertTrue(cursor._should_record_execute_for_retry(None))
+        self.assertTrue(cursor._should_record_execute_for_retry(error))
+
+        for statement_type in ClientSideStatementType:
+            cursor._parsed_statement = ParsedStatement(
+                StatementType.CLIENT_SIDE,
+                Statement(statement_type.name),
+                statement_type,
+            )
+            self.assertEqual(
+                cursor._should_record_execute_for_retry(None),
+                statement_type.should_record_success_for_retry,
+            )
+            self.assertEqual(
+                cursor._should_record_execute_for_retry(error),
+                statement_type.should_record_failure_for_retry,
+            )
+
+        for statement_type in (
+            StatementType.QUERY,
+            StatementType.UPDATE,
+            StatementType.INSERT,
+            StatementType.UNKNOWN,
+        ):
+            cursor._parsed_statement = ParsedStatement(statement_type, Statement("SQL"))
+            self.assertTrue(cursor._should_record_execute_for_retry(None))
+            self.assertTrue(cursor._should_record_execute_for_retry(error))
+
+    def test_autocommit_false_sql_commit_and_rollback_not_recorded(self):
+        """Successful and failed SQL COMMIT/ROLLBACK must not leak into the next transaction."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+
+        cursor.execute("COMMIT")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        cursor.execute("ROLLBACK")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        with mock.patch.object(
+            connection,
+            "commit",
+            side_effect=OperationalError("commit failed"),
+        ):
+            with self.assertRaisesRegex(OperationalError, "commit failed"):
+                cursor.execute("COMMIT")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        with mock.patch.object(
+            connection,
+            "rollback",
+            side_effect=OperationalError("rollback failed"),
+        ):
+            with self.assertRaisesRegex(OperationalError, "rollback failed"):
+                cursor.execute("ROLLBACK")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+    def test_autocommit_false_explicit_begin_retry_preserves_begin_marked(self):
+        """With autocommit=False, explicit begin() remains marked across retry."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        with self.assertRaisesRegex(
+            OperationalError, "A transaction has already started"
+        ):
+            connection.begin()
+
+    def test_autocommit_explicit_begin_multiple_aborts_and_first_statement_abort(self):
+        """Repeated Aborted errors on the first statement preserve begin state without crashing."""
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted 1", errors=[metadata_mock]),
+                Aborted("Aborted 2", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertTrue(connection._client_transaction_started)
+        self.assertEqual(connection.run_statement.call_count, 3)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_autocommit_explicit_begin_invalid_statement_caught_then_aborted(self):
+        """A caught Invalid Statement (_parsed_statement is None) is recorded and verified on retry."""
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(ProgrammingError, "Invalid Statement."):
+            cursor.execute("")
+
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection.run_statement.call_count, 2)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_reset_clears_parsed_statement_on_classify_failure(self):
+        """A classify_statement failure after COMMIT/DDL must not inherit stale _parsed_statement."""
+        from google.cloud.spanner_dbapi.exceptions import Error
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        cursor.execute(
+            "CREATE TABLE Singers (SingerId INT64 NOT NULL) PRIMARY KEY (SingerId)"
+        )
+        self.assertIsNotNone(cursor._parsed_statement)
+
+        with self.assertRaisesRegex(Error, "pyformat_args"):
+            cursor.execute("SELECT %s", (1, 2))
+
+        self.assertIsNone(cursor._parsed_statement)
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+    def test_caught_statement_failure_succeeds_on_retry_raises_retry_aborted(self):
+        """If a caught failing statement succeeds during replay, retry must raise RetryAborted."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError, RetryAborted
+        from google.cloud.spanner_dbapi.transaction_helper import RETRY_ABORTED_ERROR
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(
+            OperationalError, "A transaction has already started"
+        ):
+            cursor.execute("BEGIN")
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        connection.run_statement = mock.Mock(
+            side_effect=Aborted("Aborted", errors=[metadata_mock])
+        )
+
+        # Simulate the first BEGIN no longer failing on replay (e.g. if state diverged).
+        with mock.patch.object(
+            connection,
+            "begin",
+            return_value=None,
+        ):
+            with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
