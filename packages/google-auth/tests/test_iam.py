@@ -166,6 +166,33 @@ class TestSigner(object):
             id="override_preserves_generate_access_token",
         ),
         pytest.param(
+            "example.com",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            "generateIdToken",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateIdToken",
+            id="override_rewrites_sign_blob",
+        ),
+        pytest.param(
+            "example.com",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signJwt",
+            "signBlob",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="override_rewrites_sign_jwt",
+        ),
+        pytest.param(
+            "example.com",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateIdToken",
+            "generateAccessToken",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken",
+            id="override_rewrites_generate_id_token",
+        ),
+        pytest.param(
             "googleapis.com",
             "https://proxy.example.com/iam/",
             "signBlob",

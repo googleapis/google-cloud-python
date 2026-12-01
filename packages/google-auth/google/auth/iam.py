@@ -57,6 +57,13 @@ _IAM_SIGN_ENDPOINT = _IAM_BASE_URL + ":signBlob"
 _IAM_SIGNJWT_ENDPOINT = _IAM_BASE_URL + ":signJwt"
 _IAM_IDTOKEN_ENDPOINT = _IAM_BASE_URL + ":generateIdToken"
 
+_IAM_ACTIONS = (
+    "generateAccessToken",
+    "generateIdToken",
+    "signBlob",
+    "signJwt",
+)
+
 
 def _build_iam_endpoint(
     target_principal: str,
@@ -75,8 +82,8 @@ def _build_iam_endpoint(
             to produce a format template).
         universe_domain (str): The configured universe domain.
         iam_endpoint_override (Optional[str]): Optional IAM endpoint override
-            URL (either a full ``:generateAccessToken`` URL or a base origin /
-            path prefix).
+            URL (either a full IAM Credentials RPC URL such as
+            ``:generateAccessToken`` or a base origin / path prefix).
         action (str): The IAM Credentials API RPC suffix (for example,
             ``"generateAccessToken"``, ``"signBlob"``, ``"signJwt"``, or
             ``"generateIdToken"``).
@@ -112,8 +119,10 @@ def _build_iam_endpoint(
         raise exceptions.InvalidValue(
             f"Invalid iam_endpoint_override: {iam_endpoint_override}"
         )
-    if parsed.path.endswith(":generateAccessToken"):
-        path = parsed.path[: -len(":generateAccessToken")] + f":{action}"
+    for known_action in _IAM_ACTIONS:
+        if parsed.path.endswith(f":{known_action}"):
+            path = parsed.path[: -len(known_action)] + action
+            break
     else:
         base_path = parsed.path.rstrip("/")
         path = f"{base_path}/v1/projects/-/serviceAccounts/{target_principal}:{action}"
