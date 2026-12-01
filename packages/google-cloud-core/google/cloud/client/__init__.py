@@ -286,7 +286,12 @@ class Client(_ClientFactoryMixin):
     """
 
     def __init__(self, credentials=None, _http=None, client_options=None):
-        self._universe_domain = _resolve_client_universe(client_options)
+        # Respect subclasses (such as older google-cloud-storage releases) that
+        # resolve and set self._universe_domain before calling super().__init__().
+        if "_universe_domain" not in self.__dict__:
+            self._universe_domain: Optional[str] = _resolve_client_universe(
+                client_options
+            )
         if isinstance(client_options, Mapping):
             client_options = google.api_core.client_options.from_dict(client_options)
         if client_options is None:
@@ -344,7 +349,7 @@ class Client(_ClientFactoryMixin):
         :rtype: str
         :returns: The resolved universe domain string.
         """
-        return self._universe_domain
+        return self._universe_domain or google.api_core.universe.DEFAULT_UNIVERSE
 
     def __getstate__(self):
         """Explicitly state that clients are not pickleable."""
@@ -370,7 +375,7 @@ class Client(_ClientFactoryMixin):
                 have an in-memory universe domain configured for a different
                 universe than :attr:`universe_domain`.
         """
-        _validate_credentials_universe(self._universe_domain, self._credentials)
+        _validate_credentials_universe(self.universe_domain, self._credentials)
         return True
 
     def _get_default_host(self) -> Optional[str]:
@@ -384,8 +389,8 @@ class Client(_ClientFactoryMixin):
             and template
         ):
             api_base_url = template.format(
-                universe_domain=self._universe_domain,
-                UNIVERSE_DOMAIN=self._universe_domain,
+                universe_domain=self.universe_domain,
+                UNIVERSE_DOMAIN=self.universe_domain,
             )
         else:
             api_base_url = getattr(connection, "API_BASE_URL", None)
@@ -417,7 +422,7 @@ class Client(_ClientFactoryMixin):
                 **session_kwargs,
             )
             if (
-                self._universe_domain.lower()
+                self.universe_domain.lower()
                 == google.api_core.universe.DEFAULT_UNIVERSE
             ):
                 self._http_internal.configure_mtls_channel(self._client_cert_source)

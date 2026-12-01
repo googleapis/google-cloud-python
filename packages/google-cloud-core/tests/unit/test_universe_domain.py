@@ -402,6 +402,21 @@ class TestClientAndConnectionUniverse:
             _ = tpc_client._http
             mock_session.configure_mtls_channel.assert_not_called()
 
+    def test_preserves_subclass_pre_super_universe_domain(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class _PreSetUniverseClient(Client):
+            def __init__(self, **kwargs: Any) -> None:
+                self._universe_domain = None
+                super().__init__(**kwargs)
+
+        monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", CUSTOM_UNIVERSE)
+        client = _PreSetUniverseClient(credentials=_FakeCredentials(CUSTOM_UNIVERSE))
+        assert client._universe_domain is None
+        assert client.universe_domain == DEFAULT_UNIVERSE
+        with pytest.raises(UniverseMismatchError):
+            client._validate_universe_domain()
+
 
 class TestMakeSecureChannelDefaultHost:
     def test_forwards_or_omits_default_host_by_signature(self) -> None:
