@@ -522,7 +522,7 @@ def _extract_types(
     operation,
     extra_type_sub=re.compile(
         r"""
-        (%*)          # Extra %s.  We'll deal with these in the replacement code
+        (?<!%)(%*)    # Extra %s.  We'll deal with these in the replacement code
 
         %             # Beginning of replacement, %s, %(...)s
 

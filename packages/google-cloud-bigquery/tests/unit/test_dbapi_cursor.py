@@ -14,12 +14,14 @@
 
 import functools
 import operator as op
+import time
 import unittest
 from unittest import mock
 
 import google.cloud.bigquery.table as bq_table
 import pytest
 from google.api_core import exceptions
+from google.cloud.bigquery.dbapi.cursor import _extract_types
 
 from tests.unit.helpers import _to_pyarrow
 
@@ -940,3 +942,14 @@ def test__extract_types_fail(match, inp):
 
     with pytest.raises(exceptions.ProgrammingError, match=match):
         et(inp)
+
+
+def test__extract_types_many_consecutive_percents_avoids_backtracking():
+    operation = "%" * 8000 + "x"
+
+    start = time.monotonic()
+    result = _extract_types(operation)
+    elapsed = time.monotonic() - start
+
+    assert result == (operation, None)
+    assert elapsed < 0.5
