@@ -35,9 +35,6 @@ from google.api_core.resumable_transfer import ResumableUploadConfig
 {% endif %}
 from {{package_path}}._compat import _observability
 from {{package_path}}._compat import get_universe_domain, get_api_endpoint, get_default_mtls_endpoint, should_use_client_cert, read_environment_variables
-{% if service.any_extended_operations_methods %}
-from {{package_path}}._compat import inherit_universe_in_client_options
-{% endif %}
 {% if has_auto_populated_fields %}
 from {{package_path}}._compat import setup_request_id
 {% endif %}
@@ -81,6 +78,9 @@ from google.longrunning import operations_pb2 # type: ignore
 {% endif %}
 {% endfilter %}
 from .transports.base import {{ service.name }}Transport, DEFAULT_CLIENT_INFO
+{% if service.any_extended_operations_methods %}
+from .transports.base import _inherit_universe_in_client_options
+{% endif %}
 {% if 'grpc' in opts.transport %}
 from .transports.grpc import {{ service.grpc_transport_name }}
 from .transports.grpc_asyncio import {{ service.grpc_asyncio_transport_name }}
@@ -564,7 +564,7 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                 )
                 {% if service.any_extended_operations_methods %}
                 self._transport._extended_operations_client_options = (  # pragma: NO COVER
-                    inherit_universe_in_client_options(
+                    _inherit_universe_in_client_options(
                         self._universe_domain,
                         self._client_options,
                         clear_credentials=True,
@@ -615,7 +615,7 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
             self._transport = transport_init(**transport_kwargs)
             {% if service.any_extended_operations_methods %}
             self._transport._extended_operations_client_options = (
-                inherit_universe_in_client_options(
+                _inherit_universe_in_client_options(
                     self._universe_domain,
                     self._client_options,
                     clear_credentials=True,

@@ -4,7 +4,6 @@
 
 """A compatibility module for older versions of google-api-core."""
 {% set has_auto_populated_fields = api.all_method_settings.values()|map(attribute="auto_populated_fields", default=[])|select|list %}
-{% set has_extended_operations = api.services.values()|selectattr("any_extended_operations_methods")|list|length > 0 %}
 {# TODO(https://github.com/googleapis/google-cloud-python/issues/17813):
 Clean up this file/functions when the minimum supported version of
 google-api-core has the functions in `_compat.py.j2`. #}
@@ -14,10 +13,6 @@ falling back to the local implementation if not present. #}
 {# TODO(https://github.com/googleapis/google-cloud-python/issues/17883):
 Backfill compatibility functions being removed from the client layer. #}
 
-{% if has_extended_operations %}
-from collections.abc import Mapping
-import copy
-{% endif %}
 import inspect
 import os
 import json
@@ -29,13 +24,8 @@ import google.protobuf.message
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 {% if has_auto_populated_fields %}
 from typing import TYPE_CHECKING, Union
-{% elif has_extended_operations %}
-from typing import Union
 {% endif %}
 
-{% if has_extended_operations %}
-from google.api_core import client_options as client_options_lib
-{% endif %}
 from google.api_core import gapic_v1
 from google.api_core import path_template
 from google.api_core.universe import EmptyUniverseError
@@ -388,97 +378,6 @@ except ImportError:  # pragma: NO COVER
             raise EmptyUniverseError()
         return resolved
 
-{% if has_extended_operations %}
-try:
-    # mypy flags [attr-defined] when type-checking generated libraries against
-    # google-api-core <= 2.44.0 before inherit_universe_in_client_options ships.
-    from google.api_core.universe import (  # type: ignore[attr-defined]
-        inherit_universe_in_client_options,
-    )
-except ImportError:  # pragma: NO COVER
-    {# The fallback implementation for `inherit_universe_in_client_options` can be removed once the minimum version of `google-api-core` exceeds 2.44.0 in `setup.py.j2`. #}
-    # TODO(universe-domain): Replace with
-    # google.api_core.universe.inherit_universe_in_client_options once minimum
-    # allowed google-api-core version exceeds 2.44.0.
-    def inherit_universe_in_client_options(
-        parent_universe: str,
-        client_options: Union[
-            client_options_lib.ClientOptions, Mapping[str, Any], None
-        ] = None,
-        *,
-        parent_api_endpoint: Optional[str] = None,
-        clear_credentials: bool = False,
-    ) -> Optional[client_options_lib.ClientOptions]:
-        """Inherit ``parent_universe`` onto child ``client_options`` when unset.
-
-        Args:
-            parent_universe (str): Resolved universe domain of the parent client.
-            client_options:
-                Optional child ``ClientOptions`` instance or mapping. If ``None``,
-                a new ``ClientOptions`` is created only when propagation is required.
-            parent_api_endpoint (Optional[str]): Optional parent ``api_endpoint``
-                override inherited when both ``api_endpoint`` and ``universe_domain``
-                are unset on ``client_options``. If ``None``, no endpoint is inherited.
-            clear_credentials (bool): Whether to clear ``credentials_file`` and
-                ``api_key`` on the returned copy to avoid duplicate-credential errors.
-
-        Returns:
-            Optional[google.api_core.client_options.ClientOptions]: Updated
-            ``ClientOptions`` instance (never mutating caller inputs), or ``None``
-            when ``client_options`` is ``None`` and default resolution already
-            matches the parent.
-
-        Raises:
-            TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
-                ``Mapping``, or ``None``.
-        """
-        env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        should_propagate = parent_universe != DEFAULT_UNIVERSE or (
-            env_universe is not None and env_universe.strip() != parent_universe
-        )
-        has_parent_endpoint = bool(parent_api_endpoint)
-        if client_options is None:
-            if should_propagate or has_parent_endpoint:
-                return client_options_lib.ClientOptions(
-                    api_endpoint=parent_api_endpoint if has_parent_endpoint else None,
-                    universe_domain=parent_universe if should_propagate else None,
-                )
-            return None
-        if isinstance(client_options, Mapping):
-            opts = client_options_lib.from_dict(client_options)
-            is_fresh_copy = True
-        elif isinstance(client_options, client_options_lib.ClientOptions):
-            opts = client_options
-            is_fresh_copy = False
-        else:
-            raise TypeError(
-                "client_options must be a ClientOptions instance, Mapping, or None; "
-                f"got {type(client_options).__name__}"
-            )
-        opts_universe = getattr(opts, "universe_domain", None)
-        needs_universe = opts_universe is None and should_propagate
-        needs_endpoint = (
-            has_parent_endpoint
-            and not opts.api_endpoint
-            and opts_universe is None
-        )
-        needs_cred_clear = clear_credentials and bool(
-            getattr(opts, "credentials_file", None)
-            or getattr(opts, "api_key", None)
-        )
-        if needs_universe or needs_endpoint or needs_cred_clear:
-            if not is_fresh_copy:
-                opts = copy.copy(opts)
-            if needs_universe:
-                opts.universe_domain = parent_universe
-            if needs_endpoint:
-                opts.api_endpoint = parent_api_endpoint
-            if needs_cred_clear:
-                opts.credentials_file = None
-                opts.api_key = None
-        return opts
-
-{% endif %}
 {% if has_auto_populated_fields %}
 
 try:

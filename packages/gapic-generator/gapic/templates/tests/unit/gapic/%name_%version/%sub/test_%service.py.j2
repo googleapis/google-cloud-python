@@ -8,6 +8,9 @@
 
 import os
 import asyncio
+{% if service.any_extended_operations_methods %}
+import copy
+{% endif %}
 {% if has_auto_populated_fields %}
 import re
 {% endif %}
@@ -64,6 +67,9 @@ from {{ (api.naming.module_namespace + (api.naming.versioned_module_name,) + ser
 from {{ (api.naming.module_namespace + (api.naming.versioned_module_name,) + service.meta.address.subpackage)|join(".") }}.services.{{ service.name|snake_case }} import {{ service.async_client_name }}
 {% endif %}
 from {{ (api.naming.module_namespace + (api.naming.versioned_module_name,) + service.meta.address.subpackage)|join(".") }}.services.{{ service.name|snake_case }} import transports
+{% if service.any_extended_operations_methods %}
+from {{ (api.naming.module_namespace + (api.naming.versioned_module_name,) + service.meta.address.subpackage)|join(".") }}.services.{{ service.name|snake_case }}.transports.base import _inherit_universe_in_client_options
+{% endif %}
 from {{ (api.naming.module_namespace + (api.naming.versioned_module_name,) + service.meta.address.subpackage)|join(".") }}.services.{{ service.name|snake_case }}.client import _observability
 
 from google.api_core import client_options
@@ -3547,6 +3553,325 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     assert op_client.api_endpoint == {{ op_tpclp_endpoint }}
     assert op_client._client_options.api_key is None
 {% endfor %}
+
+
+EXTENDED_OPS_CHILD_UNIVERSE = "child.goog"
+EXTENDED_OPS_PARENT_ENDPOINT = "custom.endpoint:443"
+EXTENDED_OPS_CHILD_ENDPOINT = "child.endpoint:443"
+EXTENDED_OPS_QUOTA_PROJECT_ID = "qp-1"
+
+
+@pytest.mark.parametrize(
+    (
+        "parent_universe",
+        "options_input",
+        "parent_api_endpoint",
+        "clear_credentials",
+        "expected",
+    ),
+    [
+        pytest.param(
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            None,
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            False,
+            {"api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT},
+            id="none_gdu_with_parent_endpoint_only",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            "",
+            False,
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            id="none_custom_universe_with_empty_parent_endpoint",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            False,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT,
+            },
+            id="none_inherits_universe_and_endpoint",
+        ),
+        pytest.param(
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            {},
+            None,
+            False,
+            {},
+            id="empty_mapping_gdu_leaves_universe_unset",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            {
+                "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+            },
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            True,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT,
+                "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+            },
+            id="mapping_inherits_and_clears_api_key",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            {
+                "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+                "credentials_file": EXTENDED_OPS_CREDENTIALS_FILE,
+            },
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            True,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT,
+                "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+            },
+            id="mapping_inherits_and_clears_credentials_file",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            {
+                "api_endpoint": EXTENDED_OPS_CHILD_ENDPOINT,
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+            },
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            False,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_CHILD_ENDPOINT,
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+            },
+            id="mapping_child_endpoint_preserved_without_cred_clear",
+        ),
+        pytest.param(
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            {
+                "universe_domain": EXTENDED_OPS_CHILD_UNIVERSE,
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+            },
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            False,
+            {
+                "universe_domain": EXTENDED_OPS_CHILD_UNIVERSE,
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+            },
+            id="mapping_child_universe_blocks_parent_endpoint",
+        ),
+        pytest.param(
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            client_options.ClientOptions(
+                quota_project_id=EXTENDED_OPS_QUOTA_PROJECT_ID,
+            ),
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            False,
+            {
+                "api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT,
+                "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+            },
+            id="client_options_gdu_inherits_endpoint_only",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            client_options.ClientOptions(
+                api_endpoint=EXTENDED_OPS_CHILD_ENDPOINT,
+                api_key=EXTENDED_OPS_TPC_API_KEY,
+            ),
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            False,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_CHILD_ENDPOINT,
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+            },
+            id="client_options_preserves_child_endpoint_and_credentials",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            client_options.ClientOptions(api_key=EXTENDED_OPS_TPC_API_KEY),
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            True,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT,
+            },
+            id="client_options_inherits_and_clears_api_key",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            client_options.ClientOptions(
+                credentials_file=EXTENDED_OPS_CREDENTIALS_FILE
+            ),
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            True,
+            {
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                "api_endpoint": EXTENDED_OPS_PARENT_ENDPOINT,
+            },
+            id="client_options_inherits_and_clears_credentials_file",
+        ),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            client_options.ClientOptions(
+                universe_domain=EXTENDED_OPS_CHILD_UNIVERSE,
+                api_key=EXTENDED_OPS_TPC_API_KEY,
+            ),
+            EXTENDED_OPS_PARENT_ENDPOINT,
+            True,
+            {"universe_domain": EXTENDED_OPS_CHILD_UNIVERSE},
+            id="client_options_child_universe_blocks_parent_endpoint",
+        ),
+    ],
+)
+def test_{{ service.name|snake_case }}_inherit_universe_in_client_options_propagates_options(
+    clean_universe_env,
+    parent_universe,
+    options_input,
+    parent_api_endpoint,
+    clear_credentials,
+    expected,
+):
+    options = copy.deepcopy(options_input)
+
+    inherited = _inherit_universe_in_client_options(
+        parent_universe,
+        options,
+        parent_api_endpoint=parent_api_endpoint,
+        clear_credentials=clear_credentials,
+    )
+
+    assert inherited is not None
+    assert inherited.universe_domain == expected.get("universe_domain")
+    assert inherited.api_endpoint == expected.get("api_endpoint")
+    assert inherited.api_key == expected.get("api_key")
+    assert inherited.credentials_file == expected.get("credentials_file")
+    assert inherited.quota_project_id == expected.get("quota_project_id")
+
+
+@pytest.mark.parametrize(
+    "parent_endpoint",
+    [
+        pytest.param(None, id="none_parent_endpoint"),
+        pytest.param("", id="empty_parent_endpoint"),
+    ],
+)
+def test_{{ service.name|snake_case }}_inherit_universe_in_client_options_gdu_none_returns_none(
+    clean_universe_env, parent_endpoint
+):
+    inherited = _inherit_universe_in_client_options(
+        EXTENDED_OPS_DEFAULT_UNIVERSE,
+        None,
+        parent_api_endpoint=parent_endpoint,
+    )
+
+    assert inherited is None
+
+
+@pytest.mark.parametrize(
+    "clear_credentials",
+    [
+        pytest.param(False, id="keep_credentials"),
+        pytest.param(True, id="clear_credentials_noop"),
+    ],
+)
+def test_{{ service.name|snake_case }}_inherit_universe_in_client_options_unchanged_returns_same_instance(
+    clean_universe_env, clear_credentials
+):
+    unchanged_opts = client_options.ClientOptions(
+        quota_project_id=EXTENDED_OPS_QUOTA_PROJECT_ID
+    )
+
+    inherited = _inherit_universe_in_client_options(
+        EXTENDED_OPS_DEFAULT_UNIVERSE,
+        unchanged_opts,
+        clear_credentials=clear_credentials,
+    )
+
+    assert inherited is unchanged_opts
+
+
+def test_{{ service.name|snake_case }}_inherit_universe_in_client_options_preserves_caller_inputs(
+    clean_universe_env,
+):
+    raw_dict = {
+        "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+        "api_key": EXTENDED_OPS_TPC_API_KEY,
+    }
+    parent_opts = client_options.ClientOptions(
+        credentials_file=EXTENDED_OPS_CREDENTIALS_FILE,
+    )
+
+    inherited_from_dict = _inherit_universe_in_client_options(
+        EXTENDED_OPS_CUSTOM_UNIVERSE, raw_dict, clear_credentials=True
+    )
+    inherited_from_opts = _inherit_universe_in_client_options(
+        EXTENDED_OPS_CUSTOM_UNIVERSE, parent_opts, clear_credentials=True
+    )
+
+    assert raw_dict == {
+        "quota_project_id": EXTENDED_OPS_QUOTA_PROJECT_ID,
+        "api_key": EXTENDED_OPS_TPC_API_KEY,
+    }
+    assert inherited_from_dict.api_key is None
+    assert inherited_from_opts is not parent_opts
+    assert parent_opts.credentials_file == EXTENDED_OPS_CREDENTIALS_FILE
+    assert inherited_from_opts.credentials_file is None
+
+
+@pytest.mark.parametrize(
+    "env_value,expected_universe",
+    [
+        pytest.param("  googleapis.com  ", None, id="whitespace_padded_gdu"),
+        pytest.param(
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            id="tpc_env_requires_explicit_gdu",
+        ),
+        pytest.param(
+            "",
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            id="empty_env_requires_explicit_gdu",
+        ),
+        pytest.param(
+            "   ",
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            id="whitespace_env_requires_explicit_gdu",
+        ),
+    ],
+)
+def test_{{ service.name|snake_case }}_inherit_universe_in_client_options_env_override_and_whitespace(
+    clean_universe_env, env_value, expected_universe
+):
+    clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_value)
+
+    inherited = _inherit_universe_in_client_options(
+        EXTENDED_OPS_DEFAULT_UNIVERSE, None
+    )
+
+    if expected_universe is None:
+        assert inherited is None
+    else:
+        assert inherited is not None
+        assert inherited.universe_domain == expected_universe
+        assert inherited.api_endpoint is None
+
+
+def test_{{ service.name|snake_case }}_inherit_universe_in_client_options_invalid_type_raises(
+    clean_universe_env,
+):
+    with pytest.raises(
+        TypeError,
+        match=r"ClientOptions instance, Mapping, or None; got str",
+    ):
+        _inherit_universe_in_client_options(
+            EXTENDED_OPS_DEFAULT_UNIVERSE, "invalid"  # type: ignore[arg-type]
+        )
 {% endif %}
 
 {% endblock %}
