@@ -202,6 +202,12 @@ class TestErrorsEqualForRetry(unittest.TestCase):
                 FakeRpcError("ok-2", grpc.StatusCode.OK),
             )
         )
+        self.assertFalse(
+            _errors_equal_for_retry(
+                FakeRpcErrorWithDetails("arg-1", grpc.StatusCode.OK, "same"),
+                FakeRpcErrorWithDetails("arg-2", grpc.StatusCode.OK, "same"),
+            )
+        )
         self.assertTrue(
             _errors_equal_for_retry(
                 FakeRpcError("unavail", grpc.StatusCode.UNAVAILABLE),
