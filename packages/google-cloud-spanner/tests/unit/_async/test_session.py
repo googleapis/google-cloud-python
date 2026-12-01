@@ -434,7 +434,6 @@ class TestSession(OpenTelemetryBase):
         db_role,
         session_role,
         expected_creator_role,
-        expected_session_role,
     ):
         with mock.patch(
             "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -452,7 +451,7 @@ class TestSession(OpenTelemetryBase):
             await session.create()
 
             self.assertEqual(session.session_id, self.SESSION_ID)
-            self.assertEqual(session.database_role, expected_session_role)
+            self.assertEqual(session.database_role, session_role)
             if expected_creator_role is not None:
                 request = CreateSessionRequest(
                     database=database.name,
@@ -476,7 +475,6 @@ class TestSession(OpenTelemetryBase):
             db_role=None,
             session_role="session-role",
             expected_creator_role="session-role",
-            expected_session_role="session-role",
         )
 
     @CrossSync.pytest
@@ -485,7 +483,6 @@ class TestSession(OpenTelemetryBase):
             db_role="database-role",
             session_role="session-role",
             expected_creator_role="session-role",
-            expected_session_role="session-role",
         )
 
     @CrossSync.pytest
@@ -494,7 +491,6 @@ class TestSession(OpenTelemetryBase):
             db_role=self.DATABASE_ROLE,
             session_role=None,
             expected_creator_role=self.DATABASE_ROLE,
-            expected_session_role=self.DATABASE_ROLE,
         )
 
     @CrossSync.pytest
@@ -503,7 +499,6 @@ class TestSession(OpenTelemetryBase):
             db_role=self.DATABASE_ROLE,
             session_role="",
             expected_creator_role=self.DATABASE_ROLE,
-            expected_session_role=self.DATABASE_ROLE,
         )
 
     @CrossSync.pytest
@@ -512,7 +507,6 @@ class TestSession(OpenTelemetryBase):
             db_role="",
             session_role="",
             expected_creator_role=None,
-            expected_session_role="",
         )
 
     @mock.patch(

@@ -1959,53 +1959,6 @@ class TestDatabase(_BaseTest):
         self.assertIs(session._database, database)
         self.assertEqual(session.labels, labels)
 
-    def test_session_factory_database_role_precedence(self):
-        from google.cloud.spanner_v1.pool import BurstyPool
-
-        client = _Client()
-        instance = _Instance(self.INSTANCE_NAME, client=client)
-
-        # Pool-only role is inherited when database_role is omitted.
-        pool_only = BurstyPool(database_role="pool-role")
-        db_pool_only = self._make_one(self.DATABASE_ID, instance, pool=pool_only)
-        pool_only.bind(db_pool_only)
-        self.assertEqual(db_pool_only.session().database_role, "pool-role")
-
-        # Pool role takes precedence over database role, and explicit arg overrides both.
-        db_both = self._make_one(
-            self.DATABASE_ID, instance, pool=pool_only, database_role="db-role"
-        )
-        pool_only.bind(db_both)
-        self.assertEqual(db_both.session().database_role, "pool-role")
-        self.assertEqual(
-            db_both.session(database_role="session-role").database_role, "session-role"
-        )
-
-        # Shared pool without an explicit role does not leak one database's role to another.
-        shared_pool = BurstyPool()
-        db_admin = self._make_one(
-            self.DATABASE_ID, instance, pool=shared_pool, database_role="admin-role"
-        )
-        shared_pool.bind(db_admin)
-        db_restricted = self._make_one(
-            self.DATABASE_ID,
-            instance,
-            pool=shared_pool,
-            database_role="restricted-role",
-        )
-        shared_pool.bind(db_restricted)
-        db_none = self._make_one(self.DATABASE_ID, instance, pool=shared_pool)
-        shared_pool.bind(db_none)
-        self.assertEqual(db_admin.session().database_role, "admin-role")
-        self.assertEqual(db_restricted.session().database_role, "restricted-role")
-        self.assertIsNone(db_none.session().database_role)
-
-        # Falls back to database role when pool has no database_role attribute.
-        db_only = self._make_one(
-            self.DATABASE_ID, instance, pool=_Pool(), database_role="db-role"
-        )
-        self.assertEqual(db_only.session().database_role, "db-role")
-
     def test_snapshot_defaults(self):
         from google.cloud.spanner_v1.database import SnapshotCheckout
         from google.cloud.spanner_v1.snapshot import Snapshot

@@ -413,7 +413,6 @@ class TestSession(OpenTelemetryBase):
         db_role,
         session_role,
         expected_creator_role,
-        expected_session_role,
     ):
         session_pb = self._make_session_pb(
             self.SESSION_NAME, database_role=expected_creator_role
@@ -427,7 +426,7 @@ class TestSession(OpenTelemetryBase):
         session.create()
 
         self.assertEqual(session.session_id, self.SESSION_ID)
-        self.assertEqual(session.database_role, expected_session_role)
+        self.assertEqual(session.database_role, session_role)
         if expected_creator_role is not None:
             request = CreateSessionRequest(
                 database=database.name,
@@ -450,7 +449,6 @@ class TestSession(OpenTelemetryBase):
             db_role=None,
             session_role="session-role",
             expected_creator_role="session-role",
-            expected_session_role="session-role",
         )
 
     def test_create_w_session_database_role_overrides_database_role(self):
@@ -458,7 +456,6 @@ class TestSession(OpenTelemetryBase):
             db_role="database-role",
             session_role="session-role",
             expected_creator_role="session-role",
-            expected_session_role="session-role",
         )
 
     def test_create_w_database_role_fallback_when_session_role_none(self):
@@ -466,7 +463,6 @@ class TestSession(OpenTelemetryBase):
             db_role=self.DATABASE_ROLE,
             session_role=None,
             expected_creator_role=self.DATABASE_ROLE,
-            expected_session_role=self.DATABASE_ROLE,
         )
 
     def test_create_w_empty_session_role_falls_back_to_database_role(self):
@@ -474,7 +470,6 @@ class TestSession(OpenTelemetryBase):
             db_role=self.DATABASE_ROLE,
             session_role="",
             expected_creator_role=self.DATABASE_ROLE,
-            expected_session_role=self.DATABASE_ROLE,
         )
 
     def test_create_w_empty_database_role_omits_session(self):
@@ -482,7 +477,6 @@ class TestSession(OpenTelemetryBase):
             db_role="",
             session_role="",
             expected_creator_role=None,
-            expected_session_role="",
         )
 
     @mock.patch(

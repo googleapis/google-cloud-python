@@ -27,7 +27,6 @@ from google.cloud.spanner_v1._async.session import Session
 from google.cloud.spanner_v1._helpers import (
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
-    _resolve_database_role,
     _resource_info_from_database,
 )
 from google.cloud.spanner_v1._opentelemetry_tracing import (
@@ -92,20 +91,15 @@ class AbstractSessionPool(object):
                     by the pool.
 
     :type database_role: str
-    :param database_role: (Optional) user-assigned database_role for sessions
-        created for this pool. When explicitly set, takes precedence over the
-        bound database's ``database_role`` for both pooled and multiplexed
-        sessions.
+    :param database_role: (Optional) user-assigned database_role for the session.
     """
 
     _database = None
-    _explicit_database_role = None
 
     def __init__(self, labels=None, database_role=None):
         if labels is None:
             labels = {}
         self._labels = labels
-        self._explicit_database_role = database_role
         self._database_role = database_role
 
     @property
@@ -124,13 +118,10 @@ class AbstractSessionPool(object):
 
     @property
     def database_role(self):
-        """Database role for sessions created by the pool.
+        """User-assigned database_role for sessions created by the pool.
 
-        Returns the role explicitly configured on the pool, or the role
-        inherited from the bound database via :meth:`bind`.
-
-        :rtype: str or None
-        :returns: database_role for the pool, or None if unset
+        :rtype: str
+        :returns: database_role assigned by the user
         """
         return self._database_role
 
@@ -191,7 +182,8 @@ class AbstractSessionPool(object):
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: new session instance.
         """
-        role = _resolve_database_role(pool=self, database=self._database)
+
+        role = self.database_role or self._database.database_role
         return Session(database=self._database, labels=self.labels, database_role=role)
 
     def session(self, **kwargs):
@@ -256,10 +248,7 @@ class FixedSizePool(AbstractSessionPool):
                     by the pool.
 
     :type database_role: str
-    :param database_role: (Optional) user-assigned database_role for sessions
-        created for this pool. When explicitly set, takes precedence over the
-        bound database's ``database_role`` for both pooled and multiplexed
-        sessions.
+    :param database_role: (Optional) user-assigned database_role for the session.
     """
 
     DEFAULT_SIZE = 10
@@ -290,7 +279,7 @@ class FixedSizePool(AbstractSessionPool):
                          when needed.
         """
         self._database = database
-        self._database_role = _resolve_database_role(pool=self, database=self._database)
+        self._database_role = self._database_role or self._database.database_role
         await self._fill_pool()
 
     @CrossSync.convert
@@ -319,7 +308,7 @@ class FixedSizePool(AbstractSessionPool):
         metadata = _metadata_with_prefix(database.name)
         if database._route_to_leader_enabled:
             metadata.append(_metadata_with_leader_aware_routing(True))
-        self._database_role = _resolve_database_role(pool=self, database=self._database)
+        self._database_role = self._database_role or self._database.database_role
         if requested_session_count > 0:
             add_span_event(
                 span,
@@ -527,10 +516,7 @@ class BurstyPool(AbstractSessionPool):
                     by the pool.
 
     :type database_role: str
-    :param database_role: (Optional) user-assigned database_role for sessions
-        created for this pool. When explicitly set, takes precedence over the
-        bound database's ``database_role`` for both pooled and multiplexed
-        sessions.
+    :param database_role: (Optional) user-assigned database_role for the session.
     """
 
     def __init__(self, target_size=10, labels=None, database_role=None):
@@ -548,7 +534,7 @@ class BurstyPool(AbstractSessionPool):
                          when needed.
         """
         self._database = database
-        self._database_role = _resolve_database_role(pool=self, database=self._database)
+        self._database_role = self._database_role or self._database.database_role
 
     @CrossSync.convert
     async def get(self):
@@ -663,10 +649,7 @@ class PingingPool(FixedSizePool):
                     by the pool.
 
     :type database_role: str
-    :param database_role: (Optional) user-assigned database_role for sessions
-        created for this pool. When explicitly set, takes precedence over the
-        bound database's ``database_role`` for both pooled and multiplexed
-        sessions.
+    :param database_role: (Optional) user-assigned database_role for the session.
     """
 
     def __init__(
@@ -701,7 +684,7 @@ class PingingPool(FixedSizePool):
         metadata = _metadata_with_prefix(database.name)
         if database._route_to_leader_enabled:
             metadata.append(_metadata_with_leader_aware_routing(True))
-        self._database_role = _resolve_database_role(pool=self, database=self._database)
+        self._database_role = self._database_role or self._database.database_role
 
         request = BatchCreateSessionsRequest(
             database=database.name,
@@ -921,10 +904,7 @@ class TransactionPingingPool(PingingPool):
                     by the pool.
 
     :type database_role: str
-    :param database_role: (Optional) user-assigned database_role for sessions
-        created for this pool. When explicitly set, takes precedence over the
-        bound database's ``database_role`` for both pooled and multiplexed
-        sessions.
+    :param database_role: (Optional) user-assigned database_role for the session.
     """
 
     def __init__(
@@ -961,7 +941,7 @@ class TransactionPingingPool(PingingPool):
                          when needed.
         """
         await super(TransactionPingingPool, self).bind(database)
-        self._database_role = _resolve_database_role(pool=self, database=self._database)
+        self._database_role = self._database_role or self._database.database_role
         # await self.begin_pending_transactions() # This is now async, so cannot be called here.
 
     @CrossSync.convert

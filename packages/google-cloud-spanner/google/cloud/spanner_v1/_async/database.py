@@ -59,7 +59,6 @@ from google.cloud.spanner_v1._helpers import (
     _merge_query_options,
     _metadata_with_leader_aware_routing,
     _metadata_with_prefix,
-    _resolve_database_role,
 )
 from google.cloud.spanner_v1.keyset import KeySet
 from google.cloud.spanner_v1.merged_result_set import MergedResultSet
@@ -175,9 +174,7 @@ class Database(object):
     :param database_dialect:
         (Optional) database dialect for the database
     :type database_role: str or None
-    :param database_role: (Optional) user-assigned database_role for sessions
-        created for this database. Overridden if an explicit ``database_role``
-        is set on ``pool`` or on an individual session.
+    :param database_role: (Optional) user-assigned database_role for the session.
     :type enable_drop_protection: boolean
     :param enable_drop_protection: (Optional) Represents whether the database
         has drop protection enabled or not.
@@ -448,13 +445,9 @@ class Database(object):
 
     @property
     def database_role(self):
-        """User-assigned database_role for sessions created for this database.
-
-        Overridden if an explicit ``database_role`` is set on the session pool
-        or on an individual session.
-
-        :rtype: str or None
-        :returns: a str with the name of the database role, or None if unset.
+        """User-assigned database_role for sessions created by the pool.
+        :rtype: str
+        :returns: a str with the name of the database role.
         """
         return self._database_role
 
@@ -1044,18 +1037,13 @@ class Database(object):
 
         :type database_role: str
         :param database_role: (Optional) user-assigned database_role for the session.
-                              Defaults to the pool's explicitly configured
-                              ``database_role`` if set, then the database's
-                              ``database_role``.
 
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: a session bound to this database.
         """
-        role = _resolve_database_role(
-            session_role=database_role,
-            pool=self._pool,
-            database=self,
-        )
+        # If role is specified in param, then that role is used
+        # instead.
+        role = database_role or self._database_role
         is_multiplexed = False
         if self.sessions_manager._use_multiplexed(
             transaction_type=TransactionType.READ_ONLY

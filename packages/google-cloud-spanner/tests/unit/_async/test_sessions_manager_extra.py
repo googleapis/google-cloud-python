@@ -26,9 +26,7 @@ class TestSessionsManagerExtra(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.database = mock.Mock()
         self.database.logger = mock.Mock()
-        self.database.database_role = None
         self.pool = mock.Mock()
-        self.pool.database_role = None
 
     async def test_use_multiplexed_unsupported(self):
         # coverage for line 213
@@ -467,7 +465,8 @@ class TestSessionsManagerExtra(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(task_default)
         task_default.cancel()
 
-    async def _assert_build_multiplexed_session_role(self, manager, expected_role):
+    async def test_build_multiplexed_session(self):
+        manager = DatabaseSessionsManager(self.database, self.pool)
         with mock.patch(
             "google.cloud.spanner_v1._async.database_sessions_manager.Session"
         ) as mock_session_class:
@@ -475,43 +474,7 @@ class TestSessionsManagerExtra(unittest.IsolatedAsyncioTestCase):
             mock_session_class.return_value = mock_session_instance
             session = await manager._build_multiplexed_session()
             self.assertIs(session, mock_session_instance)
-            mock_session_class.assert_called_once_with(
-                database=self.database,
-                database_role=expected_role,
-                is_multiplexed=True,
-            )
-            mock_session_instance.create.assert_awaited_once()
-
-    async def test_build_multiplexed_session(self):
-        self.database.database_role = "db-role"
-        manager = DatabaseSessionsManager(self.database, self.pool)
-        await self._assert_build_multiplexed_session_role(manager, "db-role")
-
-    async def test_build_multiplexed_session_uses_pool_database_role(self):
-        self.pool.database_role = "pool-role"
-        manager = DatabaseSessionsManager(self.database, self.pool)
-        await self._assert_build_multiplexed_session_role(manager, "pool-role")
-
-    async def test_build_multiplexed_session_pool_role_overrides_database_role(self):
-        self.database.database_role = "db-role"
-        self.pool.database_role = "pool-role"
-        manager = DatabaseSessionsManager(self.database, self.pool)
-        await self._assert_build_multiplexed_session_role(manager, "pool-role")
-
-    async def test_build_multiplexed_session_empty_pool_role_falls_back_to_database_role(
-        self,
-    ):
-        self.database.database_role = "db-role"
-        self.pool.database_role = ""
-        manager = DatabaseSessionsManager(self.database, self.pool)
-        await self._assert_build_multiplexed_session_role(manager, "db-role")
-
-    async def test_build_multiplexed_session_falls_back_when_pool_none_or_minimal(self):
-        self.database.database_role = "db-role"
-        for pool in (None, object()):
-            with self.subTest(pool=pool):
-                manager = DatabaseSessionsManager(self.database, pool)
-                await self._assert_build_multiplexed_session_role(manager, "db-role")
+            mock_session_instance.create.assert_called_once()
 
     async def test_put_session_multiplexed_and_regular(self):
         manager = DatabaseSessionsManager(self.database, self.pool)

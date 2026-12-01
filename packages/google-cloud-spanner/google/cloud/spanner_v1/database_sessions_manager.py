@@ -27,7 +27,6 @@ from typing import Optional
 from weakref import ref
 
 from google.cloud.aio._cross_sync import CrossSync
-from google.cloud.spanner_v1._helpers import _resolve_database_role
 from google.cloud.spanner_v1._opentelemetry_tracing import (
     add_span_event,
     get_current_span,
@@ -148,15 +147,12 @@ class DatabaseSessionsManager(object):
     def _build_multiplexed_session(self) -> Session:
         """Builds and returns a new multiplexed session for the database session manager.
 
-        Uses the pool's explicitly configured ``database_role`` if set, falling
-        back to the database's ``database_role``, matching non-multiplexed pooled
-        sessions.
-
         :rtype: :class:`~google.cloud.spanner_v1.session.Session`
         :returns: a new multiplexed session."""
-        database_role = _resolve_database_role(pool=self._pool, database=self._database)
         session = Session(
-            database=self._database, database_role=database_role, is_multiplexed=True
+            database=self._database,
+            database_role=self._database.database_role,
+            is_multiplexed=True,
         )
         session.create()
         return session
