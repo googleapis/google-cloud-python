@@ -133,6 +133,7 @@ def read_gbq(
     col_order=None,
     bigquery_client=None,
     dry_run: bool = False,
+    client_options=None,
 ):
     r"""Read data from Google BigQuery to a pandas DataFrame.
 
@@ -335,6 +336,7 @@ def read_gbq(
         client_id=client_id,
         client_secret=client_secret,
         bigquery_client=bigquery_client,
+        client_options=client_options,
     )
 
     if _is_query(query_or_table):
@@ -419,6 +421,7 @@ def to_gbq(
     user_agent=None,
     rfc9110_delimiter=False,
     bigquery_client=None,
+    client_options=None,
 ):
     """Write a DataFrame to a Google BigQuery table.
 
@@ -621,6 +624,7 @@ def to_gbq(
         user_agent=user_agent,
         rfc9110_delimiter=rfc9110_delimiter,
         bigquery_client=bigquery_client,
+        client_options=client_options,
     )
     bqclient = connector.client
 

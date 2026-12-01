@@ -52,6 +52,7 @@ class GbqConnector:
         user_agent=None,
         rfc9110_delimiter=False,
         bigquery_client=None,
+        client_options=None,
     ):
         from pandas_gbq import auth
 
@@ -69,6 +70,7 @@ class GbqConnector:
         self.user_agent = user_agent
         self.rfc9110_delimiter = rfc9110_delimiter
         self.use_bqstorage_api = use_bqstorage_api
+        self.client_options = client_options
 
         if bigquery_client is not None:
             # If a bq client is already provided, use it to populate auth fields.
@@ -114,7 +116,11 @@ class GbqConnector:
             context.project = self.project_id
 
         self.client = _get_client(
-            self.user_agent, self.rfc9110_delimiter, self.project_id, self.credentials
+            self.user_agent,
+            self.rfc9110_delimiter,
+            self.project_id,
+            self.credentials,
+            client_options=self.client_options,
         )
 
     def _start_timer(self):
@@ -129,21 +135,14 @@ class GbqConnector:
             logger.info("{} {} {}".format(prefix, sec, postfix))
 
     def get_client(self):
-        import google.api_core.client_info
-
-        bigquery = FEATURES.bigquery_try_import()
-
-        user_agent = create_user_agent(
-            user_agent=self.user_agent, rfc9110_delimiter=self.rfc9110_delimiter
-        )
-
-        client_info = google.api_core.client_info.ClientInfo(
-            user_agent=user_agent,
-        )
-        return bigquery.Client(
-            project=self.project_id,
-            credentials=self.credentials,
-            client_info=client_info,
+        if getattr(self, "client", None) is not None:
+            return self.client
+        return _get_client(
+            self.user_agent,
+            self.rfc9110_delimiter,
+            self.project_id,
+            self.credentials,
+            client_options=getattr(self, "client_options", None),
         )
 
     @staticmethod
@@ -302,7 +301,9 @@ class GbqConnector:
             self.process_http_error(ex)
 
 
-def _get_client(user_agent, rfc9110_delimiter, project_id, credentials):
+def _get_client(
+    user_agent, rfc9110_delimiter, project_id, credentials, client_options=None
+):
     import google.api_core.client_info
 
     bigquery = FEATURES.bigquery_try_import()
@@ -314,10 +315,14 @@ def _get_client(user_agent, rfc9110_delimiter, project_id, credentials):
     client_info = google.api_core.client_info.ClientInfo(
         user_agent=user_agent,
     )
+    kwargs = {}
+    if client_options is not None:
+        kwargs["client_options"] = client_options
     return bigquery.Client(
         project=project_id,
         credentials=credentials,
         client_info=client_info,
+        **kwargs,
     )
 
 
