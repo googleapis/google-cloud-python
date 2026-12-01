@@ -186,31 +186,72 @@ def test_get_auth_access_token_with_exception(check_output):
         (b"\n", None),
     ],
 )
-def test_get_universe_domain_success(data, expected_universe_domain):
-    # Mocking subprocess output to simulate different gcloud configurations
-    check_output_patch = mock.patch("subprocess.check_output", return_value=data)
+def test_get_universe_domain_success(monkeypatch, data, expected_universe_domain):
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    check_output_patch = mock.patch(
+        "subprocess.check_output", autospec=True, return_value=data
+    )
 
-    with check_output_patch:
+    with check_output_patch as check_output:
         universe_domain = _cloud_sdk.get_universe_domain()
 
     assert universe_domain == expected_universe_domain
+    assert check_output.called
 
 
-def test_get_universe_domain_error():
-    # Simulate gcloud failing (e.g. not installed or returns non-zero code)
+@mock.patch("os.name", new="nt")
+def test_get_universe_domain_windows(monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
     check_output_patch = mock.patch(
         "subprocess.check_output",
+        autospec=True,
+        return_value=b"custom-universe.goog\n",
+    )
+
+    with check_output_patch as check_output:
+        universe_domain = _cloud_sdk.get_universe_domain()
+
+    assert universe_domain == "custom-universe.goog"
+    assert check_output.call_args[0][0] == (
+        "gcloud.cmd",
+        "config",
+        "get",
+        "core/universe_domain",
+    )
+
+
+def test_get_universe_domain_error(monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    check_output_patch = mock.patch(
+        "subprocess.check_output",
+        autospec=True,
         side_effect=subprocess.CalledProcessError(1, "gcloud"),
     )
 
-    with check_output_patch:
+    with check_output_patch as check_output:
         universe_domain = _cloud_sdk.get_universe_domain()
 
     assert universe_domain is None
+    assert check_output.called
 
 
-@mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "env.universe.goog"})
-def test_get_universe_domain_from_env():
-    # If standard environment variable is present, it bypasses subprocess check entirely
-    universe_domain = _cloud_sdk.get_universe_domain()
+def test_get_universe_domain_from_env(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "  env.universe.goog  ")
+    with mock.patch("subprocess.check_output", autospec=True) as check_output:
+        universe_domain = _cloud_sdk.get_universe_domain()
+
     assert universe_domain == "env.universe.goog"
+    check_output.assert_not_called()
+
+
+def test_get_universe_domain_whitespace_env_falls_back_to_gcloud(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "   ")
+    with mock.patch(
+        "subprocess.check_output",
+        autospec=True,
+        return_value=b"gcloud.universe.goog\n",
+    ) as check_output:
+        universe_domain = _cloud_sdk.get_universe_domain()
+
+    assert universe_domain == "gcloud.universe.goog"
+    check_output.assert_called_once()

@@ -605,7 +605,21 @@ class UserAccessTokenCredentials(credentials.CredentialsWithQuotaProject):
         super(UserAccessTokenCredentials, self).__init__()
         self._account = account
         self._quota_project_id = quota_project_id
-        self._verified_universe_domain = None
+        self._universe_domain_cached = False
+
+    @property
+    def universe_domain(self):
+        """str: The universe domain resolved from the environment or Cloud SDK."""
+        if getattr(self, "_universe_domain_cached", False):
+            return self._universe_domain
+
+        sdk_universe = (
+            _cloud_sdk.get_universe_domain() or credentials.DEFAULT_UNIVERSE_DOMAIN
+        )
+        _helpers.validate_universe_domain(sdk_universe)
+        self._universe_domain = sdk_universe
+        self._universe_domain_cached = True
+        return self._universe_domain
 
     def with_account(self, account):
         """Create a new instance with the given account.
@@ -617,11 +631,19 @@ class UserAccessTokenCredentials(credentials.CredentialsWithQuotaProject):
             google.oauth2.credentials.UserAccessTokenCredentials: The created
                 credentials with the given account.
         """
-        return self.__class__(account=account, quota_project_id=self._quota_project_id)
+        cred = self.__class__(account=account, quota_project_id=self._quota_project_id)
+        if self._universe_domain_cached:
+            cred._universe_domain = self._universe_domain
+            cred._universe_domain_cached = True
+        return cred
 
     @_helpers.copy_docstring(credentials.CredentialsWithQuotaProject)
     def with_quota_project(self, quota_project_id):
-        return self.__class__(account=self._account, quota_project_id=quota_project_id)
+        cred = self.__class__(account=self._account, quota_project_id=quota_project_id)
+        if self._universe_domain_cached:
+            cred._universe_domain = self._universe_domain
+            cred._universe_domain_cached = True
+        return cred
 
     def refresh(self, request):
         """Refreshes the access token.
@@ -633,28 +655,13 @@ class UserAccessTokenCredentials(credentials.CredentialsWithQuotaProject):
 
         Raises:
             google.auth.exceptions.InvalidValue: If the resolved universe domain
-                is invalid or does not match the default universe domain.
+                is invalid.
             google.auth.exceptions.UserAccessTokenError: If the access token
                 refresh failed.
         """
-        # Cache the verified universe domain to prevent repeated subprocess calls on subsequent refreshes
-        if not self._verified_universe_domain:
-            # Since this credential retrieves tokens dynamically from the active gcloud CLI session,
-            # we must check the active gcloud universe domain configuration to ensure it matches
-            # standard GDU boundaries before obtaining the token.
-            sdk_universe = (
-                _cloud_sdk.get_universe_domain() or credentials.DEFAULT_UNIVERSE_DOMAIN
-            )
-
-            # 1. Validate the syntax of the resolved universe domain
-            _helpers.validate_universe_domain(sdk_universe)
-
-            # 2. Verify that it matches the expected default universe (googleapis.com)
-            _helpers.compare_universe_domains(
-                sdk_universe, credentials.DEFAULT_UNIVERSE_DOMAIN
-            )
-
-            self._verified_universe_domain = sdk_universe
+        # Resolve and validate the active Cloud SDK universe domain once before
+        # fetching a token; subsequent calls reuse the cached value.
+        _ = self.universe_domain
 
         self.token = _cloud_sdk.get_auth_access_token(self._account)
 
