@@ -3,6 +3,7 @@
 {% block content %}
 
 {% set has_auto_populated_fields = api.all_method_settings.values()|map(attribute="auto_populated_fields", default=[])|select|list %}
+{% set has_extended_operations = api.services.values()|selectattr("any_extended_operations_methods")|list|length > 0 %}
 """Tests for the compatibility module for older versions of google-api-core."""
 {# TODO(https://github.com/googleapis/google-cloud-python/issues/17813):
 Clean up this file/tests when the minimum supported version of
@@ -36,6 +37,11 @@ from {{package_path}}._compat import (
 )
 {% if has_auto_populated_fields %}
 from {{package_path}}._compat import setup_request_id
+{% endif %}
+{% if has_extended_operations %}
+import copy
+from google.api_core import client_options as client_options_lib
+from {{package_path}}._compat import inherit_universe_in_client_options
 {% endif %}
 
 from google.auth.exceptions import MutualTLSChannelError
@@ -609,5 +615,329 @@ def test_apply_async_channel_interceptors_compat():
     dummy_channel = mock.Mock()
     result = apply_async_channel_interceptors(dummy_channel, None)
     assert result is dummy_channel
+{% if has_extended_operations %}
+
+
+COMPAT_DEFAULT_UNIVERSE = "googleapis.com"
+COMPAT_CUSTOM_UNIVERSE = "apis-tpclp.goog"
+COMPAT_CHILD_UNIVERSE = "child.goog"
+COMPAT_PARENT_ENDPOINT = "custom.endpoint:443"
+COMPAT_CHILD_ENDPOINT = "child.endpoint:443"
+COMPAT_API_KEY = "secret"
+COMPAT_CREDENTIALS_FILE = "creds.json"
+
+
+@pytest.fixture
+def fallback_inherit_universe(monkeypatch):
+    import importlib
+    import google.api_core.universe
+    from {{package_path}} import _compat
+
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    monkeypatch.delattr(
+        google.api_core.universe,
+        "inherit_universe_in_client_options",
+        raising=False,
+    )
+    reloaded = importlib.reload(_compat)
+    try:
+        yield reloaded.inherit_universe_in_client_options
+    finally:
+        monkeypatch.undo()
+        importlib.reload(_compat)
+
+
+def test_inherit_universe_in_client_options_compat_reexport(monkeypatch):
+    import importlib
+    import google.api_core.universe
+    from {{package_path}} import _compat
+
+    assert callable(inherit_universe_in_client_options)
+    sentinel = mock.MagicMock()
+    monkeypatch.setattr(
+        google.api_core.universe,
+        "inherit_universe_in_client_options",
+        sentinel,
+        raising=False,
+    )
+    reloaded = importlib.reload(_compat)
+    try:
+        assert reloaded.inherit_universe_in_client_options is sentinel
+    finally:
+        monkeypatch.undo()
+        importlib.reload(_compat)
+
+
+@pytest.mark.parametrize(
+    (
+        "parent_universe",
+        "client_options",
+        "parent_api_endpoint",
+        "clear_credentials",
+        "expected_universe",
+        "expected_endpoint",
+        "expected_api_key",
+        "expected_credentials_file",
+        "expected_quota_project",
+    ),
+    [
+        pytest.param(
+            COMPAT_DEFAULT_UNIVERSE,
+            None,
+            COMPAT_PARENT_ENDPOINT,
+            False,
+            None,
+            COMPAT_PARENT_ENDPOINT,
+            None,
+            None,
+            None,
+            id="none_gdu_with_parent_endpoint_only",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            None,
+            "",
+            False,
+            COMPAT_CUSTOM_UNIVERSE,
+            None,
+            None,
+            None,
+            None,
+            id="none_custom_universe_with_empty_parent_endpoint",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            None,
+            COMPAT_PARENT_ENDPOINT,
+            False,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_PARENT_ENDPOINT,
+            None,
+            None,
+            None,
+            id="none_inherits_universe_and_endpoint",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            {
+                "quota_project_id": "qp-1",
+                "api_key": COMPAT_API_KEY,
+            },
+            COMPAT_PARENT_ENDPOINT,
+            True,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_PARENT_ENDPOINT,
+            None,
+            None,
+            "qp-1",
+            id="mapping_inherits_and_clears_api_key",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            {
+                "quota_project_id": "qp-1",
+                "credentials_file": COMPAT_CREDENTIALS_FILE,
+            },
+            COMPAT_PARENT_ENDPOINT,
+            True,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_PARENT_ENDPOINT,
+            None,
+            None,
+            "qp-1",
+            id="mapping_inherits_and_clears_credentials_file",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            {"api_endpoint": COMPAT_CHILD_ENDPOINT, "api_key": COMPAT_API_KEY},
+            COMPAT_PARENT_ENDPOINT,
+            False,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_CHILD_ENDPOINT,
+            COMPAT_API_KEY,
+            None,
+            None,
+            id="mapping_child_endpoint_preserved_without_cred_clear",
+        ),
+        pytest.param(
+            COMPAT_DEFAULT_UNIVERSE,
+            {"universe_domain": COMPAT_CHILD_UNIVERSE, "api_key": COMPAT_API_KEY},
+            COMPAT_PARENT_ENDPOINT,
+            False,
+            COMPAT_CHILD_UNIVERSE,
+            None,
+            COMPAT_API_KEY,
+            None,
+            None,
+            id="mapping_child_universe_blocks_parent_endpoint",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            client_options_lib.ClientOptions(
+                api_endpoint=COMPAT_CHILD_ENDPOINT,
+                api_key=COMPAT_API_KEY,
+            ),
+            COMPAT_PARENT_ENDPOINT,
+            False,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_CHILD_ENDPOINT,
+            COMPAT_API_KEY,
+            None,
+            None,
+            id="client_options_preserves_child_endpoint_and_credentials",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            client_options_lib.ClientOptions(api_key=COMPAT_API_KEY),
+            COMPAT_PARENT_ENDPOINT,
+            True,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_PARENT_ENDPOINT,
+            None,
+            None,
+            None,
+            id="client_options_inherits_and_clears_api_key",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            client_options_lib.ClientOptions(
+                credentials_file=COMPAT_CREDENTIALS_FILE
+            ),
+            COMPAT_PARENT_ENDPOINT,
+            True,
+            COMPAT_CUSTOM_UNIVERSE,
+            COMPAT_PARENT_ENDPOINT,
+            None,
+            None,
+            None,
+            id="client_options_inherits_and_clears_credentials_file",
+        ),
+        pytest.param(
+            COMPAT_CUSTOM_UNIVERSE,
+            client_options_lib.ClientOptions(
+                universe_domain=COMPAT_CHILD_UNIVERSE,
+                api_key=COMPAT_API_KEY,
+            ),
+            COMPAT_PARENT_ENDPOINT,
+            True,
+            COMPAT_CHILD_UNIVERSE,
+            None,
+            None,
+            None,
+            None,
+            id="client_options_child_universe_blocks_parent_endpoint",
+        ),
+    ],
+)
+def test_inherit_universe_in_client_options_compat_propagates_options(
+    fallback_inherit_universe,
+    parent_universe,
+    client_options,
+    parent_api_endpoint,
+    clear_credentials,
+    expected_universe,
+    expected_endpoint,
+    expected_api_key,
+    expected_credentials_file,
+    expected_quota_project,
+):
+    options = copy.deepcopy(client_options)
+
+    inherited = fallback_inherit_universe(
+        parent_universe,
+        options,
+        parent_api_endpoint=parent_api_endpoint,
+        clear_credentials=clear_credentials,
+    )
+
+    assert inherited is not None
+    assert inherited.universe_domain == expected_universe
+    assert inherited.api_endpoint == expected_endpoint
+    assert inherited.api_key == expected_api_key
+    assert inherited.credentials_file == expected_credentials_file
+    assert inherited.quota_project_id == expected_quota_project
+
+
+@pytest.mark.parametrize(
+    "parent_endpoint",
+    [
+        pytest.param(None, id="none_parent_endpoint"),
+        pytest.param("", id="empty_parent_endpoint"),
+    ],
+)
+def test_inherit_universe_in_client_options_compat_gdu_none_returns_none(
+    fallback_inherit_universe, parent_endpoint
+):
+    inherited = fallback_inherit_universe(
+        COMPAT_DEFAULT_UNIVERSE, None, parent_api_endpoint=parent_endpoint
+    )
+
+    assert inherited is None
+
+
+def test_inherit_universe_in_client_options_compat_unchanged_returns_same_instance(
+    fallback_inherit_universe,
+):
+    unchanged_opts = client_options_lib.ClientOptions(quota_project_id="qp-1")
+
+    inherited = fallback_inherit_universe(
+        COMPAT_DEFAULT_UNIVERSE, unchanged_opts
+    )
+
+    assert inherited is unchanged_opts
+
+
+def test_inherit_universe_in_client_options_compat_preserves_caller_inputs(
+    fallback_inherit_universe,
+):
+    raw_dict = {
+        "quota_project_id": "qp-1",
+        "api_key": COMPAT_API_KEY,
+    }
+    parent_opts = client_options_lib.ClientOptions(
+        credentials_file=COMPAT_CREDENTIALS_FILE,
+    )
+
+    inherited_from_dict = fallback_inherit_universe(
+        COMPAT_CUSTOM_UNIVERSE, raw_dict, clear_credentials=True
+    )
+    inherited_from_opts = fallback_inherit_universe(
+        COMPAT_CUSTOM_UNIVERSE, parent_opts, clear_credentials=True
+    )
+
+    assert raw_dict == {
+        "quota_project_id": "qp-1",
+        "api_key": COMPAT_API_KEY,
+    }
+    assert inherited_from_dict.api_key is None
+    assert inherited_from_opts is not parent_opts
+    assert parent_opts.credentials_file == COMPAT_CREDENTIALS_FILE
+    assert inherited_from_opts.credentials_file is None
+
+
+def test_inherit_universe_in_client_options_compat_env_override_and_whitespace(
+    fallback_inherit_universe, monkeypatch
+):
+    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "  googleapis.com  ")
+    assert fallback_inherit_universe(COMPAT_DEFAULT_UNIVERSE, None) is None
+
+    monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", COMPAT_CUSTOM_UNIVERSE)
+    inherited_env_override = fallback_inherit_universe(
+        COMPAT_DEFAULT_UNIVERSE, None
+    )
+    assert inherited_env_override is not None
+    assert inherited_env_override.universe_domain == COMPAT_DEFAULT_UNIVERSE
+    assert inherited_env_override.api_endpoint is None
+
+
+def test_inherit_universe_in_client_options_compat_invalid_type_raises(
+    fallback_inherit_universe,
+):
+    with pytest.raises(
+        TypeError,
+        match=r"ClientOptions instance, Mapping, or None; got str",
+    ):
+        fallback_inherit_universe(COMPAT_DEFAULT_UNIVERSE, "invalid")  # type: ignore[arg-type]
+{% endif %}
 
 {% endblock %}

@@ -3,14 +3,26 @@
 {% block content %}
 
 import abc
+{% if service.any_extended_operations_methods %}
+from collections.abc import Mapping
+import copy
+import os
+{% endif %}
 from typing import {% if service.any_extended_operations_methods %}Any, {% endif %}Awaitable, Callable, Dict, Optional, Sequence, Union
 
 {% set package_path = api.naming.module_namespace|join('.') + "." + api.naming.versioned_module_name %}
 from {{package_path}} import gapic_version as package_version
 from {{package_path}}._compat import (
     ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+    {% if service.any_extended_operations_methods %}
+    DEFAULT_UNIVERSE as _DEFAULT_UNIVERSE,
+    {% endif %}
     SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
     WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+    {% if service.any_extended_operations_methods %}
+    get_universe_domain as _get_universe_domain,
+    inherit_universe_in_client_options as _inherit_universe_in_client_options,
+    {% endif %}
 )
 _ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
 _WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
@@ -75,6 +87,11 @@ class {{ service.name }}Transport(abc.ABC):
     )
 
     DEFAULT_HOST: str = '{% if service.host %}{{ service.host }}{% endif %}'
+    {% if service.any_extended_operations_methods %}
+    _extended_operations_client_options: Optional[
+        client_options_lib.ClientOptions
+    ] = None
+    {% endif %}
 
     def __init__(
             self, *,
@@ -172,6 +189,32 @@ class {{ service.name }}Transport(abc.ABC):
         self._default_host: Optional[str] = (
             None if self._user_provided_channel else self._host
         )
+        {% if service.any_extended_operations_methods %}
+        self._extended_operations_client_options = None
+        env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+        extended_ops_universe = _get_universe_domain(
+            client_options.get("universe_domain")
+            if isinstance(client_options, Mapping)
+            else getattr(client_options, "universe_domain", None),
+            env_universe if env_universe and env_universe.strip() else None,
+            default_universe=_DEFAULT_UNIVERSE,
+        )
+        default_hosts = (
+            self.DEFAULT_HOST,
+            f"{self.DEFAULT_HOST}:443",
+            f"https://{self.DEFAULT_HOST}",
+            f"https://{self.DEFAULT_HOST}:443",
+        )
+        self._configure_extended_operations_client_options(
+            extended_ops_universe,
+            client_options,
+            fallback_endpoint=(
+                self._default_host
+                if self._default_host and self._default_host not in default_hosts
+                else None
+            ),
+        )
+        {% endif %}
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
@@ -494,6 +537,39 @@ class {{ service.name }}Transport(abc.ABC):
     def kind(self) -> str:
         raise NotImplementedError()
 
+    {% if service.any_extended_operations_methods %}
+    def _configure_extended_operations_client_options(
+        self,
+        universe_domain: str,
+        client_options: Optional[
+            Union[client_options_lib.ClientOptions, Mapping[str, Any]]
+        ] = None,
+        *,
+        fallback_endpoint: Optional[str] = None,
+    ) -> None:
+        """Configure ``ClientOptions`` forwarded to extended operations sub-clients.
+
+        Preserves ``fallback_endpoint`` (such as a custom transport ``host``) when
+        ``client_options`` does not set ``api_endpoint``, without mutating caller inputs.
+        """
+        opts = _inherit_universe_in_client_options(
+            universe_domain,
+            client_options,
+            clear_credentials=True,
+        )
+        if fallback_endpoint:
+            if opts is None:
+                opts = client_options_lib.ClientOptions(
+                    api_endpoint=fallback_endpoint
+                )
+            elif not opts.api_endpoint:
+                if opts is client_options:
+                    opts = copy.copy(opts)
+                opts.api_endpoint = fallback_endpoint
+        self._extended_operations_client_options = opts
+        self._extended_operations_services.clear()
+    {% endif %}
+
     {% for operations_service in api.get_extended_operations_services(service)|sort(attribute="name") %}
     @property
     def {{ operations_service.client_name|snake_case|make_private }}(self) -> {{ operations_service.name|snake_case }}.{{ operations_service.client_name }}:
@@ -502,6 +578,7 @@ class {{ service.name }}Transport(abc.ABC):
             ex_op_service = {{ operations_service.name|snake_case }}.{{ operations_service.client_name }}(
                 credentials=self._credentials,
                 transport=self.kind,
+                client_options=self._extended_operations_client_options,
             )
             self._extended_operations_services["{{ operations_service.name|snake_case }}"] = ex_op_service
 

@@ -35,6 +35,9 @@ from google.api_core.resumable_transfer import ResumableUploadConfig
 {% endif %}
 from {{package_path}}._compat import _observability
 from {{package_path}}._compat import get_universe_domain, get_api_endpoint, get_default_mtls_endpoint, should_use_client_cert, read_environment_variables
+{% if service.any_extended_operations_methods %}
+from {{package_path}}._compat import inherit_universe_in_client_options
+{% endif %}
 {% if has_auto_populated_fields %}
 from {{package_path}}._compat import setup_request_id
 {% endif %}
@@ -476,6 +479,30 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                 )
             self._transport = cast({{ service.name }}Transport, transport)
             self._api_endpoint = self._transport.host
+            {% if service.any_extended_operations_methods %}
+            if (
+                client_options is not None
+                or self._universe_domain != {{ service.client_name }}._DEFAULT_UNIVERSE
+            ):
+                existing_ext_ops_options = (
+                    self._transport._extended_operations_client_options
+                )
+                if not isinstance(
+                    existing_ext_ops_options, client_options_lib.ClientOptions
+                ):
+                    existing_ext_ops_options = None
+                self._transport._configure_extended_operations_client_options(
+                    self._universe_domain,
+                    existing_ext_ops_options
+                    if client_options is None
+                    else client_options,
+                    fallback_endpoint=(
+                        existing_ext_ops_options.api_endpoint
+                        if existing_ext_ops_options is not None
+                        else None
+                    ),
+                )
+            {% endif %}
 
         self._api_endpoint = (self._api_endpoint or
             get_api_endpoint(
@@ -523,6 +550,15 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                     client_info=client_info,
                     **({"client_options": client_options} if client_options is not None else {}),
                 )
+                {% if service.any_extended_operations_methods %}
+                self._transport._extended_operations_client_options = (  # pragma: NO COVER
+                    inherit_universe_in_client_options(
+                        self._universe_domain,
+                        self._client_options,
+                        clear_credentials=True,
+                    )
+                )
+                {% endif %}
                 return
 
             {% endif %}
@@ -565,6 +601,15 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                 **({"client_options": client_options} if client_options is not None else {}),
             }
             self._transport = transport_init(**transport_kwargs)
+            {% if service.any_extended_operations_methods %}
+            self._transport._extended_operations_client_options = (
+                inherit_universe_in_client_options(
+                    self._universe_domain,
+                    self._client_options,
+                    clear_credentials=True,
+                )
+            )
+            {% endif %}
 
         if "async" not in str(self._transport):
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(std_logging.DEBUG):  # pragma: NO COVER
