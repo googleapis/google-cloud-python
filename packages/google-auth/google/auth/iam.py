@@ -83,10 +83,13 @@ def _build_iam_endpoint(
             missing a URL scheme or host.
     """
     if not iam_endpoint_override:
-        host_prefix = _IAM_DOMAIN.removesuffix(credentials.DEFAULT_UNIVERSE_DOMAIN)
+        host = (
+            _IAM_DOMAIN
+            if universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+            else f"iamcredentials.{universe_domain}"
+        )
         return (
-            f"https://{host_prefix}{universe_domain}/v1/projects/-/"
-            f"serviceAccounts/{target_principal}:{action}"
+            f"https://{host}/v1/projects/-/serviceAccounts/{target_principal}:{action}"
         )
 
     parsed = urllib.parse.urlsplit(iam_endpoint_override)

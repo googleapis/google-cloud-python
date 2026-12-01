@@ -165,18 +165,35 @@ def test_build_iam_endpoint(universe_domain, override, action, expected_url):
     )
 
 
-def test_build_iam_endpoint_preserves_mtls_prefix():
+@pytest.mark.parametrize(
+    "universe_domain,expected_host",
+    [
+        pytest.param(
+            "googleapis.com",
+            "iamcredentials.mtls.googleapis.com",
+            id="default_universe_uses_mtls",
+        ),
+        pytest.param(
+            "example.com",
+            "iamcredentials.example.com",
+            id="custom_universe_omits_mtls",
+        ),
+    ],
+)
+def test_build_iam_endpoint_mtls_scoped_to_default_universe(
+    universe_domain, expected_host
+):
     with mock.patch(
         "google.auth.iam._IAM_DOMAIN", "iamcredentials.mtls.googleapis.com"
     ):
         url = iam._build_iam_endpoint(
             "sa@example.com",
-            "example.com",
+            universe_domain,
             None,
             "signBlob",
         )
     assert (
-        url == "https://iamcredentials.mtls.example.com/v1/projects/-"
+        url == f"https://{expected_host}/v1/projects/-"
         "/serviceAccounts/sa@example.com:signBlob"
     )
 
