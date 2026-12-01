@@ -1063,17 +1063,19 @@ class TestUserAccessTokenCredentials(object):
             cred = cred.with_account("account")
             assert cred._account == "account"
 
-    @mock.patch("google.auth._cloud_sdk.get_universe_domain", return_value=None)
     @mock.patch("google.auth._cloud_sdk.get_auth_access_token", autospec=True)
-    def test_refresh(self, get_auth_access_token, unused_get_universe_domain):
-        with pytest.warns(
-            UserWarning, match="UserAccessTokenCredentials is deprecated"
+    def test_refresh(self, get_auth_access_token):
+        with mock.patch(
+            "google.auth._cloud_sdk.get_universe_domain", return_value=None
         ):
-            get_auth_access_token.return_value = "access_token"
-            cred = credentials.UserAccessTokenCredentials()
-            cred.refresh(None)
-            assert cred.token == "access_token"
-            assert cred.universe_domain == "googleapis.com"
+            with pytest.warns(
+                UserWarning, match="UserAccessTokenCredentials is deprecated"
+            ):
+                get_auth_access_token.return_value = "access_token"
+                cred = credentials.UserAccessTokenCredentials()
+                cred.refresh(None)
+                assert cred.token == "access_token"
+                assert cred.universe_domain == "googleapis.com"
 
     def test_with_quota_project(self):
         with pytest.warns(
@@ -1176,32 +1178,32 @@ class TestUserAccessTokenCredentials(object):
             assert mock_get_ud.call_count == 1
             assert mock_get_token.call_count == 2
 
-    @mock.patch(
-        "google.auth._cloud_sdk.get_universe_domain", return_value="invalid@domain"
-    )
     @mock.patch("google.auth._cloud_sdk.get_auth_access_token")
-    def test_refresh_blocks_invalid_universe_format(self, mock_get_token, mock_get_ud):
-        with pytest.warns(
-            UserWarning, match="UserAccessTokenCredentials is deprecated"
+    def test_refresh_blocks_invalid_universe_format(self, mock_get_token):
+        with mock.patch(
+            "google.auth._cloud_sdk.get_universe_domain", return_value="invalid@domain"
         ):
-            creds = credentials.UserAccessTokenCredentials()
+            with pytest.warns(
+                UserWarning, match="UserAccessTokenCredentials is deprecated"
+            ):
+                creds = credentials.UserAccessTokenCredentials()
 
-        with pytest.raises(exceptions.InvalidValue) as exc_info:
-            _ = creds.universe_domain
+            with pytest.raises(exceptions.InvalidValue) as exc_info:
+                _ = creds.universe_domain
 
-        assert "Universe domain must be a valid non-empty domain string" in str(
-            exc_info.value
-        )
-        assert not creds._universe_domain_cached
+            assert "Universe domain must be a valid non-empty domain string" in str(
+                exc_info.value
+            )
+            assert not creds._universe_domain_cached
 
-        with pytest.raises(exceptions.InvalidValue) as exc_info:
-            creds.refresh(None)
+            with pytest.raises(exceptions.InvalidValue) as exc_info:
+                creds.refresh(None)
 
-        assert "Universe domain must be a valid non-empty domain string" in str(
-            exc_info.value
-        )
-        assert not creds._universe_domain_cached
-        mock_get_token.assert_not_called()
+            assert "Universe domain must be a valid non-empty domain string" in str(
+                exc_info.value
+            )
+            assert not creds._universe_domain_cached
+            mock_get_token.assert_not_called()
 
     @mock.patch(
         "google.auth._cloud_sdk.get_universe_domain",
