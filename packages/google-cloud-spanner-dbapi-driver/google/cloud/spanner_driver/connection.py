@@ -12,6 +12,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 import logging
+import re
 from typing import Any
 
 from google.cloud.spannerlib.pool import Pool  # type: ignore[import-untyped]
@@ -127,8 +128,23 @@ class Connection:
         self.close()
 
 
+_DATABASE_PATH_PATTERN = re.compile(
+    r"(projects/([a-z0-9.:-]+|DEFAULT_PROJECT_ID))?/?"
+    r"(instances/[a-z0-9-]+)?/?"
+    r"(databases/[a-z0-9_-]+)?$"
+)
+
+
+def _database_path(connection_string: str) -> str:
+    """Return the project, instance and database part of a connection string."""
+    path = re.split(r"[?;|]", connection_string, maxsplit=1)[0]
+    match = _DATABASE_PATH_PATTERN.search(path)
+    database_path = match.group(0).lstrip("/") if match else ""
+    return database_path or "<unknown>"
+
+
 def connect(connection_string: str) -> Connection:
-    logger.debug(f"Connecting to {connection_string}")
+    logger.debug("Connecting to %s", _database_path(connection_string))
     # Create the pool
     pool = Pool.create_pool(connection_string)
 
