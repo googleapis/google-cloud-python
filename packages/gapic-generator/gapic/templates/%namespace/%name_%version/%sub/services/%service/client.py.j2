@@ -484,24 +484,36 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
                 client_options is not None
                 or self._universe_domain != {{ service.client_name }}._DEFAULT_UNIVERSE
             ):
-                existing_ext_ops_options = (
-                    self._transport._extended_operations_client_options
+                configure_ext_ops = getattr(
+                    self._transport,
+                    "_configure_extended_operations_client_options",
+                    None,
                 )
-                if not isinstance(
-                    existing_ext_ops_options, client_options_lib.ClientOptions
-                ):
-                    existing_ext_ops_options = None
-                self._transport._configure_extended_operations_client_options(
-                    self._universe_domain,
-                    existing_ext_ops_options
-                    if client_options is None
-                    else client_options,
-                    fallback_endpoint=(
+                if callable(configure_ext_ops):
+                    existing_ext_ops_options = getattr(
+                        self._transport,
+                        "_extended_operations_client_options",
+                        None,
+                    )
+                    if not isinstance(
+                        existing_ext_ops_options, client_options_lib.ClientOptions
+                    ):
+                        existing_ext_ops_options = None
+                    effective_options = (
+                        existing_ext_ops_options
+                        if client_options is None
+                        else client_options
+                    )
+                    fallback_endpoint = (
                         existing_ext_ops_options.api_endpoint
                         if existing_ext_ops_options is not None
                         else None
-                    ),
-                )
+                    )
+                    configure_ext_ops(
+                        self._universe_domain,
+                        effective_options,
+                        fallback_endpoint=fallback_endpoint,
+                    )
             {% endif %}
 
         self._api_endpoint = (self._api_endpoint or

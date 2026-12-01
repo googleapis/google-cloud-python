@@ -75,6 +75,9 @@ from google.api_core import retry as retries
 {% if service.has_lro or service.has_extended_lro %}
 from google.api_core import future
 {% endif %}
+{% if service.any_extended_operations_methods %}
+from google.api_core.universe import EmptyUniverseError
+{% endif %}
 {% if service.has_lro %}
 from google.api_core import operation
 from google.api_core import operations_v1
@@ -2864,6 +2867,10 @@ EXTENDED_OPS_DEFAULT_UNIVERSE = "googleapis.com"
 EXTENDED_OPS_CUSTOM_ENDPOINT = "custom.endpoint.test:443"
 EXTENDED_OPS_TRANSPORT_HOST = "custom.transport.test:443"
 EXTENDED_OPS_EXPLICIT_ENDPOINT = "explicit.options.test:443"
+EXTENDED_OPS_CREDENTIALS_FILE = "creds.json"
+EXTENDED_OPS_GDU_API_KEY = "test-gdu-key"
+EXTENDED_OPS_TPC_API_KEY = "test-api-key"
+EXTENDED_OPS_IGNORED_CHANNEL_HOST = "ignored.channel.test:443"
 
 
 @pytest.fixture
@@ -2871,6 +2878,18 @@ def clean_universe_env(monkeypatch):
     monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
     monkeypatch.delenv("GOOGLE_API_USE_MTLS_ENDPOINT", raising=False)
     return monkeypatch
+
+
+@pytest.fixture
+def mock_default_credentials():
+    with mock.patch.object(
+        google.auth,
+        "default",
+        autospec=True,
+        spec_set=True,
+        return_value=(ga_credentials.AnonymousCredentials(), None),
+    ) as patched:
+        yield patched
 
 
 {% for operations_service in api.get_extended_operations_services(service)|sort(attribute="name") %}
@@ -3071,8 +3090,6 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_empty_universe_raises(
     clean_universe_env, transport_name, bad_universe
 ):
-    from google.api_core.universe import EmptyUniverseError
-
     transport_cls = {{ service.client_name }}.get_transport_class(transport_name)
 
     with pytest.raises(
@@ -3106,28 +3123,19 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     ],
 )
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_clears_credentials_file(
-    clean_universe_env, transport_name
+    clean_universe_env, mock_default_credentials, transport_name
 ):
     file_opts = client_options.ClientOptions(
-        credentials_file="creds.json",
+        credentials_file=EXTENDED_OPS_CREDENTIALS_FILE,
         universe_domain=EXTENDED_OPS_CUSTOM_UNIVERSE,
     )
 
-    with (
-        mock.patch.object(
-            google.auth,
-            "load_credentials_from_file",
-            autospec=True,
-            spec_set=True,
-            return_value=(ga_credentials.AnonymousCredentials(), None),
-        ),
-        mock.patch.object(
-            google.auth,
-            "default",
-            autospec=True,
-            spec_set=True,
-            return_value=(ga_credentials.AnonymousCredentials(), None),
-        ),
+    with mock.patch.object(
+        google.auth,
+        "load_credentials_from_file",
+        autospec=True,
+        spec_set=True,
+        return_value=(ga_credentials.AnonymousCredentials(), None),
     ):
         client_from_file = {{ service.client_name }}(
             transport=transport_name,
@@ -3137,7 +3145,7 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
 
     assert op_from_file.universe_domain == EXTENDED_OPS_CUSTOM_UNIVERSE
     assert op_from_file._client_options.credentials_file is None
-    assert file_opts.credentials_file == "creds.json"
+    assert file_opts.credentials_file == EXTENDED_OPS_CREDENTIALS_FILE
 
 
 @pytest.mark.parametrize(
@@ -3151,41 +3159,50 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         {% endif %}
     ],
 )
+@pytest.mark.parametrize(
+    "options_factory,expected_universe,expected_original_key",
+    [
+        pytest.param(
+            lambda: client_options.ClientOptions(api_key=EXTENDED_OPS_GDU_API_KEY),
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            EXTENDED_OPS_GDU_API_KEY,
+            id="gdu_client_options",
+        ),
+        pytest.param(
+            lambda: {
+                "api_key": EXTENDED_OPS_TPC_API_KEY,
+                "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+            },
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            EXTENDED_OPS_TPC_API_KEY,
+            id="tpc_dict",
+        ),
+    ],
+)
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_clears_api_key(
-    clean_universe_env, transport_name
+    clean_universe_env,
+    mock_default_credentials,
+    transport_name,
+    options_factory,
+    expected_universe,
+    expected_original_key,
 ):
-    gdu_key_opts = client_options.ClientOptions(api_key="test-gdu-key")
-    tpc_key_dict = {
-        "api_key": "test-api-key",
-        "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
-    }
+    # mock_default_credentials also guards google-auth < 2.16.0 lowest-constraints
+    # runs where google.auth._default.get_api_key_credentials is not yet available.
+    opts = options_factory()
 
-    # Patch google.auth.default for google-auth < 2.16.0 lowest-constraints runs
-    # where google.auth._default.get_api_key_credentials is not yet available.
-    with mock.patch.object(
-        google.auth,
-        "default",
-        autospec=True,
-        spec_set=True,
-        return_value=(ga_credentials.AnonymousCredentials(), None),
-    ):
-        client_gdu_key = {{ service.client_name }}(
-            transport=transport_name,
-            client_options=gdu_key_opts,
-        )
-        client_tpc_key = {{ service.client_name }}(
-            transport=transport_name,
-            client_options=tpc_key_dict,
-        )
-    op_gdu_key = client_gdu_key.transport.{{ op_prop }}
-    op_tpc_key = client_tpc_key.transport.{{ op_prop }}
+    client = {{ service.client_name }}(
+        transport=transport_name,
+        client_options=opts,
+    )
+    op_client = client.transport.{{ op_prop }}
 
-    assert op_gdu_key.universe_domain == EXTENDED_OPS_DEFAULT_UNIVERSE
-    assert op_gdu_key._client_options.api_key is None
-    assert gdu_key_opts.api_key == "test-gdu-key"
-    assert op_tpc_key.universe_domain == EXTENDED_OPS_CUSTOM_UNIVERSE
-    assert op_tpc_key._client_options.api_key is None
-    assert tpc_key_dict["api_key"] == "test-api-key"
+    assert op_client.universe_domain == expected_universe
+    assert op_client._client_options.api_key is None
+    if isinstance(opts, dict):
+        assert opts["api_key"] == expected_original_key
+    else:
+        assert opts.api_key == expected_original_key
 
 
 @pytest.mark.parametrize(
@@ -3199,64 +3216,133 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         {% endif %}
     ],
 )
+@pytest.mark.parametrize(
+    "host_fn,options_fn,expected_universe,expected_endpoint_fn",
+    [
+        pytest.param(
+            lambda cls: EXTENDED_OPS_TRANSPORT_HOST,
+            lambda: {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            lambda transport: transport.host,
+            id="custom_host_with_tpc_dict",
+        ),
+        pytest.param(
+            lambda cls: EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions,
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            lambda transport: transport.host,
+            id="custom_host_with_empty_client_options",
+        ),
+        pytest.param(
+            lambda cls: EXTENDED_OPS_TRANSPORT_HOST,
+            lambda: client_options.ClientOptions(
+                api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT
+            ),
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            lambda transport: EXTENDED_OPS_EXPLICIT_ENDPOINT,
+            id="explicit_endpoint_overrides_transport_host",
+        ),
+        pytest.param(
+            lambda cls: f"https://{cls.DEFAULT_HOST}:443",
+            lambda: {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            lambda transport: {{ op_tpclp_endpoint }},
+            id="default_https_host_uses_tpc_endpoint",
+        ),
+    ],
+)
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_options(
+    clean_universe_env,
+    transport_class,
+    host_fn,
+    options_fn,
+    expected_universe,
+    expected_endpoint_fn,
+):
+    opts = options_fn()
+    started_without_endpoint = (
+        isinstance(opts, client_options.ClientOptions)
+        and opts.api_endpoint is None
+    )
+    transport = transport_class(
+        host=host_fn(transport_class),
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=opts,
+    )
+    op_client = transport.{{ op_prop }}
+
+    assert op_client.universe_domain == expected_universe
+    assert op_client.api_endpoint == expected_endpoint_fn(transport)
+    if started_without_endpoint:
+        assert opts.api_endpoint is None
+
+
+{% if 'grpc' in opts.transport %}
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_user_channel_ignores_host(
+    clean_universe_env, mock_default_credentials
+):
+    user_channel_transport = transports.{{ service.grpc_transport_name }}(
+        host=EXTENDED_OPS_IGNORED_CHANNEL_HOST,
+        channel=mock.create_autospec(grpc.Channel, instance=True, spec_set=True),
+        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+    )
+
+    assert user_channel_transport.{{ op_prop }}.api_endpoint == {{ op_tpclp_endpoint }}
+
+
+{% endif %}
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        {% if 'grpc' in opts.transport %}
+        pytest.param(transports.{{ service.grpc_transport_name }}, id="grpc"),
+        {% endif %}
+        {% if 'rest' in opts.transport %}
+        pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
+        {% endif %}
+    ],
+)
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_env_universe(
     clean_universe_env, transport_class
 ):
-    direct_transport = transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=ga_credentials.AnonymousCredentials(),
-        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+    clean_universe_env.setenv(
+        "GOOGLE_CLOUD_UNIVERSE_DOMAIN", EXTENDED_OPS_CUSTOM_UNIVERSE
     )
-    empty_opts = client_options.ClientOptions()
-    transport_with_empty_opts = transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=ga_credentials.AnonymousCredentials(),
-        client_options=empty_opts,
-    )
-    explicit_opts = client_options.ClientOptions(
-        api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT
-    )
-    transport_with_explicit_opts = transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=ga_credentials.AnonymousCredentials(),
-        client_options=explicit_opts,
-    )
-    default_https_transport = transport_class(
-        host=f"https://{transport_class.DEFAULT_HOST}:443",
-        credentials=ga_credentials.AnonymousCredentials(),
-        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
-    )
+    transport = transport_class(credentials=ga_credentials.AnonymousCredentials())
+    op_client = transport.{{ op_prop }}
 
-    op_direct = direct_transport.{{ op_prop }}
-    op_empty = transport_with_empty_opts.{{ op_prop }}
-    op_explicit = transport_with_explicit_opts.{{ op_prop }}
-    op_default_https = default_https_transport.{{ op_prop }}
+    assert op_client.universe_domain == EXTENDED_OPS_CUSTOM_UNIVERSE
+    assert op_client.api_endpoint == {{ op_tpclp_endpoint }}
 
-    assert op_direct.universe_domain == EXTENDED_OPS_CUSTOM_UNIVERSE
-    assert op_direct.api_endpoint == direct_transport.host
-    assert empty_opts.api_endpoint is None
-    assert op_empty.api_endpoint == transport_with_empty_opts.host
-    assert op_explicit.api_endpoint == EXTENDED_OPS_EXPLICIT_ENDPOINT
-    assert op_default_https.api_endpoint == {{ op_tpclp_endpoint }}
-    {% if 'grpc' in opts.transport %}
-    if transport_class is transports.{{ service.grpc_transport_name }}:
-        user_channel_transport = transport_class(
-            host="ignored.channel.test:443",
-            channel=mock.MagicMock(spec=grpc.Channel),
-            client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
-        )
-        with mock.patch.object(
-            google.auth,
-            "default",
-            autospec=True,
-            spec_set=True,
-            return_value=(ga_credentials.AnonymousCredentials(), None),
-        ):
-            assert (
-                user_channel_transport.{{ op_prop }}.api_endpoint
-                == {{ op_tpclp_endpoint }}
-            )
-    {% endif %}
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        {% if 'grpc' in opts.transport %}
+        pytest.param(transports.{{ service.grpc_transport_name }}, id="grpc"),
+        {% endif %}
+        {% if 'rest' in opts.transport %}
+        pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
+        {% endif %}
+    ],
+)
+@pytest.mark.parametrize(
+    "bad_env",
+    [
+        pytest.param("", id="empty_env"),
+        pytest.param("   ", id="whitespace_env"),
+    ],
+)
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_blank_env_raises(
+    clean_universe_env, transport_class, bad_env
+):
+    clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", bad_env)
+    transport = transport_class(credentials=ga_credentials.AnonymousCredentials())
+    with pytest.raises(
+        EmptyUniverseError,
+        match=r"^Universe Domain cannot be an empty string\.$",
+    ):
+        _ = transport.{{ op_prop }}
 
 
 @pytest.mark.parametrize(
@@ -3290,6 +3376,16 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     assert op_prebuilt.universe_domain == EXTENDED_OPS_CUSTOM_UNIVERSE
     assert op_prebuilt.api_endpoint == prebuilt_transport.host
 
+    gdu_endpoint_client = {{ service.client_name }}(
+        transport=prebuilt_transport,
+        client_options={"api_endpoint": EXTENDED_OPS_EXPLICIT_ENDPOINT},
+    )
+    op_gdu_endpoint = gdu_endpoint_client.transport.{{ op_prop }}
+
+    assert op_gdu_endpoint is not op_prebuilt
+    assert op_gdu_endpoint.universe_domain == EXTENDED_OPS_DEFAULT_UNIVERSE
+    assert op_gdu_endpoint.api_endpoint == EXTENDED_OPS_EXPLICIT_ENDPOINT
+
 
 @pytest.mark.parametrize(
     "transport_class",
@@ -3300,66 +3396,71 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         {% if 'rest' in opts.transport %}
         pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
         {% endif %}
+    ],
+)
+@pytest.mark.parametrize(
+    "transport_kwargs,env_universe,expected_universe,expected_quota_project,expect_transport_host",
+    [
+        pytest.param(
+            {
+                "client_options": {
+                    "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+                    "quota_project_id": "qp-gdu",
+                },
+            },
+            None,
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "qp-gdu",
+            False,
+            id="gdu_client_preserves_tpc_transport",
+        ),
+        pytest.param(
+            {
+                "client_options": {
+                    "universe_domain": EXTENDED_OPS_DEFAULT_UNIVERSE,
+                    "quota_project_id": "qp-transport",
+                },
+            },
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            EXTENDED_OPS_DEFAULT_UNIVERSE,
+            "qp-transport",
+            False,
+            id="tpc_env_preserves_configured_transport",
+        ),
+        pytest.param(
+            {"host": EXTENDED_OPS_TRANSPORT_HOST},
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            EXTENDED_OPS_CUSTOM_UNIVERSE,
+            None,
+            True,
+            id="tpc_env_inherits_into_unconfigured_transport",
+        ),
     ],
 )
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_prebuilt_transport_preserves_options(
-    clean_universe_env, transport_class
+    clean_universe_env,
+    transport_class,
+    transport_kwargs,
+    env_universe,
+    expected_universe,
+    expected_quota_project,
+    expect_transport_host,
 ):
-    configured_transport = transport_class(
+    transport = transport_class(
         credentials=ga_credentials.AnonymousCredentials(),
-        client_options={
-            "universe_domain": EXTENDED_OPS_DEFAULT_UNIVERSE,
-            "quota_project_id": "qp-transport",
-        },
+        **transport_kwargs,
     )
-    unconfigured_transport = transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=ga_credentials.AnonymousCredentials(),
-    )
-    gdu_transport = transport_class(
-        credentials=ga_credentials.AnonymousCredentials(),
-        client_options={
-            "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
-            "quota_project_id": "qp-gdu",
-        },
-    )
+    if env_universe is not None:
+        clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
 
-    client_gdu_preserving = {{ service.client_name }}(transport=gdu_transport)
-    clean_universe_env.setenv(
-        "GOOGLE_CLOUD_UNIVERSE_DOMAIN", EXTENDED_OPS_CUSTOM_UNIVERSE
-    )
-    client_env_preserving = {{ service.client_name }}(
-        transport=configured_transport
-    )
-    client_env_inheriting = {{ service.client_name }}(
-        transport=unconfigured_transport
-    )
-    clean_universe_env.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    client = {{ service.client_name }}(transport=transport)
+    op_client = client.transport.{{ op_prop }}
 
-    assert (
-        client_gdu_preserving.transport.{{ op_prop }}.universe_domain
-        == EXTENDED_OPS_CUSTOM_UNIVERSE
-    )
-    assert (
-        client_gdu_preserving.transport.{{ op_prop }}._client_options.quota_project_id
-        == "qp-gdu"
-    )
-    assert (
-        client_env_preserving.transport.{{ op_prop }}.universe_domain
-        == EXTENDED_OPS_DEFAULT_UNIVERSE
-    )
-    assert (
-        client_env_preserving.transport.{{ op_prop }}._client_options.quota_project_id
-        == "qp-transport"
-    )
-    assert (
-        client_env_inheriting.transport.{{ op_prop }}.universe_domain
-        == EXTENDED_OPS_CUSTOM_UNIVERSE
-    )
-    assert (
-        client_env_inheriting.transport.{{ op_prop }}.api_endpoint
-        == unconfigured_transport.host
-    )
+    assert op_client.universe_domain == expected_universe
+    if expected_quota_project is not None:
+        assert op_client._client_options.quota_project_id == expected_quota_project
+    if expect_transport_host:
+        assert op_client.api_endpoint == transport.host
 
 
 @pytest.mark.parametrize(
@@ -3373,24 +3474,16 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         {% endif %}
     ],
 )
-def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_autospec_mock_and_callable_transport(
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_autospec_mock_transport(
     clean_universe_env, transport_class
 ):
     autospec_transport = mock.create_autospec(
         transport_class, instance=True, spec_set=True
     )
     autospec_transport.host = EXTENDED_OPS_TRANSPORT_HOST
-    callable_transport = mock.create_autospec(
-        transport_class, instance=True, spec_set=True
-    )
 
     {{ service.client_name }}(
         transport=autospec_transport,
-        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
-    )
-    client_with_callable = {{ service.client_name }}(
-        credentials=ga_credentials.AnonymousCredentials(),
-        transport=lambda **kwargs: callable_transport,
         client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
     )
 
@@ -3399,10 +3492,60 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
         fallback_endpoint=None,
     )
-    assert (
-        client_with_callable.transport._extended_operations_client_options.universe_domain
-        == EXTENDED_OPS_CUSTOM_UNIVERSE
+
+
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_duck_typed_transport_ignored(
+    clean_universe_env,
+):
+    class CustomTransport(transports.{{ service.name }}Transport):
+        _configure_extended_operations_client_options = None
+
+        def __init__(self):
+            self._host = EXTENDED_OPS_TRANSPORT_HOST
+
+        @property
+        def kind(self) -> str:
+            return "custom"
+
+    custom_transport = CustomTransport()
+    client = {{ service.client_name }}(
+        transport=custom_transport,
+        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
     )
+
+    assert client.transport is custom_transport
+
+
+@pytest.mark.parametrize(
+    "transport_class",
+    [
+        {% if 'grpc' in opts.transport %}
+        pytest.param(transports.{{ service.grpc_transport_name }}, id="grpc"),
+        {% endif %}
+        {% if 'rest' in opts.transport %}
+        pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
+        {% endif %}
+    ],
+)
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_callable_transport(
+    clean_universe_env, mock_default_credentials, transport_class
+):
+    real_transport = transport_class(
+        credentials=ga_credentials.AnonymousCredentials()
+    )
+
+    client_with_callable = {{ service.client_name }}(
+        transport=lambda **kwargs: real_transport,
+        client_options={
+            "universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE,
+            "api_key": EXTENDED_OPS_TPC_API_KEY,
+        },
+    )
+    op_client = client_with_callable.transport.{{ op_prop }}
+
+    assert op_client.universe_domain == EXTENDED_OPS_CUSTOM_UNIVERSE
+    assert op_client.api_endpoint == {{ op_tpclp_endpoint }}
+    assert op_client._client_options.api_key is None
 {% endfor %}
 {% endif %}
 

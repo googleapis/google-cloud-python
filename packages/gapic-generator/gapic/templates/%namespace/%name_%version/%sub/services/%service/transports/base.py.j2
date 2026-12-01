@@ -192,28 +192,30 @@ class {{ service.name }}Transport(abc.ABC):
         {% if service.any_extended_operations_methods %}
         self._extended_operations_client_options = None
         env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        extended_ops_universe = _get_universe_domain(
-            client_options.get("universe_domain")
-            if isinstance(client_options, Mapping)
-            else getattr(client_options, "universe_domain", None),
-            env_universe if env_universe and env_universe.strip() else None,
-            default_universe=_DEFAULT_UNIVERSE,
-        )
-        default_hosts = (
-            self.DEFAULT_HOST,
-            f"{self.DEFAULT_HOST}:443",
-            f"https://{self.DEFAULT_HOST}",
-            f"https://{self.DEFAULT_HOST}:443",
-        )
-        self._configure_extended_operations_client_options(
-            extended_ops_universe,
-            client_options,
-            fallback_endpoint=(
-                self._default_host
-                if self._default_host and self._default_host not in default_hosts
-                else None
-            ),
-        )
+        if isinstance(client_options, Mapping):
+            client_universe = client_options.get("universe_domain")
+        else:
+            client_universe = getattr(client_options, "universe_domain", None)
+        if client_universe is not None or env_universe is None or env_universe.strip():
+            extended_ops_universe = _get_universe_domain(
+                client_universe,
+                env_universe,
+                default_universe=_DEFAULT_UNIVERSE,
+            )
+            default_hosts = (
+                self.DEFAULT_HOST,
+                f"{self.DEFAULT_HOST}:443",
+                f"https://{self.DEFAULT_HOST}",
+                f"https://{self.DEFAULT_HOST}:443",
+            )
+            fallback_endpoint = None
+            if self._default_host and self._default_host not in default_hosts:
+                fallback_endpoint = self._default_host
+            self._configure_extended_operations_client_options(
+                extended_ops_universe,
+                client_options,
+                fallback_endpoint=fallback_endpoint,
+            )
         {% endif %}
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
@@ -555,7 +557,7 @@ class {{ service.name }}Transport(abc.ABC):
         opts = _inherit_universe_in_client_options(
             universe_domain,
             client_options,
-            clear_credentials=True,
+            clear_credentials=self._credentials is not None,
         )
         if fallback_endpoint:
             if opts is None:
