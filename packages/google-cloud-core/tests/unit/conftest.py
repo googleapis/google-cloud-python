@@ -20,3 +20,9 @@ def clean_universe_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure ambient workstation env vars never affect unit tests."""
     monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
     monkeypatch.delenv("GOOGLE_API_USE_MTLS_ENDPOINT", raising=False)
+    monkeypatch.delenv("GOOGLE_API_USE_CLIENT_CERTIFICATE", raising=False)
+    monkeypatch.delenv("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", raising=False)
+    monkeypatch.delenv("GOOGLE_API_CERTIFICATE_CONFIG", raising=False)
+    monkeypatch.delenv(
+        "CLOUDSDK_CONTEXT_AWARE_CERTIFICATE_CONFIG_FILE_PATH", raising=False
+    )
