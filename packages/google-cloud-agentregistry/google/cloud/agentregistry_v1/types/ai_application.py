@@ -17,10 +17,10 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
-import google.cloud.apphub.v1.application_pb2 as application_pb2  # type: ignore
-import google.cloud.apphub.v1.attributes_pb2 as attributes_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
+from google.cloud.apphub_v1.types import application
+from google.cloud.apphub_v1.types import attributes as gca_attributes
 
 __protobuf__ = proto.module(
     package="google.cloud.agentregistry.v1",
@@ -53,9 +53,9 @@ class AiApplication(proto.Message):
         state (google.cloud.agentregistry_v1.types.AiApplication.State):
             Output only. The current state of the AI
             Application.
-        attributes (google.cloud.apphub.v1.attributes_pb2.Attributes):
+        attributes (google.cloud.apphub_v1.types.Attributes):
             Optional. Consumer provided attributes.
-        application_properties (google.cloud.apphub.v1.application_pb2.ApplicationProperties):
+        application_properties (google.cloud.apphub_v1.types.ApplicationProperties):
             Output only. Properties of an underlying
             cloud resource that can comprise an AI
             Application.
@@ -112,15 +112,15 @@ class AiApplication(proto.Message):
         number=7,
         enum=State,
     )
-    attributes: attributes_pb2.Attributes = proto.Field(
+    attributes: gca_attributes.Attributes = proto.Field(
         proto.MESSAGE,
         number=8,
-        message=attributes_pb2.Attributes,
+        message=gca_attributes.Attributes,
     )
-    application_properties: application_pb2.ApplicationProperties = proto.Field(
+    application_properties: application.ApplicationProperties = proto.Field(
         proto.MESSAGE,
         number=9,
-        message=application_pb2.ApplicationProperties,
+        message=application.ApplicationProperties,
     )
 
 
