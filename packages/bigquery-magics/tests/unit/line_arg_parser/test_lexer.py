@@ -38,7 +38,7 @@ def token_type():
     return TokenType
 
 
-def test_empy_input(lexer_class, token_cls, token_type):
+def test_empty_input(lexer_class, token_cls, token_type):
     lexer = lexer_class("")
 
     tokens = list(lexer)
