@@ -79,13 +79,11 @@ DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 def _inherit_universe_in_client_options(
     parent_universe: str,
-    client_options: Union[
-        client_options_lib.ClientOptions, Mapping[str, Any], None
-    ] = None,
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
     *,
-    parent_api_endpoint: Optional[str] = None,
+    parent_api_endpoint: str | None = None,
     clear_credentials: bool = False,
-) -> Optional[client_options_lib.ClientOptions]:
+) -> client_options_lib.ClientOptions | None:
     """Inherit ``parent_universe`` onto child ``client_options`` when unset.
 
     Args:
@@ -93,15 +91,15 @@ def _inherit_universe_in_client_options(
         client_options:
             Optional child ``ClientOptions`` instance or mapping. If ``None``,
             a new ``ClientOptions`` is created only when propagation is required.
-        parent_api_endpoint (Optional[str]): Optional parent ``api_endpoint``
+        parent_api_endpoint (str | None): Optional parent ``api_endpoint``
             override inherited when both ``api_endpoint`` and ``universe_domain``
             are unset on ``client_options``. If ``None``, no endpoint is inherited.
         clear_credentials (bool): Whether to clear ``credentials_file`` and
             ``api_key`` on the returned copy to avoid duplicate-credential errors.
 
     Returns:
-        Optional[google.api_core.client_options.ClientOptions]: Updated
-        ``ClientOptions`` instance (never mutating caller inputs), or ``None``
+        google.api_core.client_options.ClientOptions | None: Updated
+        ``ClientOptions`` copy (never mutating caller inputs), or ``None``
         when ``client_options`` is ``None`` and default resolution already
         matches the parent.
 
@@ -123,10 +121,8 @@ def _inherit_universe_in_client_options(
         return None
     if isinstance(client_options, Mapping):
         opts = client_options_lib.from_dict(client_options)
-        is_fresh_copy = True
     elif isinstance(client_options, client_options_lib.ClientOptions):
-        opts = client_options
-        is_fresh_copy = False
+        opts = copy.copy(client_options)
     else:
         raise TypeError(
             "client_options must be a ClientOptions instance, Mapping, or None; "
@@ -143,16 +139,13 @@ def _inherit_universe_in_client_options(
         getattr(opts, "credentials_file", None)
         or getattr(opts, "api_key", None)
     )
-    if needs_universe or needs_endpoint or needs_cred_clear:
-        if not is_fresh_copy:
-            opts = copy.copy(opts)
-        if needs_universe:
-            opts.universe_domain = parent_universe
-        if needs_endpoint:
-            opts.api_endpoint = parent_api_endpoint
-        if needs_cred_clear:
-            opts.credentials_file = None
-            opts.api_key = None
+    if needs_universe:
+        opts.universe_domain = parent_universe
+    if needs_endpoint:
+        opts.api_endpoint = parent_api_endpoint
+    if needs_cred_clear:
+        opts.credentials_file = None
+        opts.api_key = None
     return opts
 {% endif %}
 
@@ -168,9 +161,7 @@ class {{ service.name }}Transport(abc.ABC):
 
     DEFAULT_HOST: str = '{% if service.host %}{{ service.host }}{% endif %}'
     {% if service.any_extended_operations_methods %}
-    _extended_operations_client_options: Optional[
-        client_options_lib.ClientOptions
-    ] = None
+    _extended_operations_client_options: client_options_lib.ClientOptions | None = None
     {% endif %}
 
     def __init__(
@@ -623,11 +614,9 @@ class {{ service.name }}Transport(abc.ABC):
     def _configure_extended_operations_client_options(
         self,
         universe_domain: str,
-        client_options: Optional[
-            Union[client_options_lib.ClientOptions, Mapping[str, Any]]
-        ] = None,
+        client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
         *,
-        fallback_endpoint: Optional[str] = None,
+        fallback_endpoint: str | None = None,
     ) -> None:
         """Configure ``ClientOptions`` forwarded to extended operations sub-clients.
 

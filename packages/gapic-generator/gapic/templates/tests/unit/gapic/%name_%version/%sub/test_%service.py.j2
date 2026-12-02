@@ -3144,10 +3144,9 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     )
     assert _inherit_universe_in_client_options(EXTENDED_OPS_DEFAULT_UNIVERSE, None) is None
     unchanged = client_options.ClientOptions(quota_project_id="qp-1")
-    assert (
-        _inherit_universe_in_client_options(EXTENDED_OPS_DEFAULT_UNIVERSE, unchanged)
-        is unchanged
-    )
+    copied = _inherit_universe_in_client_options(EXTENDED_OPS_DEFAULT_UNIVERSE, unchanged)
+    assert copied is not unchanged
+    assert vars(copied) == vars(unchanged)
     assert (
         _inherit_universe_in_client_options(
             EXTENDED_OPS_CUSTOM_UNIVERSE,

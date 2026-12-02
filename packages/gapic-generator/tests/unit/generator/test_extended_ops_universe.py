@@ -19,7 +19,7 @@ import copy
 import dataclasses
 import os
 from collections.abc import Mapping
-from typing import Any, Optional, Union
+from typing import Any
 
 import pytest
 from google.api_core import client_options as client_options_lib
@@ -100,8 +100,6 @@ def inherit_universe_helper():
     namespace: dict[str, Any] = {
         "Any": Any,
         "Mapping": Mapping,
-        "Optional": Optional,
-        "Union": Union,
         "_DEFAULT_UNIVERSE": DEFAULT_UNIVERSE,
         "client_options_lib": client_options_lib,
         "copy": copy,
@@ -291,7 +289,7 @@ def test_inherit_universe_gdu_none_returns_none(
         pytest.param(True, id="clear_credentials_noop"),
     ],
 )
-def test_inherit_universe_unchanged_returns_same_instance(
+def test_inherit_universe_unchanged_returns_copy(
     inherit_universe_helper, clear_credentials
 ):
     unchanged_opts = client_options_lib.ClientOptions(quota_project_id=QUOTA_PROJECT_ID)
@@ -302,7 +300,8 @@ def test_inherit_universe_unchanged_returns_same_instance(
         clear_credentials=clear_credentials,
     )
 
-    assert inherited is unchanged_opts
+    assert inherited is not unchanged_opts
+    assert vars(inherited) == vars(unchanged_opts)
 
 
 def test_inherit_universe_preserves_caller_inputs(inherit_universe_helper):
