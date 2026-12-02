@@ -216,6 +216,31 @@ class TestSigner(object):
             "/serviceAccounts/sa@example.com:signBlob",
             id="override_origin_with_trailing_slash",
         ),
+        pytest.param(
+            "googleapis.com",
+            "",
+            "signBlob",
+            "https://iamcredentials.googleapis.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="empty_override_uses_default",
+        ),
+        pytest.param(
+            "example.com",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken/",
+            "signBlob",
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="override_rewrites_action_with_trailing_slash",
+        ),
+        pytest.param(
+            "googleapis.com",
+            "https://proxy.example.com:8443/iam/",
+            "signBlob",
+            "https://proxy.example.com:8443/iam/v1/projects/-"
+            "/serviceAccounts/sa@example.com:signBlob",
+            id="override_with_explicit_port",
+        ),
     ],
 )
 def test_build_iam_endpoint(universe_domain, override, action, expected_url):
@@ -293,10 +318,37 @@ def test_build_iam_endpoint_template_placeholder():
 @pytest.mark.parametrize(
     "bad_override",
     [
-        "us-east1-iamcredentials.googleapis.com",
-        "https://",
-        "https://:443/path",
-        "https://[invalid",
+        pytest.param("us-east1-iamcredentials.googleapis.com", id="schemeless"),
+        pytest.param("http://us-east1-iamcredentials.example.com", id="plaintext_http"),
+        pytest.param("ftp://us-east1-iamcredentials.example.com", id="ftp_scheme"),
+        pytest.param("https:us-east1-iamcredentials.example.com", id="missing_slashes"),
+        pytest.param("https://", id="missing_host"),
+        pytest.param("https://:443/path", id="missing_host_with_port"),
+        pytest.param("https://[invalid", id="malformed_ipv6"),
+        pytest.param("https://iamcredentials.example.com:abc", id="non_numeric_port"),
+        pytest.param(
+            "https://iamcredentials.example.com:99999", id="out_of_range_port"
+        ),
+        pytest.param(
+            "https://user@iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken",
+            id="userinfo_in_netloc",
+        ),
+        pytest.param(
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/sa@example.com:generateAccessToken#frag",
+            id="fragment",
+        ),
+        pytest.param(
+            "https://iamcredentials.example.com/path with space", id="inner_space"
+        ),
+        pytest.param(" https://iamcredentials.example.com", id="leading_space"),
+        pytest.param("https://iamcredentials.example.com/\tpath", id="tab_char"),
+        pytest.param("https://iamcredentials.example.com/\x00path", id="control_char"),
+        pytest.param(123, id="non_str_int"),
+        pytest.param(0, id="non_str_falsy_int"),
+        pytest.param([], id="non_str_empty_list"),
+        pytest.param(b"https://iamcredentials.example.com", id="non_str_bytes"),
     ],
 )
 def test_build_iam_endpoint_invalid_override(bad_override):

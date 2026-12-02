@@ -94,9 +94,10 @@ def _build_iam_endpoint(
     Raises:
         google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid
             when ``iam_endpoint_override`` is unset, or if
-            ``iam_endpoint_override`` is missing a URL scheme or host.
+            ``iam_endpoint_override`` is not a valid HTTPS URL without
+            userinfo, fragments, whitespace, or control characters.
     """
-    if not iam_endpoint_override:
+    if iam_endpoint_override is None or iam_endpoint_override == "":
         _helpers.validate_universe_domain(universe_domain)
         if universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN:
             domain = _IAM_DOMAIN
@@ -107,25 +108,44 @@ def _build_iam_endpoint(
             f"serviceAccounts/{target_principal}:{action}"
         )
 
+    if (
+        not isinstance(iam_endpoint_override, str)
+        or "#" in iam_endpoint_override
+        or not iam_endpoint_override.isprintable()
+        or any(ch.isspace() for ch in iam_endpoint_override)
+    ):
+        raise exceptions.InvalidValue(
+            f"Invalid iam_endpoint_override: {iam_endpoint_override}"
+        )
+
     try:
         parsed = urllib.parse.urlsplit(iam_endpoint_override)
         hostname = parsed.hostname
+        _ = parsed.port
     except ValueError as exc:
         raise exceptions.InvalidValue(
             f"Invalid iam_endpoint_override: {iam_endpoint_override}"
         ) from exc
 
-    if not parsed.scheme or not hostname:
+    if (
+        parsed.scheme != "https"
+        or not iam_endpoint_override[len(parsed.scheme) :].startswith("://")
+        or "@" in parsed.netloc
+        or not hostname
+    ):
         raise exceptions.InvalidValue(
             f"Invalid iam_endpoint_override: {iam_endpoint_override}"
         )
+
+    stripped_path = parsed.path.rstrip("/")
     for known_action in _IAM_ACTIONS:
-        if parsed.path.endswith(f":{known_action}"):
-            path = parsed.path[: -len(known_action)] + action
+        if stripped_path.endswith(f":{known_action}"):
+            path = stripped_path[: -len(known_action)] + action
             break
     else:
-        base_path = parsed.path.rstrip("/")
-        path = f"{base_path}/v1/projects/-/serviceAccounts/{target_principal}:{action}"
+        path = (
+            f"{stripped_path}/v1/projects/-/serviceAccounts/{target_principal}:{action}"
+        )
     return urllib.parse.urlunsplit(parsed._replace(path=path))
 
 
