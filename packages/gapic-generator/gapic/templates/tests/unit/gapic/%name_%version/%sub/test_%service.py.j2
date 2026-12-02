@@ -3015,40 +3015,58 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     assert key_opts["api_key"] == EXTENDED_OPS_API_KEY
 
 
+@pytest.mark.parametrize(
+    "host,client_options_arg,expected_endpoint",
+    [
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            None,
+            id="custom_host_tpc_dict",
+        ),
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions(),
+            None,
+            id="custom_host_empty_client_options",
+        ),
+        pytest.param(
+            EXTENDED_OPS_TRANSPORT_HOST,
+            client_options.ClientOptions(api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT),
+            EXTENDED_OPS_EXPLICIT_ENDPOINT,
+            id="explicit_api_endpoint_overrides_host",
+        ),
+        pytest.param(
+            "https://{{ service.host }}:443",
+            {"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
+            {{ op_tpclp_endpoint }},
+            id="default_https_host_uses_tpc_endpoint",
+        ),
+    ],
+)
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_options(
+    clean_universe_env,
+    extended_ops_transport_class,
+    host,
+    client_options_arg,
+    expected_endpoint,
+):
+    transport = extended_ops_transport_class(
+        host=host,
+        credentials=ga_credentials.AnonymousCredentials(),
+        client_options=client_options_arg,
+    )
+
+    assert transport.{{ op_prop }}.api_endpoint == (expected_endpoint or transport.host)
+
+
+def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_blank_env_raises(
     clean_universe_env, extended_ops_transport_class
 ):
-    creds = ga_credentials.AnonymousCredentials()
-    t_custom = extended_ops_transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=creds,
-        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
-    )
-    t_empty = extended_ops_transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=creds,
-        client_options=client_options.ClientOptions(),
-    )
-    t_explicit = extended_ops_transport_class(
-        host=EXTENDED_OPS_TRANSPORT_HOST,
-        credentials=creds,
-        client_options=client_options.ClientOptions(
-            api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT
-        ),
-    )
-    t_default_https = extended_ops_transport_class(
-        host=f"https://{extended_ops_transport_class.DEFAULT_HOST}:443",
-        credentials=creds,
-        client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
-    )
-
-    assert t_custom.{{ op_prop }}.api_endpoint == t_custom.host
-    assert t_empty.{{ op_prop }}.api_endpoint == t_empty.host
-    assert t_explicit.{{ op_prop }}.api_endpoint == EXTENDED_OPS_EXPLICIT_ENDPOINT
-    assert t_default_https.{{ op_prop }}.api_endpoint == {{ op_tpclp_endpoint }}
-
     clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
-    t_blank_env = extended_ops_transport_class(credentials=creds)
+    t_blank_env = extended_ops_transport_class(
+        credentials=ga_credentials.AnonymousCredentials()
+    )
     with pytest.raises(EmptyUniverseError):
         _ = t_blank_env.{{ op_prop }}
 
