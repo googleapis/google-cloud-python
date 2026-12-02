@@ -291,7 +291,7 @@ def read_gbq(
         Alias for columns, retained for backwards compatibility.
     bigquery_client : google.cloud.bigquery.Client, optional
         A Google Cloud BigQuery Python Client instance. If provided, it will be used for reading
-        data, while the project, credentials, and ``client_options`` parameters will be ignored.
+        data, while the ``project``, ``credentials``, and ``client_options`` parameters will be ignored.
     dry_run : bool, default False
         If True, run a dry run query.
     client_options : google.api_core.client_options.ClientOptions or Mapping, optional
@@ -565,8 +565,8 @@ def to_gbq(
         Default is False, meaning a hyphen will be used.
     bigquery_client : google.cloud.bigquery.Client, optional
         A Google Cloud BigQuery Python Client instance. If provided, it will be used for reading
-        data, while the project, user_agent, credentials, and ``client_options`` parameters
-        will be ignored.
+        data, while the ``project``, ``user_agent``, ``credentials``, and ``client_options``
+        parameters will be ignored.
 
         .. versionadded:: 0.23.3
     client_options : google.api_core.client_options.ClientOptions or Mapping, optional
