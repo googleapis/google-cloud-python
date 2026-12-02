@@ -1149,6 +1149,56 @@ class TestImpersonatedCredentials(object):
         ):
             creds.sign_bytes(b"signed bytes")
 
+    @pytest.mark.parametrize(
+        "iam_endpoint_override,expected_token_url",
+        [
+            pytest.param(
+                "https://proxy.example.com/iam/",
+                "https://proxy.example.com/iam/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken",
+                id="proxy_base_url_with_path_prefix",
+            ),
+            pytest.param(
+                "https://us-east1-iamcredentials.googleapis.com",
+                "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken",
+                id="origin_only_override",
+            ),
+        ],
+    )
+    def test_refresh_expands_iam_endpoint_override(
+        self, iam_endpoint_override, expected_token_url, mock_donor_credentials
+    ):
+        creds = self.make_credentials(
+            lifetime=None, iam_endpoint_override=iam_endpoint_override
+        )
+        expire_time = (
+            _helpers.utcnow().replace(microsecond=0) + datetime.timedelta(seconds=500)
+        ).isoformat("T") + "Z"
+        request = self.make_request(
+            data=json.dumps({"accessToken": "token", "expireTime": expire_time}),
+            status=http_client.OK,
+        )
+
+        creds.refresh(request)
+
+        assert creds.valid
+        assert request.call_args[1]["url"] == expected_token_url
+
+    def test_refresh_rejects_schemeless_iam_endpoint_override(
+        self, mock_donor_credentials
+    ):
+        creds = self.make_credentials(
+            lifetime=None,
+            iam_endpoint_override="us-east1-iamcredentials.googleapis.com",
+        )
+        request = self.make_request(data="{}", status=http_client.OK)
+
+        with pytest.raises(
+            exceptions.InvalidValue, match="Invalid iam_endpoint_override"
+        ):
+            creds.refresh(request)
+
     def test_id_token_refresh_uses_iam_endpoint_override(
         self, mock_authorizedsession_idtoken
     ):

@@ -91,8 +91,8 @@ def _make_iam_token_request(
             `iamcredentials.googleapis.com` is not enabled or the
             `Service Account Token Creator` is not assigned
     """
-    iam_endpoint = iam_endpoint_override or iam._build_iam_endpoint(
-        principal, universe_domain, None, "generateAccessToken"
+    iam_endpoint = iam._build_iam_endpoint(
+        principal, universe_domain, iam_endpoint_override, "generateAccessToken"
     )
 
     body = json.dumps(body).encode("utf-8")
@@ -237,9 +237,12 @@ class Credentials(
             quota_project_id (Optional[str]): The project ID used for quota and billing.
                 This project may be different from the project used to
                 create the credentials.
-            iam_endpoint_override (Optional[str]): The full IAM endpoint override
-                with the target_principal embedded. This is useful when supporting
-                impersonation with regional endpoints.
+            iam_endpoint_override (Optional[str]): Optional IAM endpoint override
+                URL (either a full ``:generateAccessToken`` URL with
+                ``target_principal`` embedded, or a base origin / path prefix).
+                Used for token refresh, ``sign_bytes``, and
+                ``IDTokenCredentials.refresh`` (useful for regional endpoints
+                and proxies).
             subject (Optional[str]): sub field of a JWT. This field should only be set
                 if you wish to impersonate as a user. This feature is useful when
                 using domain wide delegation.
