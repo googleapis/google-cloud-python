@@ -2892,21 +2892,38 @@ def mock_default_credentials():
         yield patched
 
 
-{% for operations_service in api.get_extended_operations_services(service)|sort(attribute="name") %}
-{% set op_prop = operations_service.client_name|snake_case|make_private %}
-{% set op_default_endpoint = '"' ~ operations_service.host ~ '"' if operations_service.host else 'None' %}
-{% set op_tpclp_endpoint = '"' ~ operations_service.host.replace("googleapis.com", "apis-tpclp.goog") ~ '"' if operations_service.host else 'None' %}
-@pytest.mark.parametrize(
-    "transport_name",
-    [
+@pytest.fixture(
+    params=[
         {% if 'grpc' in opts.transport %}
         pytest.param("grpc", id="grpc"),
         {% endif %}
         {% if 'rest' in opts.transport %}
         pytest.param("rest", id="rest"),
         {% endif %}
-    ],
+    ]
 )
+def extended_ops_transport_name(request):
+    return request.param
+
+
+@pytest.fixture(
+    params=[
+        {% if 'grpc' in opts.transport %}
+        pytest.param(transports.{{ service.grpc_transport_name }}, id="grpc"),
+        {% endif %}
+        {% if 'rest' in opts.transport %}
+        pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
+        {% endif %}
+    ]
+)
+def extended_ops_transport_class(request):
+    return request.param
+
+
+{% for operations_service in api.get_extended_operations_services(service)|sort(attribute="name") %}
+{% set op_prop = operations_service.client_name|snake_case|make_private %}
+{% set op_default_endpoint = '"' ~ operations_service.host ~ '"' if operations_service.host else 'None' %}
+{% set op_tpclp_endpoint = '"' ~ operations_service.host.replace("googleapis.com", "apis-tpclp.goog") ~ '"' if operations_service.host else 'None' %}
 @pytest.mark.parametrize(
     "env_value,raw_options,expected_universe,expected_endpoint",
     [
@@ -2945,7 +2962,7 @@ def mock_default_credentials():
 )
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_client_options_propagation(
     clean_universe_env,
-    transport_name,
+    extended_ops_transport_name,
     env_value,
     raw_options,
     expected_universe,
@@ -2957,7 +2974,7 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
 
     client = {{ service.client_name }}(
         credentials=creds,
-        transport=transport_name,
+        transport=extended_ops_transport_name,
         client_options=raw_options,
     )
     clean_universe_env.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
@@ -2969,19 +2986,8 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     assert op_client.api_endpoint == expected_endpoint
 
 
-@pytest.mark.parametrize(
-    "transport_name",
-    [
-        {% if 'grpc' in opts.transport %}
-        pytest.param("grpc", id="grpc"),
-        {% endif %}
-        {% if 'rest' in opts.transport %}
-        pytest.param("rest", id="rest"),
-        {% endif %}
-    ],
-)
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_clears_credentials_and_api_key(
-    clean_universe_env, mock_default_credentials, transport_name
+    clean_universe_env, mock_default_credentials, extended_ops_transport_name
 ):
     file_opts = client_options.ClientOptions(
         credentials_file=EXTENDED_OPS_CREDENTIALS_FILE,
@@ -2997,10 +3003,10 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         return_value=(ga_credentials.AnonymousCredentials(), None),
     ):
         client_file = {{ service.client_name }}(
-            transport=transport_name, client_options=file_opts
+            transport=extended_ops_transport_name, client_options=file_opts
         )
     client_key = {{ service.client_name }}(
-        transport=transport_name, client_options=key_opts
+        transport=extended_ops_transport_name, client_options=key_opts
     )
 
     assert client_file.transport.{{ op_prop }}._client_options.credentials_file is None
@@ -3009,40 +3015,29 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     assert key_opts["api_key"] == EXTENDED_OPS_API_KEY
 
 
-@pytest.mark.parametrize(
-    "transport_class",
-    [
-        {% if 'grpc' in opts.transport %}
-        pytest.param(transports.{{ service.grpc_transport_name }}, id="grpc"),
-        {% endif %}
-        {% if 'rest' in opts.transport %}
-        pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
-        {% endif %}
-    ],
-)
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_direct_transport_options(
-    clean_universe_env, transport_class
+    clean_universe_env, extended_ops_transport_class
 ):
     creds = ga_credentials.AnonymousCredentials()
-    t_custom = transport_class(
+    t_custom = extended_ops_transport_class(
         host=EXTENDED_OPS_TRANSPORT_HOST,
         credentials=creds,
         client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
     )
-    t_empty = transport_class(
+    t_empty = extended_ops_transport_class(
         host=EXTENDED_OPS_TRANSPORT_HOST,
         credentials=creds,
         client_options=client_options.ClientOptions(),
     )
-    t_explicit = transport_class(
+    t_explicit = extended_ops_transport_class(
         host=EXTENDED_OPS_TRANSPORT_HOST,
         credentials=creds,
         client_options=client_options.ClientOptions(
             api_endpoint=EXTENDED_OPS_EXPLICIT_ENDPOINT
         ),
     )
-    t_default_https = transport_class(
-        host=f"https://{transport_class.DEFAULT_HOST}:443",
+    t_default_https = extended_ops_transport_class(
+        host=f"https://{extended_ops_transport_class.DEFAULT_HOST}:443",
         credentials=creds,
         client_options={"universe_domain": EXTENDED_OPS_CUSTOM_UNIVERSE},
     )
@@ -3053,7 +3048,7 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     assert t_default_https.{{ op_prop }}.api_endpoint == {{ op_tpclp_endpoint }}
 
     clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
-    t_blank_env = transport_class(credentials=creds)
+    t_blank_env = extended_ops_transport_class(credentials=creds)
     with pytest.raises(EmptyUniverseError):
         _ = t_blank_env.{{ op_prop }}
 
@@ -3072,22 +3067,13 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
 
 
 {% endif %}
-@pytest.mark.parametrize(
-    "transport_class",
-    [
-        {% if 'grpc' in opts.transport %}
-        pytest.param(transports.{{ service.grpc_transport_name }}, id="grpc"),
-        {% endif %}
-        {% if 'rest' in opts.transport %}
-        pytest.param(transports.{{ service.rest_transport_name }}, id="rest"),
-        {% endif %}
-    ],
-)
 def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service.name|snake_case }}_prebuilt_and_callable_transport(
-    clean_universe_env, mock_default_credentials, transport_class
+    clean_universe_env, mock_default_credentials, extended_ops_transport_class
 ):
     creds = ga_credentials.AnonymousCredentials()
-    prebuilt = transport_class(host=EXTENDED_OPS_TRANSPORT_HOST, credentials=creds)
+    prebuilt = extended_ops_transport_class(
+        host=EXTENDED_OPS_TRANSPORT_HOST, credentials=creds
+    )
     stale_op = prebuilt.{{ op_prop }}
 
     client_tpc = {{ service.client_name }}(
@@ -3103,7 +3089,7 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     )
     assert client_gdu.transport.{{ op_prop }}.api_endpoint == EXTENDED_OPS_EXPLICIT_ENDPOINT
 
-    configured = transport_class(
+    configured = extended_ops_transport_class(
         credentials=creds,
         client_options={"universe_domain": EXTENDED_OPS_DEFAULT_UNIVERSE},
     )
@@ -3114,7 +3100,9 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     )
     clean_universe_env.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
 
-    autospec_t = mock.create_autospec(transport_class, instance=True, spec_set=True)
+    autospec_t = mock.create_autospec(
+        extended_ops_transport_class, instance=True, spec_set=True
+    )
     autospec_t.host = EXTENDED_OPS_TRANSPORT_HOST
     {{ service.client_name }}(
         transport=autospec_t,
@@ -3122,7 +3110,7 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     )
     autospec_t._configure_extended_operations_client_options.assert_called_once()
 
-    real_t = transport_class(credentials=creds)
+    real_t = extended_ops_transport_class(credentials=creds)
     callable_client = {{ service.client_name }}(
         transport=lambda **kwargs: real_t,
         client_options={

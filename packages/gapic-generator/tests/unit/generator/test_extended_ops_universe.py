@@ -125,60 +125,76 @@ def test_non_extended_ops_service_emits_no_extended_ops_helpers():
 
 
 @pytest.mark.parametrize(
-    (
-        "parent_universe",
-        "options_input",
-        "parent_api_endpoint",
-        "clear_credentials",
-        "expected",
-    ),
+    ("parent_universe", "parent_api_endpoint", "expected"),
     [
         pytest.param(
             DEFAULT_UNIVERSE,
-            None,
             PARENT_ENDPOINT,
-            False,
             {"api_endpoint": PARENT_ENDPOINT},
-            id="none_gdu_with_parent_endpoint_only",
+            id="gdu_with_parent_endpoint_only",
         ),
         pytest.param(
             CUSTOM_UNIVERSE,
-            None,
             "",
-            False,
             {"universe_domain": CUSTOM_UNIVERSE},
-            id="none_custom_universe_with_empty_parent_endpoint",
+            id="tpc_with_empty_parent_endpoint",
         ),
         pytest.param(
             CUSTOM_UNIVERSE,
-            None,
             PARENT_ENDPOINT,
-            False,
-            {
-                "universe_domain": CUSTOM_UNIVERSE,
-                "api_endpoint": PARENT_ENDPOINT,
-            },
-            id="none_inherits_universe_and_endpoint",
+            {"universe_domain": CUSTOM_UNIVERSE, "api_endpoint": PARENT_ENDPOINT},
+            id="tpc_inherits_universe_and_endpoint",
         ),
+    ],
+)
+def test_inherit_universe_propagates_none_options(
+    inherit_universe_helper,
+    parent_universe,
+    parent_api_endpoint,
+    expected,
+):
+    inherited = inherit_universe_helper(
+        parent_universe,
+        None,
+        parent_api_endpoint=parent_api_endpoint,
+    )
+
+    assert inherited is not None
+    assert inherited.universe_domain == expected.get("universe_domain")
+    assert inherited.api_endpoint == expected.get("api_endpoint")
+
+
+@pytest.mark.parametrize(
+    "as_client_options",
+    [pytest.param(False, id="mapping"), pytest.param(True, id="client_options")],
+)
+@pytest.mark.parametrize(
+    ("parent_universe", "raw_options", "clear_credentials", "expected"),
+    [
         pytest.param(
             DEFAULT_UNIVERSE,
             {},
-            None,
             False,
             {},
-            id="empty_mapping_gdu_leaves_universe_unset",
+            id="empty_gdu_leaves_universe_unset",
+        ),
+        pytest.param(
+            DEFAULT_UNIVERSE,
+            {"quota_project_id": QUOTA_PROJECT_ID},
+            False,
+            {"api_endpoint": PARENT_ENDPOINT, "quota_project_id": QUOTA_PROJECT_ID},
+            id="gdu_inherits_endpoint_only",
         ),
         pytest.param(
             CUSTOM_UNIVERSE,
             {"quota_project_id": QUOTA_PROJECT_ID, "api_key": API_KEY},
-            PARENT_ENDPOINT,
             True,
             {
                 "universe_domain": CUSTOM_UNIVERSE,
                 "api_endpoint": PARENT_ENDPOINT,
                 "quota_project_id": QUOTA_PROJECT_ID,
             },
-            id="mapping_inherits_and_clears_api_key",
+            id="inherits_and_clears_api_key",
         ),
         pytest.param(
             CUSTOM_UNIVERSE,
@@ -186,110 +202,59 @@ def test_non_extended_ops_service_emits_no_extended_ops_helpers():
                 "quota_project_id": QUOTA_PROJECT_ID,
                 "credentials_file": CREDENTIALS_FILE,
             },
-            PARENT_ENDPOINT,
             True,
             {
                 "universe_domain": CUSTOM_UNIVERSE,
                 "api_endpoint": PARENT_ENDPOINT,
                 "quota_project_id": QUOTA_PROJECT_ID,
             },
-            id="mapping_inherits_and_clears_credentials_file",
+            id="inherits_and_clears_credentials_file",
         ),
         pytest.param(
             CUSTOM_UNIVERSE,
             {"api_endpoint": CHILD_ENDPOINT, "api_key": API_KEY},
-            PARENT_ENDPOINT,
             False,
             {
                 "universe_domain": CUSTOM_UNIVERSE,
                 "api_endpoint": CHILD_ENDPOINT,
                 "api_key": API_KEY,
             },
-            id="mapping_child_endpoint_preserved_without_cred_clear",
+            id="child_endpoint_preserved_without_cred_clear",
         ),
         pytest.param(
             DEFAULT_UNIVERSE,
             {"universe_domain": CHILD_UNIVERSE, "api_key": API_KEY},
-            PARENT_ENDPOINT,
             False,
             {"universe_domain": CHILD_UNIVERSE, "api_key": API_KEY},
-            id="mapping_child_universe_blocks_parent_endpoint",
-        ),
-        pytest.param(
-            DEFAULT_UNIVERSE,
-            client_options_lib.ClientOptions(quota_project_id=QUOTA_PROJECT_ID),
-            PARENT_ENDPOINT,
-            False,
-            {
-                "api_endpoint": PARENT_ENDPOINT,
-                "quota_project_id": QUOTA_PROJECT_ID,
-            },
-            id="client_options_gdu_inherits_endpoint_only",
+            id="gdu_child_universe_blocks_parent_endpoint",
         ),
         pytest.param(
             CUSTOM_UNIVERSE,
-            client_options_lib.ClientOptions(
-                api_endpoint=CHILD_ENDPOINT,
-                api_key=API_KEY,
-            ),
-            PARENT_ENDPOINT,
-            False,
-            {
-                "universe_domain": CUSTOM_UNIVERSE,
-                "api_endpoint": CHILD_ENDPOINT,
-                "api_key": API_KEY,
-            },
-            id="client_options_preserves_child_endpoint_and_credentials",
-        ),
-        pytest.param(
-            CUSTOM_UNIVERSE,
-            client_options_lib.ClientOptions(api_key=API_KEY),
-            PARENT_ENDPOINT,
-            True,
-            {
-                "universe_domain": CUSTOM_UNIVERSE,
-                "api_endpoint": PARENT_ENDPOINT,
-            },
-            id="client_options_inherits_and_clears_api_key",
-        ),
-        pytest.param(
-            CUSTOM_UNIVERSE,
-            client_options_lib.ClientOptions(credentials_file=CREDENTIALS_FILE),
-            PARENT_ENDPOINT,
-            True,
-            {
-                "universe_domain": CUSTOM_UNIVERSE,
-                "api_endpoint": PARENT_ENDPOINT,
-            },
-            id="client_options_inherits_and_clears_credentials_file",
-        ),
-        pytest.param(
-            CUSTOM_UNIVERSE,
-            client_options_lib.ClientOptions(
-                universe_domain=CHILD_UNIVERSE,
-                api_key=API_KEY,
-            ),
-            PARENT_ENDPOINT,
+            {"universe_domain": CHILD_UNIVERSE, "api_key": API_KEY},
             True,
             {"universe_domain": CHILD_UNIVERSE},
-            id="client_options_child_universe_blocks_parent_endpoint",
+            id="tpc_child_universe_blocks_parent_endpoint_and_clears_creds",
         ),
     ],
 )
-def test_inherit_universe_propagates_options(
+def test_inherit_universe_propagates_options_inputs(
     inherit_universe_helper,
+    as_client_options,
     parent_universe,
-    options_input,
-    parent_api_endpoint,
+    raw_options,
     clear_credentials,
     expected,
 ):
-    options = copy.deepcopy(options_input)
+    options = (
+        client_options_lib.ClientOptions(**raw_options)
+        if as_client_options
+        else dict(raw_options)
+    )
 
     inherited = inherit_universe_helper(
         parent_universe,
         options,
-        parent_api_endpoint=parent_api_endpoint,
+        parent_api_endpoint=PARENT_ENDPOINT if raw_options else None,
         clear_credentials=clear_credentials,
     )
 
