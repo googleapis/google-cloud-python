@@ -13,11 +13,21 @@
 # limitations under the License.
 
 import datetime
+import http.client as http_client
+import json
 from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers, crypt, environment_vars, exceptions, jwt, transport
+from google.auth import (
+    _helpers,
+    crypt,
+    environment_vars,
+    exceptions,
+    iam,
+    jwt,
+    transport,
+)
 from google.oauth2 import _service_account_async as service_account
 from tests.oauth2 import test_service_account
 
@@ -543,12 +553,13 @@ class TestIDTokenCredentials(object):
     TARGET_AUDIENCE = "https://example.com"
 
     @classmethod
-    def make_credentials(cls):
+    def make_credentials(cls, **kwargs):
         return service_account.IDTokenCredentials(
             test_service_account.SIGNER,
             cls.SERVICE_ACCOUNT_EMAIL,
             cls.TOKEN_URI,
             cls.TARGET_AUDIENCE,
+            **kwargs,
         )
 
     def test_from_service_account_info(self):
@@ -682,4 +693,142 @@ class TestIDTokenCredentials(object):
         assert id_token_jwt_grant.called
 
         # Credentials should now be valid.
+        assert credentials.valid
+
+    @mock.patch("google.oauth2._client_async.id_token_jwt_grant", autospec=True)
+    @mock.patch(
+        "google.oauth2._client_async.call_iam_generate_id_token_endpoint",
+        autospec=True,
+    )
+    @pytest.mark.asyncio
+    async def test_refresh_iam_flow(
+        self, call_iam_generate_id_token_endpoint, id_token_jwt_grant
+    ):
+        credentials = self.make_credentials()
+        credentials._use_iam_endpoint = True
+        token = "id_token"
+        call_iam_generate_id_token_endpoint.return_value = (
+            token,
+            _helpers.utcnow() + datetime.timedelta(seconds=500),
+        )
+        request = mock.AsyncMock(spec=["transport.Request"])
+
+        await credentials.refresh(request)
+
+        id_token_jwt_grant.assert_not_called()
+        call_iam_generate_id_token_endpoint.assert_awaited_once()
+        (
+            req,
+            iam_endpoint,
+            signer_email,
+            target_audience,
+            access_token,
+            universe_domain,
+        ) = call_iam_generate_id_token_endpoint.call_args[0]
+        assert req == request
+        assert iam_endpoint == iam._IAM_IDTOKEN_ENDPOINT
+        assert signer_email == self.SERVICE_ACCOUNT_EMAIL
+        assert target_audience == self.TARGET_AUDIENCE
+        assert universe_domain == "googleapis.com"
+        decoded_access_token = jwt.decode(
+            access_token, test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert decoded_access_token["scope"] == "https://www.googleapis.com/auth/iam"
+        assert "aud" not in decoded_access_token
+        assert credentials.token == token
+        assert credentials.valid
+
+    @pytest.mark.parametrize(
+        "universe_domain",
+        ["example.com", "my.googleapis.com.example.com"],
+    )
+    @mock.patch("google.oauth2._client_async.id_token_jwt_grant", autospec=True)
+    @mock.patch(
+        "google.oauth2._client_async.call_iam_generate_id_token_endpoint",
+        autospec=True,
+    )
+    @pytest.mark.asyncio
+    async def test_refresh_iam_flow_non_default_universe(
+        self,
+        call_iam_generate_id_token_endpoint,
+        id_token_jwt_grant,
+        universe_domain,
+    ):
+        credentials = self.make_credentials(universe_domain=universe_domain)
+        token = "id_token"
+        call_iam_generate_id_token_endpoint.return_value = (
+            token,
+            _helpers.utcnow() + datetime.timedelta(seconds=500),
+        )
+        request = mock.AsyncMock(spec=["transport.Request"])
+
+        await credentials.refresh(request)
+
+        id_token_jwt_grant.assert_not_called()
+        call_iam_generate_id_token_endpoint.assert_awaited_once()
+        (
+            req,
+            iam_endpoint,
+            signer_email,
+            target_audience,
+            access_token,
+            passed_universe,
+        ) = call_iam_generate_id_token_endpoint.call_args[0]
+        assert req == request
+        assert (
+            iam_endpoint == f"https://iamcredentials.{universe_domain}/v1/projects/-"
+            "/serviceAccounts/{}:generateIdToken"
+        )
+        assert signer_email == self.SERVICE_ACCOUNT_EMAIL
+        assert target_audience == self.TARGET_AUDIENCE
+        assert passed_universe == universe_domain
+        decoded_access_token = jwt.decode(
+            access_token, test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert decoded_access_token["scope"] == "https://www.googleapis.com/auth/iam"
+        assert "aud" not in decoded_access_token
+        assert credentials.token == token
+        assert credentials.valid
+
+    @pytest.mark.asyncio
+    async def test_refresh_iam_flow_non_default_universe_end_to_end(self):
+        now = _helpers.utcnow()
+        id_token_exp = _helpers.datetime_to_secs(now + datetime.timedelta(seconds=500))
+        expected_id_token = jwt.encode(
+            test_service_account.SIGNER, {"exp": id_token_exp}
+        ).decode("utf-8")
+
+        response = mock.AsyncMock(spec=["transport.Response"])
+        response.status = http_client.OK
+        response.content = mock.AsyncMock(
+            return_value=json.dumps({"token": expected_id_token}).encode("utf-8")
+        )
+        request = mock.AsyncMock(spec=["transport.Request"], return_value=response)
+
+        credentials = self.make_credentials(universe_domain="example.com")
+        await credentials.refresh(request)
+
+        request.assert_awaited_once()
+        call_kwargs = request.call_args[1]
+        assert (
+            call_kwargs["url"] == "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/service-account@example.com:generateIdToken"
+        )
+        assert call_kwargs["method"] == "POST"
+        assert call_kwargs["headers"]["Content-Type"] == "application/json"
+        bearer_prefix = "Bearer "
+        auth_header = call_kwargs["headers"]["Authorization"]
+        assert auth_header.startswith(bearer_prefix)
+        decoded_access_token = jwt.decode(
+            auth_header[len(bearer_prefix) :], test_service_account.PUBLIC_CERT_BYTES
+        )
+        assert decoded_access_token["scope"] == "https://www.googleapis.com/auth/iam"
+        assert "aud" not in decoded_access_token
+        assert json.loads(call_kwargs["body"]) == {
+            "audience": self.TARGET_AUDIENCE,
+            "includeEmail": "true",
+            "useEmailAzp": "true",
+        }
+        assert credentials.token == expected_id_token
+        assert credentials.expiry == _helpers.utcfromtimestamp(id_token_exp)
         assert credentials.valid
