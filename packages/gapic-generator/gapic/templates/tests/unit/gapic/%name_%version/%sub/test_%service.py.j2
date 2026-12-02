@@ -2968,16 +2968,16 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
     expected_universe,
     expected_endpoint,
 ):
-    if env_value is not None:
-        clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_value)
     creds = ga_credentials.AnonymousCredentials()
 
-    client = {{ service.client_name }}(
-        credentials=creds,
-        transport=extended_ops_transport_name,
-        client_options=raw_options,
-    )
-    clean_universe_env.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    with clean_universe_env.context() as mp:
+        if env_value is not None:
+            mp.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_value)
+        client = {{ service.client_name }}(
+            credentials=creds,
+            transport=extended_ops_transport_name,
+            client_options=raw_options,
+        )
     op_client = client.transport.{{ op_prop }}
 
     assert client.transport.{{ op_prop }} is op_client
@@ -3093,12 +3093,12 @@ def test_{{ service.name|snake_case }}_extended_operations_{{ operations_service
         credentials=creds,
         client_options={"universe_domain": EXTENDED_OPS_DEFAULT_UNIVERSE},
     )
-    clean_universe_env.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", EXTENDED_OPS_CUSTOM_UNIVERSE)
-    assert (
-        {{ service.client_name }}(transport=configured).transport.{{ op_prop }}.universe_domain
-        == EXTENDED_OPS_DEFAULT_UNIVERSE
-    )
-    clean_universe_env.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+    with clean_universe_env.context() as mp:
+        mp.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", EXTENDED_OPS_CUSTOM_UNIVERSE)
+        assert (
+            {{ service.client_name }}(transport=configured).transport.{{ op_prop }}.universe_domain
+            == EXTENDED_OPS_DEFAULT_UNIVERSE
+        )
 
     autospec_t = mock.create_autospec(
         extended_ops_transport_class, instance=True, spec_set=True
