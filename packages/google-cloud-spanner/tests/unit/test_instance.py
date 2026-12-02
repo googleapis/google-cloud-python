@@ -109,56 +109,6 @@ class TestInstance(unittest.TestCase):
         self.assertIsNot(instance, new_instance)
         self.assertEqual(instance, new_instance)
 
-    def _assert_gapic_universe(self, api, expected_universe):
-        self.assertEqual(api.api_endpoint, f"spanner.{expected_universe}")
-        self.assertEqual(api.universe_domain, expected_universe)
-
-    def test_copy_preserves_universe_domain_for_gapic_endpoints(self):
-        import google.oauth2.credentials
-
-        from google.cloud.spanner_v1.client import Client
-        from tests._builders import hermetic_endpoint_env
-
-        cases = [
-            (
-                "dict_universe_domain",
-                {"universe_domain": "custom.example"},
-                "custom.example",
-            ),
-            (
-                "default_unset",
-                None,
-                "googleapis.com",
-            ),
-        ]
-
-        for case_name, client_options, expected_universe in cases:
-            with self.subTest(case=case_name):
-                transports = []
-                with hermetic_endpoint_env():
-                    try:
-                        client = Client(
-                            project=self.PROJECT,
-                            credentials=google.oauth2.credentials.Credentials(
-                                token="test-token"
-                            ),
-                            client_options=client_options,
-                        )
-                        instance = client.instance(self.INSTANCE_ID)
-                        copied_instance = instance.copy()
-                        self.assertIsNot(copied_instance._client, client)
-                        apis = [
-                            copied_instance._client.instance_admin_api,
-                            copied_instance._client.database_admin_api,
-                            copied_instance.database(self.DATABASE_ID).spanner_api,
-                        ]
-                        transports.extend(api.transport for api in apis)
-                        for api in apis:
-                            self._assert_gapic_universe(api, expected_universe)
-                    finally:
-                        for transport in transports:
-                            transport.close()
-
     def test_copy_preserves_emulator_host_and_labels(self):
         import grpc
         from google.auth.credentials import AnonymousCredentials

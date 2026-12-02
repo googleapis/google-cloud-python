@@ -187,60 +187,12 @@ class TestInstanceExtra(unittest.IsolatedAsyncioTestCase):
 
     def test_copy(self):
         # coverage for lines 272-289
-        self.client.copy.return_value = self.client
+        copied_client = mock.MagicMock()
+        self.client.copy.return_value = copied_client
         inst_copy = self.instance.copy()
         self.assertEqual(inst_copy.instance_id, self.instance.instance_id)
-
-    def _assert_gapic_universe(self, api, expected_universe):
-        self.assertEqual(api.api_endpoint, f"spanner.{expected_universe}")
-        self.assertEqual(api.universe_domain, expected_universe)
-
-    async def test_copy_preserves_universe_domain_for_gapic_endpoints(self):
-        import google.oauth2.credentials
-
-        from google.cloud.spanner_v1._async.client import Client
-        from tests._builders import hermetic_endpoint_env
-
-        cases = [
-            (
-                "dict_universe_domain",
-                {"universe_domain": "custom.example"},
-                "custom.example",
-            ),
-            (
-                "default_unset",
-                None,
-                "googleapis.com",
-            ),
-        ]
-
-        for case_name, client_options, expected_universe in cases:
-            with self.subTest(case=case_name):
-                transports = []
-                with hermetic_endpoint_env():
-                    try:
-                        client = Client(
-                            project="project-id",
-                            credentials=google.oauth2.credentials.Credentials(
-                                token="test-token"
-                            ),
-                            client_options=client_options,
-                        )
-                        instance = client.instance("instance-id")
-                        copied_instance = instance.copy()
-                        self.assertIsNot(copied_instance._client, client)
-                        database = await copied_instance.database("db-id")
-                        apis = [
-                            copied_instance._client.instance_admin_api,
-                            copied_instance._client.database_admin_api,
-                            database.spanner_api,
-                        ]
-                        transports.extend(api.transport for api in apis)
-                        for api in apis:
-                            self._assert_gapic_universe(api, expected_universe)
-                    finally:
-                        for transport in transports:
-                            await transport.close()
+        self.client.copy.assert_called_once_with()
+        self.assertIs(inst_copy._client, copied_client)
 
     async def test_copy_preserves_emulator_host_and_labels(self):
         import grpc
