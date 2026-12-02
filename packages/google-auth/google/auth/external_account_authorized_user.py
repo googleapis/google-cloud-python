@@ -385,6 +385,14 @@ class Credentials(
         # re-format it when with_universe_domain() is called later.
         kwargs["token_url"] = getattr(self, "_raw_token_url", self._token_url)
         kwargs.update(overrides)
+        # Clear cached access token state when switching universe domains so a
+        # token minted in one universe is not reused in another.
+        if (
+            "universe_domain" in overrides
+            and overrides["universe_domain"].lower() != self._universe_domain.lower()
+        ):
+            kwargs["token"] = None
+            kwargs["expiry"] = None
         cred = self.__class__(**kwargs)
         cred._cred_file_path = self._cred_file_path
         # RAB state only applies to the default universe domain, so do not carry

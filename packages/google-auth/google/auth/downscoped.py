@@ -475,6 +475,8 @@ class Credentials(
         """
 
         super(Credentials, self).__init__()
+        # Validate early to fail fast before triggering a lazy metadata lookup
+        # on uncached source credentials (such as compute_engine.Credentials).
         if universe_domain is not None:
             _helpers.validate_universe_domain(universe_domain)
         source_universe = getattr(source_credentials, "universe_domain", None)
@@ -488,7 +490,9 @@ class Credentials(
         self._source_credentials = source_credentials
         self._credential_access_boundary = credential_access_boundary
         self._quota_project_id = quota_project_id
-        self._universe_domain = source_universe
+        self._universe_domain = (
+            universe_domain if universe_domain is not None else source_universe
+        )
         self._sts_client = sts.Client(
             _STS_TOKEN_URL_PATTERN.format(self.universe_domain)
         )
@@ -532,10 +536,9 @@ class Credentials(
     def with_universe_domain(self, universe_domain):
         _helpers.validate_universe_domain(universe_domain)
         source_credentials = self._source_credentials
-        if isinstance(source_credentials, credentials.CredentialsWithUniverseDomain):
-            source_credentials = source_credentials.with_universe_domain(
-                universe_domain
-            )
+        with_universe_domain = getattr(source_credentials, "with_universe_domain", None)
+        if callable(with_universe_domain):
+            source_credentials = with_universe_domain(universe_domain)
         return self.__class__(
             source_credentials,
             self._credential_access_boundary,

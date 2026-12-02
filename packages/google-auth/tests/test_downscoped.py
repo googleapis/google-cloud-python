@@ -110,6 +110,15 @@ class UniverseSourceCredentials(
         )
 
 
+class DuckTypedUniverseSourceCredentials(SourceCredentials):
+    def with_universe_domain(self, universe_domain):
+        return self.__class__(
+            raise_error=self._raise_error,
+            expires_in=self._expires_in,
+            universe_domain=universe_domain,
+        )
+
+
 def make_availability_condition(expression, title=None, description=None):
     return downscoped.AvailabilityCondition(expression, title, description)
 
@@ -632,8 +641,12 @@ class TestCredentials(object):
             downscoped._STS_TOKEN_URL_PATTERN.format(test_universe_domain)
         )
 
-    def test_with_universe_domain_propagates_to_source_credentials(self):
-        source_credentials = UniverseSourceCredentials()
+    @pytest.mark.parametrize(
+        "source_cls",
+        [UniverseSourceCredentials, DuckTypedUniverseSourceCredentials],
+    )
+    def test_with_universe_domain_propagates_to_source_credentials(self, source_cls):
+        source_credentials = source_cls()
         creds = self.make_credentials(
             source_credentials=source_credentials, quota_project_id="project-foo"
         )
@@ -652,6 +665,13 @@ class TestCredentials(object):
         )
         custom.refresh(request)
         assert request.call_args[1]["url"] == "https://sts.example.com/v1/token"
+
+    def test_explicit_universe_domain_preserves_caller_value(self):
+        source_credentials = SourceCredentials(universe_domain="example.com")
+        creds = self.make_credentials(
+            source_credentials=source_credentials, universe_domain="Example.Com"
+        )
+        assert creds.universe_domain == "Example.Com"
 
     def test_with_universe_domain_non_cloneable_source_credentials(self):
         source_credentials = SourceCredentials(universe_domain="example.com")

@@ -277,18 +277,19 @@ class Credentials(
             "quota_project_id": self._quota_project_id,
             "scopes": self._scopes,
             "default_scopes": self._default_scopes,
-            "universe_domain": self._universe_domain,
+            "universe_domain": (
+                self._universe_domain if self._universe_domain_cached else None
+            ),
             "trust_boundary": self._trust_boundary,
         }
         kwargs.update(overrides)
         creds = self.__class__(**kwargs)
-        if "universe_domain" not in overrides:
-            creds._universe_domain_cached = self._universe_domain_cached
         # RAB state only applies to the default universe domain, so do not carry
         # cached RAB data onto credentials targeting another universe.
         if (
             not creds._universe_domain_cached
-            or creds._universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN
+            or (creds._universe_domain or "").lower()
+            == credentials.DEFAULT_UNIVERSE_DOMAIN
         ):
             self._copy_regional_access_boundary_manager(creds)
         return creds

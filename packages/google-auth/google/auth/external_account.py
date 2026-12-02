@@ -168,7 +168,7 @@ class Credentials(
         super(Credentials, self).__init__()
         self._audience = audience
         self._subject_token_type = subject_token_type
-        self._universe_domain = universe_domain
+        self._universe_domain = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
         self._raw_token_url = token_url
         self._token_url = token_url
         if self._token_url and "{universe_domain}" in self._token_url:

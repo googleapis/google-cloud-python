@@ -541,6 +541,20 @@ class TestCredentials(object):
         credentials = self.make_credentials()
         assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
 
+        credentials = CredentialsImpl(
+            audience=self.AUDIENCE,
+            subject_token_type=self.SUBJECT_TOKEN_TYPE,
+            token_url=external_account._DEFAULT_TOKEN_URL,
+            credential_source=self.CREDENTIAL_SOURCE,
+            universe_domain=None,
+        )
+        assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert credentials._token_url == "https://sts.googleapis.com/v1/token"
+        assert (
+            credentials._cloud_resource_manager_url
+            == "https://cloudresourcemanager.googleapis.com/v1/projects/"
+        )
+
     def test_with_universe_domain(self):
         credentials = self.make_credentials()
         assert isinstance(credentials, CredentialsWithUniverseDomain)
@@ -2498,7 +2512,9 @@ class TestCredentials(object):
             self.PROJECT_NUMBER
         )
 
-    def test_get_project_id_skips_default_crm_url_after_with_universe_domain(self):
+    def test_get_project_id_skips_default_crm_url_for_non_default_token_url_after_with_universe_domain(
+        self,
+    ):
         request = mock.create_autospec(transport.Request)
         credentials = CredentialsImpl.from_info(
             {

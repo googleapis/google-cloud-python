@@ -561,11 +561,28 @@ class TestCredentials(object):
         assert new_creds._token_info_url == creds._token_info_url
         assert new_creds._client_id == creds._client_id
         assert new_creds._client_secret == creds._client_secret
-        assert new_creds.token == creds.token
-        assert new_creds.expiry == creds.expiry
+        assert new_creds.token is None
+        assert new_creds.expiry is None
+        assert not new_creds.valid
         assert new_creds._revoke_url == creds._revoke_url
         assert new_creds._quota_project_id == QUOTA_PROJECT_ID
         assert new_creds.universe_domain == FAKE_UNIVERSE_DOMAIN
+
+        # Staying in the same universe preserves cached token and expiry.
+        same_universe = creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        assert same_universe.token == ACCESS_TOKEN
+        assert same_universe.expiry == NOW
+
+    def test_with_universe_domain_token_only_raises(self):
+        future_expiry = datetime.datetime.now(datetime.timezone.utc).replace(
+            tzinfo=None
+        ) + datetime.timedelta(hours=1)
+        creds = external_account_authorized_user.Credentials(
+            token=ACCESS_TOKEN,
+            expiry=future_expiry,
+        )
+        with pytest.raises(exceptions.InvalidOperation):
+            creds.with_universe_domain(FAKE_UNIVERSE_DOMAIN)
 
     def test_with_universe_domain_rebuilds_template_token_url_and_sts_client(self):
         creds = self.make_credentials(
