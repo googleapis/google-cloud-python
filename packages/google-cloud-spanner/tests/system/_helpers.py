@@ -94,7 +94,7 @@ retry_false = retry.RetryResult(operator.not_)
 
 retry_503 = retry.RetryErrors(exceptions.ServiceUnavailable)
 retry_429_503 = retry.RetryErrors(
-    exceptions.TooManyRequests, exceptions.ServiceUnavailable, 8
+    (exceptions.TooManyRequests, exceptions.ServiceUnavailable), max_tries=8
 )
 retry_maybe_aborted_txn = retry.RetryErrors(exceptions.Aborted)
 retry_maybe_conflict = retry.RetryErrors(exceptions.Conflict)
