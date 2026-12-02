@@ -4353,3 +4353,82 @@ class _MockIterator(object):
             raise
 
     next = __next__
+
+
+class TestDatabaseOmniMetrics(unittest.TestCase):
+    def test_omni_spanner_api_attaches_metrics_interceptor(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1.client import Client
+        from google.cloud.spanner_v1.metrics.metrics_interceptor import (
+            MetricsInterceptor,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            client = Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": meter_provider},
+            )
+            db = client.instance("omni-inst").database("omni-db")
+            with mock.patch(
+                "google.cloud.spanner_v1.services.spanner.transports.grpc.grpc.intercept_channel",
+                wraps=__import__("grpc").intercept_channel,
+            ) as mock_intercept:
+                api = db.spanner_api
+                self.assertIsNotNone(api)
+                self.assertTrue(mock_intercept.called)
+                self.assertIsInstance(
+                    api._transport._metrics_interceptor, MetricsInterceptor
+                )
+                all_interceptors = [
+                    arg for call in mock_intercept.call_args_list for arg in call[0][1:]
+                ]
+                self.assertTrue(
+                    any(isinstance(i, MetricsInterceptor) for i in all_interceptors)
+                )
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+
+    def test_database_resource_info_carries_client_factory(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1.client import Client
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            client = Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": meter_provider},
+            )
+            db = client.instance("omni-inst").database("omni-db")
+            res_info = db._resource_info
+            self.assertIs(
+                res_info._metrics_tracer_factory, client._metrics_tracer_factory
+            )
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

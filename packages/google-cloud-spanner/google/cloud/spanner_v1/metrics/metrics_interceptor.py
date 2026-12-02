@@ -172,9 +172,8 @@ class MetricsInterceptor(ClientInterceptor):
         Returns:
             The RPC response
         """
-        factory = SpannerMetricsTracerFactory()
         tracer = SpannerMetricsTracerFactory.get_current_tracer()
-        if tracer is None or not factory.enabled:
+        if tracer is None or not tracer.enabled:
             return invoked_method(request_or_iterator, call_details)
 
         self._prepare_attempt(tracer, call_details)
@@ -242,9 +241,8 @@ class AsyncMetricsInterceptor(
         is_streaming: bool = False,
     ) -> Any:
         # Implementation for async interceptor
-        factory = SpannerMetricsTracerFactory()
         tracer = SpannerMetricsTracerFactory.get_current_tracer()
-        if tracer is None or not factory.enabled:
+        if tracer is None or not tracer.enabled:
             return await continuation(call_details, request_or_iterator)
 
         MetricsInterceptor._prepare_attempt(tracer, call_details)

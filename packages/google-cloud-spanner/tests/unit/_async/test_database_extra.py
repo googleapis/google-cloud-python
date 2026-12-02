@@ -543,3 +543,81 @@ class TestDatabaseExtra(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res_info["project"], self.instance._client.project)
             self.assertEqual(res_info["instance"], "i")
             self.assertIsNone(getattr(res_info, "_client_attributes", None))
+
+    async def test_async_omni_spanner_api_attaches_metrics_interceptor_all_rpc_types(
+        self,
+    ):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1._async.client import Client
+        from google.cloud.spanner_v1.metrics.metrics_interceptor import (
+            AsyncMetricsInterceptor,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        self.patcher.stop()
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            client = Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": meter_provider},
+            )
+            db = await client.instance("omni-inst").database("omni-db")
+            api = db.spanner_api
+            channel = api.transport.grpc_channel
+            for attr in (
+                "_unary_unary_interceptors",
+                "_unary_stream_interceptors",
+                "_stream_unary_interceptors",
+                "_stream_stream_interceptors",
+            ):
+                interceptors = getattr(channel, attr)
+                self.assertTrue(
+                    any(isinstance(i, AsyncMetricsInterceptor) for i in interceptors),
+                    f"Missing AsyncMetricsInterceptor in {attr}",
+                )
+            await channel.close()
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+
+    async def test_async_database_resource_info_carries_client_factory(self):
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1._async.client import Client
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            client = Client(
+                instance_type="omni",
+                client_options={"api_endpoint": "omni.example:15000"},
+                username="u",
+                password="p",
+                use_plain_text=True,
+                observability_options={"meter_provider": meter_provider},
+            )
+            db = await client.instance("omni-inst").database("omni-db")
+            res_info = db._resource_info
+            self.assertIs(
+                res_info._metrics_tracer_factory, client._metrics_tracer_factory
+            )
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

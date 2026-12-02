@@ -97,6 +97,8 @@ from google.cloud.spanner_v1._opentelemetry_tracing import (
     trace_call,
 )
 from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+from google.cloud.spanner_v1.metrics.metrics_interceptor import MetricsInterceptor
+from google.cloud.spanner_v1.metrics.metrics_tracer_factory import MetricsTracerFactory
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
 )
@@ -257,7 +259,12 @@ class Database(object):
             instance_id = getattr(instance, "instance_id", None) if instance else None
             database_id = self.database_id
             try:
-                factory = SpannerMetricsTracerFactory()
+                client_factory = getattr(client, "_metrics_tracer_factory", None)
+                factory = (
+                    client_factory
+                    if isinstance(client_factory, MetricsTracerFactory)
+                    else SpannerMetricsTracerFactory()
+                )
                 cached = factory.create_resource_info(
                     project=project,
                     instance=instance_id,
@@ -536,6 +543,7 @@ class Database(object):
                         client._client_certificate,
                         client._client_key,
                         credentials=client.credentials,
+                        metrics_interceptor=MetricsInterceptor(),
                     )
                 else:
                     transport = _create_spanner_omni_transport_sync(
@@ -546,6 +554,7 @@ class Database(object):
                         client._client_certificate,
                         client._client_key,
                         credentials=client.credentials,
+                        metrics_interceptor=MetricsInterceptor(),
                     )
                 self._spanner_api = SpannerClient(
                     client_info=client_info,
