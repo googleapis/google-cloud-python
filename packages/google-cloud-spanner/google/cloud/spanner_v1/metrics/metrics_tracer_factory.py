@@ -52,7 +52,13 @@ log = logging.getLogger(__name__)
 
 
 class _CompositeHistogram:
-    """Fan-out Histogram wrapper that isolates per-sink recording errors."""
+    """Fan-out Histogram wrapper that isolates per-sink recording errors.
+
+    Forwards caller arguments verbatim so the wrapper matches the wrapped
+    OpenTelemetry instrument's signature across every supported
+    ``opentelemetry-api`` version (including older versions such as the 1.22.0
+    floor that do not accept a ``context`` keyword argument).
+    """
 
     __slots__ = ("_instruments", "_warned")
 
@@ -60,10 +66,10 @@ class _CompositeHistogram:
         self._instruments = tuple(instruments)
         self._warned = False
 
-    def record(self, amount, attributes=None, context=None):
+    def record(self, *args, **kwargs):
         for instrument in self._instruments:
             try:
-                instrument.record(amount, attributes=attributes, context=context)
+                instrument.record(*args, **kwargs)
             except Exception as exc:
                 if not self._warned:
                     self._warned = True
@@ -71,7 +77,13 @@ class _CompositeHistogram:
 
 
 class _CompositeCounter:
-    """Fan-out Counter wrapper that isolates per-sink recording errors."""
+    """Fan-out Counter wrapper that isolates per-sink recording errors.
+
+    Forwards caller arguments verbatim so the wrapper matches the wrapped
+    OpenTelemetry instrument's signature across every supported
+    ``opentelemetry-api`` version (including older versions such as the 1.22.0
+    floor that do not accept a ``context`` keyword argument).
+    """
 
     __slots__ = ("_instruments", "_warned")
 
@@ -79,10 +91,10 @@ class _CompositeCounter:
         self._instruments = tuple(instruments)
         self._warned = False
 
-    def add(self, amount, attributes=None, context=None):
+    def add(self, *args, **kwargs):
         for instrument in self._instruments:
             try:
-                instrument.add(amount, attributes=attributes, context=context)
+                instrument.add(*args, **kwargs)
             except Exception as exc:
                 if not self._warned:
                     self._warned = True

@@ -255,3 +255,45 @@ def test_meter_providers_empty_single_multi_and_dedup():
     finally:
         mp1.shutdown()
         mp2.shutdown()
+
+
+def test_composite_instruments_forward_verbatim_to_strict_two_arg_sinks(caplog):
+    import logging
+
+    from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+        _CompositeCounter,
+        _CompositeHistogram,
+    )
+
+    class _StrictHistogram:
+        def __init__(self):
+            self.calls = []
+
+        def record(self, amount, attributes=None):
+            self.calls.append((amount, attributes))
+
+    class _StrictCounter:
+        def __init__(self):
+            self.calls = []
+
+        def add(self, amount, attributes=None):
+            self.calls.append((amount, attributes))
+
+    h1, h2 = _StrictHistogram(), _StrictHistogram()
+    c1, c2 = _StrictCounter(), _StrictCounter()
+    hist = _CompositeHistogram((h1, h2))
+    counter = _CompositeCounter((c1, c2))
+
+    with caplog.at_level(
+        logging.WARNING,
+        logger="google.cloud.spanner_v1.metrics.metrics_tracer_factory",
+    ):
+        hist.record(amount=1.5, attributes={"k": "v"})
+        counter.add(amount=1, attributes={"k": "v"})
+        counter.add(2, attributes={"k": "v"})
+
+    assert h1.calls == [(1.5, {"k": "v"})]
+    assert h2.calls == [(1.5, {"k": "v"})]
+    assert c1.calls == [(1, {"k": "v"}), (2, {"k": "v"})]
+    assert c2.calls == [(1, {"k": "v"}), (2, {"k": "v"})]
+    assert caplog.records == []
