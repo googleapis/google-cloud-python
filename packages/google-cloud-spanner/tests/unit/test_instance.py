@@ -109,6 +109,108 @@ class TestInstance(unittest.TestCase):
         self.assertIsNot(instance, new_instance)
         self.assertEqual(instance, new_instance)
 
+    def test_copy_preserves_emulator_host_and_labels(self):
+        import grpc
+        from google.auth.credentials import AnonymousCredentials
+
+        from google.cloud.spanner_v1.client import Client
+        from tests._builders import hermetic_endpoint_env
+
+        emulator_cases = [
+            (
+                "emulator_env_with_labels",
+                {"SPANNER_EMULATOR_HOST": "localhost:9010"},
+                None,
+                None,
+                {"env": "test"},
+            ),
+            (
+                "anonymous_credentials_api_endpoint",
+                {},
+                AnonymousCredentials(),
+                {"api_endpoint": "localhost:9010"},
+                {"env": "anon"},
+            ),
+        ]
+
+        for case_name, row_env, creds, client_options, labels in emulator_cases:
+            with self.subTest(case=case_name):
+                transports = []
+                with hermetic_endpoint_env(row_env):
+                    try:
+                        client = Client(
+                            project=self.PROJECT,
+                            credentials=creds,
+                            client_options=client_options,
+                        )
+                        instance = client.instance(self.INSTANCE_ID, labels=labels)
+                        copied_instance = instance.copy()
+                        self.assertEqual(
+                            copied_instance.emulator_host, "localhost:9010"
+                        )
+                        self.assertEqual(copied_instance.labels, labels)
+                        self.assertIsNot(copied_instance.labels, instance.labels)
+
+                        created = []
+                        real_insecure_channel = grpc.insecure_channel
+
+                        def _record_channel(target, *args, **kwargs):
+                            channel = real_insecure_channel(target, *args, **kwargs)
+                            created.append((target, channel))
+                            return channel
+
+                        with mock.patch.object(
+                            grpc, "insecure_channel", side_effect=_record_channel
+                        ):
+                            api = copied_instance.database(self.DATABASE_ID).spanner_api
+                        transports.append(api.transport)
+                        self.assertEqual(
+                            [target for target, _ in created], ["localhost:9010"]
+                        )
+                        self.assertIs(api.transport.grpc_channel, created[0][1])
+                    finally:
+                        for transport in transports:
+                            transport.close()
+
+    def test_copy_copies_labels_without_aliasing(self):
+        cases = [
+            ("dict_labels", {"env": "test"}, {"env": "test"}),
+            ("empty_labels", {}, {}),
+            ("none_labels", None, {}),
+        ]
+
+        for case_name, initial_labels, expected_labels in cases:
+            with self.subTest(case=case_name):
+                client = _Client(self.PROJECT)
+                instance = self._make_one(
+                    self.INSTANCE_ID, client, configuration_name=self.CONFIG_NAME
+                )
+                instance.labels = initial_labels
+                copied_instance = instance.copy()
+                self.assertIsInstance(copied_instance.labels, dict)
+                self.assertEqual(copied_instance.labels, expected_labels)
+                self.assertIsNot(copied_instance.labels, initial_labels)
+
+    def test_copy_copies_reloaded_proto_labels_without_aliasing(self):
+        from google.cloud.spanner_admin_instance_v1 import Instance as InstancePB
+
+        client = _Client(self.PROJECT)
+        instance = self._getTargetClass().from_pb(
+            InstancePB(
+                name=self.INSTANCE_NAME,
+                display_name=self.DISPLAY_NAME,
+                labels={"env": "prod"},
+            ),
+            client,
+        )
+
+        copied_instance = instance.copy()
+
+        self.assertEqual(copied_instance.labels, {"env": "prod"})
+        self.assertIsInstance(copied_instance.labels, dict)
+        copied_instance.labels["env"] = "dev"
+        self.assertEqual(instance.labels["env"], "prod")
+
     def test__update_from_pb_success(self):
         from google.cloud.spanner_admin_instance_v1 import Instance
 
