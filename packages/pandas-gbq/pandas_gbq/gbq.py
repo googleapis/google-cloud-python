@@ -2,12 +2,18 @@
 # Use of this source code is governed by a BSD-style
 # license that can be found in the LICENSE file.
 
+from __future__ import annotations
+
 import copy
 import logging
 import re
 import typing
 import warnings
+from collections.abc import Mapping
 from datetime import datetime
+
+if typing.TYPE_CHECKING:  # pragma: NO COVER
+    import google.api_core.client_options
 
 import pandas
 
@@ -133,7 +139,9 @@ def read_gbq(
     col_order=None,
     bigquery_client=None,
     dry_run: bool = False,
-    client_options=None,
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, typing.Any] | None
+    ) = None,
 ):
     r"""Read data from Google BigQuery to a pandas DataFrame.
 
@@ -283,9 +291,12 @@ def read_gbq(
         Alias for columns, retained for backwards compatibility.
     bigquery_client : google.cloud.bigquery.Client, optional
         A Google Cloud BigQuery Python Client instance. If provided, it will be used for reading
-        data, while the project and credentials parameters will be ignored.
+        data, while the project, credentials, and ``client_options`` parameters will be ignored.
     dry_run : bool, default False
         If True, run a dry run query.
+    client_options : google.api_core.client_options.ClientOptions or Mapping, optional
+        Client options (such as ``universe_domain`` or ``api_endpoint``) used to
+        construct the BigQuery client when ``bigquery_client`` is not provided.
     Returns
     -------
     df: DataFrame or Series
@@ -421,7 +432,9 @@ def to_gbq(
     user_agent=None,
     rfc9110_delimiter=False,
     bigquery_client=None,
-    client_options=None,
+    client_options: (
+        google.api_core.client_options.ClientOptions | Mapping[str, typing.Any] | None
+    ) = None,
 ):
     """Write a DataFrame to a Google BigQuery table.
 
@@ -552,9 +565,13 @@ def to_gbq(
         Default is False, meaning a hyphen will be used.
     bigquery_client : google.cloud.bigquery.Client, optional
         A Google Cloud BigQuery Python Client instance. If provided, it will be used for reading
-        data, while the project, user_agent, and credentials parameters will be ignored.
+        data, while the project, user_agent, credentials, and ``client_options`` parameters
+        will be ignored.
 
         .. versionadded:: 0.23.3
+    client_options : google.api_core.client_options.ClientOptions or Mapping, optional
+        Client options (such as ``universe_domain`` or ``api_endpoint``) used to
+        construct the BigQuery client when ``bigquery_client`` is not provided.
     """
 
     # If we get a bigframes.pandas.DataFrame object, it may be possible to use
@@ -656,6 +673,7 @@ def to_gbq(
             dataset_id,
             location=location,
             credentials=connector.credentials,
+            client_options=client_options,
         )
         table_connector.create(
             table_id,
@@ -745,6 +763,11 @@ class _Table(GbqConnector):
         location=None,
         credentials=None,
         private_key=None,
+        client_options: (
+            google.api_core.client_options.ClientOptions
+            | Mapping[str, typing.Any]
+            | None
+        ) = None,
     ):
         self.dataset_id = dataset_id
         super(_Table, self).__init__(
@@ -753,6 +776,7 @@ class _Table(GbqConnector):
             location=location,
             credentials=credentials,
             private_key=private_key,
+            client_options=client_options,
         )
 
     def _table_ref(self, table_id):
@@ -832,13 +856,16 @@ class _Table(GbqConnector):
         if self.exists(table_id):
             raise TableCreationError("Table {0} already exists".format(table_id))
 
-        if not _Dataset(self.project_id, credentials=self.credentials).exists(
-            self.dataset_id
-        ):
+        if not _Dataset(
+            self.project_id,
+            credentials=self.credentials,
+            client_options=self.client_options,
+        ).exists(self.dataset_id):
             _Dataset(
                 self.project_id,
                 credentials=self.credentials,
                 location=self.location,
+                client_options=self.client_options,
             ).create(self.dataset_id)
 
         table_ref = TableReference(
@@ -900,6 +927,11 @@ class _Dataset(GbqConnector):
         location=None,
         credentials=None,
         private_key=None,
+        client_options: (
+            google.api_core.client_options.ClientOptions
+            | Mapping[str, typing.Any]
+            | None
+        ) = None,
     ):
         super(_Dataset, self).__init__(
             project_id,
@@ -907,6 +939,7 @@ class _Dataset(GbqConnector):
             credentials=credentials,
             location=location,
             private_key=private_key,
+            client_options=client_options,
         )
 
     def _dataset_ref(self, dataset_id):
