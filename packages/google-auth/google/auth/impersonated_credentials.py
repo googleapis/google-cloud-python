@@ -94,6 +94,7 @@ def _parse_impersonation_url(impersonation_url):
     if (
         not isinstance(impersonation_url, str)
         or "#" in impersonation_url
+        or "\\" in impersonation_url
         or any(ch.isspace() or ord(ch) < 0x20 for ch in impersonation_url)
     ):
         raise exceptions.InvalidValue(error_msg)

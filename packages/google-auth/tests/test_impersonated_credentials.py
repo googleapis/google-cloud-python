@@ -1331,6 +1331,12 @@ class TestImpersonatedCredentials(object):
                 id="psc_custom_universe",
             ),
             pytest.param(
+                "https://iamcredentials.p.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="psc_plain_custom_universe",
+            ),
+            pytest.param(
                 "https://iamcredentials.mtls.example.com/v1/projects/-"
                 "/serviceAccounts/some@email.com:generateAccessToken",
                 "example.com",
@@ -1507,6 +1513,22 @@ class TestImpersonatedCredentials(object):
                 "/serviceAccounts/sa@example.com:generateAccessToken\t",
                 "Cannot extract target principal",
                 id="whitespace_in_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa\x00@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="control_char_in_impersonation_url",
+            ),
+            pytest.param(
+                "example.com",
+                None,
+                "https://iamcredentials.googleapis.com\\bypass/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="backslash_in_impersonation_url_authority",
             ),
             pytest.param(
                 None,
