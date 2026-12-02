@@ -161,14 +161,11 @@ class Credentials(_BaseCredentials):
 
     @property
     def universe_domain(self):
-        """The universe domain value.
-
-        Defaults to :data:`DEFAULT_UNIVERSE_DOMAIN` when
-        ``_universe_domain`` is ``None`` (omitted). Subclasses that override
-        this property should still populate ``_universe_domain`` so callers
-        such as Regional Access Boundary lookup can distinguish an explicitly
-        configured default universe from an omitted one.
-        """
+        """The universe domain value."""
+        # Defaults to DEFAULT_UNIVERSE_DOMAIN when _universe_domain is None
+        # (omitted). Subclasses overriding this property should still populate
+        # _universe_domain so callers such as Regional Access Boundary lookup
+        # can distinguish an explicit default universe from an omitted one.
         return getattr(self, "_universe_domain", None) or DEFAULT_UNIVERSE_DOMAIN
 
     def get_cred_info(self):
