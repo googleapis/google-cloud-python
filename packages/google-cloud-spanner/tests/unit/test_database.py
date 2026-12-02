@@ -4432,3 +4432,65 @@ class TestDatabaseOmniMetrics(unittest.TestCase):
         finally:
             meter_provider.shutdown()
             SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+
+    def test_database_resource_info_default_singleton_observes_reset(self):
+        import os
+
+        from google.auth import credentials as ga_credentials
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1.client import Client
+        from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        meter_provider = MeterProvider(metric_readers=[reader])
+        creds = mock.create_autospec(ga_credentials.Credentials, instance=True)
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            with mock.patch.dict(
+                os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}
+            ):
+                client = Client(project="proj-cloud", credentials=creds)
+            self.assertIsNone(client._metrics_tracer_factory)
+
+            # Seed an initial singleton before caching database._resource_info.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=True)
+            db = client.instance("cloud-inst").database("cloud-db")
+            res_info = db._resource_info
+            self.assertIsNone(res_info._metrics_tracer_factory)
+            self.assertEqual(res_info._client_attributes["database"], "cloud-db")
+
+            # Resetting the global singleton must be observed on subsequent captures.
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            with mock.patch(
+                "google.cloud.spanner_v1.metrics.metrics_tracer_factory.get_meter_provider",
+                return_value=meter_provider,
+            ):
+                with MetricsCapture(db._resource_info):
+                    tracer = SpannerMetricsTracerFactory.get_current_tracer()
+                    self.assertIsNotNone(tracer)
+                    tracer.record_attempt_start()
+                    tracer.record_attempt_completion()
+
+            data = reader.get_metrics_data()
+            self.assertIsNotNone(data)
+            op_points = [
+                dp
+                for rm in data.resource_metrics
+                for sm in rm.scope_metrics
+                for metric in sm.metrics
+                if metric.name == "operation_count"
+                for dp in metric.data.data_points
+            ]
+            self.assertEqual(len(op_points), 1)
+            self.assertEqual(op_points[0].value, 1)
+            self.assertEqual(op_points[0].attributes["database"], "cloud-db")
+        finally:
+            meter_provider.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

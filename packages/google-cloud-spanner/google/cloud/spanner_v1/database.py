@@ -228,14 +228,17 @@ class Database(object):
             database_id = self.database_id
             try:
                 client_factory = getattr(client, "_metrics_tracer_factory", None)
+                uses_client_factory = isinstance(client_factory, MetricsTracerFactory)
                 factory = (
                     client_factory
-                    if isinstance(client_factory, MetricsTracerFactory)
+                    if uses_client_factory
                     else SpannerMetricsTracerFactory()
                 )
                 cached = factory.create_resource_info(
                     project=project, instance=instance_id, database=database_id
                 )
+                if not uses_client_factory:
+                    cached._metrics_tracer_factory = None
             except Exception:
                 cached = {
                     "project": project,

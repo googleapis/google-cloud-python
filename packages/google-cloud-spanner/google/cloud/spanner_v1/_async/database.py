@@ -260,9 +260,10 @@ class Database(object):
             database_id = self.database_id
             try:
                 client_factory = getattr(client, "_metrics_tracer_factory", None)
+                uses_client_factory = isinstance(client_factory, MetricsTracerFactory)
                 factory = (
                     client_factory
-                    if isinstance(client_factory, MetricsTracerFactory)
+                    if uses_client_factory
                     else SpannerMetricsTracerFactory()
                 )
                 cached = factory.create_resource_info(
@@ -270,6 +271,11 @@ class Database(object):
                     instance=instance_id,
                     database=database_id,
                 )
+                if not uses_client_factory:
+                    # Resolve the process-wide singleton at capture time so a
+                    # replaced singleton is observed; only client-scoped
+                    # factories are pinned.
+                    cached._metrics_tracer_factory = None
             except Exception:
                 cached = {
                     "project": project,
