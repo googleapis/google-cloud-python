@@ -89,9 +89,6 @@ def _validate_credentials_universe(client_universe, credentials):
         credentials, "_universe_domain_cached", False
     ):
         return
-    cred_universe = getattr(credentials, "universe_domain", universe.DEFAULT_UNIVERSE)
-    if not isinstance(cred_universe, str):
-        return
     universe.compare_domains(client_universe, credentials)
 
 
@@ -167,10 +164,11 @@ class Client(google_client.ClientWithProject):
 
         # Use insecure connection when using Datastore Emulator, otherwise
         # use secure connection
-        emulator = bool(os.environ.get(environment_vars.GCD_HOST))
+        emulator_host = os.environ.get(environment_vars.GCD_HOST)
+        emulator = bool(emulator_host)
         self.secure = not emulator
 
-        if isinstance(client_options, dict):
+        if isinstance(client_options, Mapping):
             client_options = google.api_core.client_options.from_dict(client_options)
 
         universe_domain = _resolve_client_universe(client_options)
@@ -182,7 +180,7 @@ class Client(google_client.ClientWithProject):
         if client_options is not None and client_options.api_endpoint:
             api_endpoint = client_options.api_endpoint
 
-        self.host = os.environ.get(environment_vars.GCD_HOST, api_endpoint)
+        self.host = emulator_host or api_endpoint
 
         if emulator:
             # When using the emulator, in theory, the client shouldn't need to
