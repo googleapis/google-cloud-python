@@ -180,7 +180,6 @@ def load_parquet(
     job_config.source_format = "PARQUET"
 
     if schema is not None:
-        schema = pandas_gbq.schema.remove_policy_tags(schema)
         job_config.schema = pandas_gbq.schema.to_google_cloud_bigquery(schema)
         dataframe = cast_dataframe_for_parquet(dataframe, schema)
 
@@ -233,7 +232,6 @@ def load_csv_from_dataframe(
     bq_schema = None
 
     if schema is not None:
-        schema = pandas_gbq.schema.remove_policy_tags(schema)
         bq_schema = pandas_gbq.schema.to_google_cloud_bigquery(schema)
 
     def load_chunk(chunk, job_config):
