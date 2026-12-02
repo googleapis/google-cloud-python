@@ -296,8 +296,9 @@ class Instance(object):
     def copy(self):
         """Make a copy of this instance.
 
-        Copies the local data stored as simple types and copies the client
-        attached to this instance.
+        Copies the local data stored as simple types (including
+        ``emulator_host`` and a shallow copy of ``labels``) and copies the
+        client attached to this instance.
 
         :rtype: :class:`~google.cloud.spanner_v1.instance.Instance`
         :returns: A copy of the current instance.
@@ -310,6 +311,8 @@ class Instance(object):
             node_count=self._node_count,
             processing_units=self._processing_units,
             display_name=self.display_name,
+            emulator_host=self.emulator_host,
+            labels=dict(self.labels or {}),
         )
 
     @CrossSync.convert
