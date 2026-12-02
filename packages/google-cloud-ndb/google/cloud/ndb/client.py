@@ -17,6 +17,7 @@
 import contextlib
 import os
 from collections.abc import Mapping
+from typing import Any
 
 import google.api_core.client_options
 import grpc
@@ -79,12 +80,32 @@ def _resolve_client_universe(client_options=None):
 # TODO(universe-domain): Replace with
 # google.api_core.universe.validate_credentials_universe once
 # testing/constraints-3.10.txt exceeds google-api-core 2.44.0.
-def _validate_credentials_universe(client_universe, credentials):
-    """Validate that resolved client credentials match ``client_universe``."""
+def _validate_credentials_universe(
+    client_universe: str,
+    credentials: Any,
+) -> None:
+    """Validate that resolved client credentials match ``client_universe``.
+
+    Call on ``self._credentials`` after ``super().__init__()`` or Application
+    Default Credentials resolution rather than on the raw constructor
+    ``credentials`` argument (which is ``None`` before ADC loads), and never
+    inside ``Credentials.before_request()``. Exempts ``None``, synchronous and
+    asynchronous ``AnonymousCredentials``, and ``compute_engine.Credentials``
+    whose universe domain is not yet cached in memory (avoiding synchronous
+    Metadata Server HTTP requests during client initialization).
+
+    Args:
+        client_universe: Resolved universe domain of the client.
+        credentials: Resolved credentials bound to the client, or ``None`` (in
+            which case validation is skipped).
+
+    Raises:
+        google.api_core.universe.UniverseMismatchError: If ``credentials`` has
+            an in-memory universe domain configured for a different universe
+            than ``client_universe``.
+    """
     if credentials is None or isinstance(credentials, _ANONYMOUS_CREDENTIAL_TYPES):
         return
-    # Avoid synchronous GCE metadata server HTTP calls when
-    # compute_engine.Credentials hasn't resolved its universe yet.
     if isinstance(credentials, compute_engine.Credentials) and not getattr(
         credentials, "_universe_domain_cached", False
     ):

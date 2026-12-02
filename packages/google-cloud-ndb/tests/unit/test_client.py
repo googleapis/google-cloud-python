@@ -408,7 +408,15 @@ class TestClient:
     def test_constructor_uncached_compute_engine_credentials_exempt():
         creds = compute_engine.Credentials()
         assert not getattr(creds, "_universe_domain_cached", False)
-        with _patch_secure_channel() as make_channel:
+        with (
+            mock.patch.object(
+                compute_engine.Credentials,
+                "universe_domain",
+                new_callable=mock.PropertyMock,
+                side_effect=AssertionError("MDS must not be queried during init"),
+            ),
+            _patch_secure_channel() as make_channel,
+        ):
             client = client_module.Client(
                 project="testing",
                 credentials=creds,
@@ -473,6 +481,8 @@ class TestClient:
             (None, "  env.test  ", "env.test"),
             ({"universe_domain": "  dict.test  "}, None, "dict.test"),
             (ClientOptions(universe_domain="  opts.test  "), None, "opts.test"),
+            ({"universe_domain": "googleapis.com"}, "env.test", "googleapis.com"),
+            (ClientOptions(), "env.test", "env.test"),
         ],
     )
     def test_resolve_client_universe(client_options, env_universe, expected):
