@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pickle
 
 try:
     import grpc
@@ -120,7 +121,7 @@ def test_to_user_agent_with_detected_agent(monkeypatch):
     assert info.agent == "claude_code"
     assert (
         info.to_user_agent()
-        == "gl-python/3.11.0 gax/2.19.0 gccl/2.14.0 agent/claude_code"
+        == "gl-python/3.11.0 gax/2.19.0 gccl/2.14.0 agent-name/claude_code"
     )
 
 
@@ -134,7 +135,9 @@ def test_to_user_agent_with_explicit_agent_sanitized(monkeypatch):
     )
 
     assert info.agent == "mycustomagent"
-    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent/mycustomagent"
+    assert (
+        info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/mycustomagent"
+    )
 
 
 def test_to_user_agent_with_empty_explicit_agent_suppresses_detection(monkeypatch):
@@ -163,3 +166,118 @@ def test_to_user_agent_opt_out_disables_agent_detection(monkeypatch):
 
     assert info.agent is None
     assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 gccl/2.14.0"
+
+
+def test_to_user_agent_respects_opt_out_set_after_init(monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    info = client_info.ClientInfo(
+        python_version="3.11.0",
+        grpc_version=None,
+        api_core_version="2.19.0",
+        client_library_version="2.14.0",
+    )
+    assert (
+        info.to_user_agent()
+        == "gl-python/3.11.0 gax/2.19.0 gccl/2.14.0 agent-name/claude_code"
+    )
+
+    monkeypatch.setenv("GOOGLE_CLOUD_DISABLE_METRICS", "true")
+    assert info.agent is None
+    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 gccl/2.14.0"
+
+
+def test_agent_setter_pins_sanitizes_and_resets(monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    info = client_info.ClientInfo(
+        python_version="3.11.0",
+        grpc_version=None,
+        api_core_version="2.19.0",
+    )
+
+    # Assigning the same value as detected pins it against subsequent env changes.
+    info.agent = "claude_code"
+    monkeypatch.delenv("CLAUDECODE")
+    monkeypatch.setenv("GEMINI_CLI", "1")
+    assert info.agent == "claude_code"
+    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/claude_code"
+
+    # Direct assignment sanitizes against header injection.
+    info.agent = "x\r\nX-Injected: 1"
+    assert info.agent == "xX-Injected1"
+    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/xX-Injected1"
+
+    # Assigning "" explicitly suppresses detection even when env markers exist.
+    info.agent = ""
+    assert info.agent is None
+    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0"
+
+    # Assigning None re-enables auto-detection.
+    info.agent = None
+    assert info.agent == "gemini_cli"
+    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/gemini_cli"
+
+
+def test_to_user_agent_with_resolved_agent_attribute(monkeypatch):
+    monkeypatch.setenv("GEMINI_CLI", "1")
+    info = client_info.ClientInfo(
+        python_version="3.11.0",
+        grpc_version=None,
+        api_core_version="2.19.0",
+    )
+    info.resolved_agent = "unrelated"
+    assert info.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/gemini_cli"
+
+
+def test_to_user_agent_backward_compat_without_agent_attrs(monkeypatch):
+    # Simulate an instance unpickled from an older google-api-core version
+    # whose __dict__ lacks _agent and _agent_explicit.
+    legacy = client_info.ClientInfo.__new__(client_info.ClientInfo)
+    legacy.__dict__.update(
+        {
+            "python_version": "3.11.0",
+            "grpc_version": None,
+            "api_core_version": "2.19.0",
+            "gapic_version": None,
+            "client_library_version": None,
+            "user_agent": None,
+            "rest_version": None,
+            "protobuf_runtime_version": None,
+        }
+    )
+    assert legacy.agent is None
+    assert legacy.to_user_agent() == "gl-python/3.11.0 gax/2.19.0"
+
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert legacy.agent == "claude_code"
+    assert (
+        legacy.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/claude_code"
+    )
+
+    # Pickle round-trip preserves explicit agent and explicit suppression.
+    pinned = pickle.loads(
+        pickle.dumps(
+            client_info.ClientInfo(
+                python_version="3.11.0",
+                grpc_version=None,
+                api_core_version="2.19.0",
+                agent="pinned_agent",
+            )
+        )
+    )
+    assert pinned.agent == "pinned_agent"
+    assert (
+        pinned.to_user_agent() == "gl-python/3.11.0 gax/2.19.0 agent-name/pinned_agent"
+    )
+
+    suppressed = pickle.loads(
+        pickle.dumps(
+            client_info.ClientInfo(
+                python_version="3.11.0",
+                grpc_version=None,
+                api_core_version="2.19.0",
+                agent="",
+            )
+        )
+    )
+    assert suppressed.agent is None
+    assert suppressed.to_user_agent() == "gl-python/3.11.0 gax/2.19.0"

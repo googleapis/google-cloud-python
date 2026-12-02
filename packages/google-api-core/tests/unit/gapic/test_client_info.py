@@ -44,7 +44,8 @@ def test_to_grpc_metadata_with_detected_agent(monkeypatch):
 
     assert key == "x-goog-api-client"
     assert (
-        value == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 gapic/2.14.0 agent/gemini_cli"
+        value
+        == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 gapic/2.14.0 agent-name/gemini_cli"
     )
 
 
@@ -63,6 +64,27 @@ def test_to_grpc_metadata_evaluates_env_at_client_construction(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLOUD_DISABLE_METRICS", "true")
     _, value = module_default_info.to_grpc_metadata()
     assert value == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 gapic/2.14.0"
+    assert module_default_info.to_user_agent() == value
+
+
+def test_default_client_info_detects_env_dynamically(monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    _, value = client_info.DEFAULT_CLIENT_INFO.to_grpc_metadata()
+    assert value.endswith(" agent-name/claude_code")
+    assert client_info.DEFAULT_CLIENT_INFO.to_user_agent() == value
+
+
+def test_to_grpc_metadata_preserves_post_init_agent_mutation(monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    info = client_info.ClientInfo(
+        python_version="3.11.0",
+        grpc_version="1.60.0",
+        api_core_version="2.19.0",
+    )
+    info.agent = "mutated_agent"
+    _, value = info.to_grpc_metadata()
+    assert value == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 agent-name/mutated_agent"
+    assert info.to_user_agent() == value
 
 
 def test_to_grpc_metadata_respects_explicit_agent_override(monkeypatch):
@@ -84,5 +106,26 @@ def test_to_grpc_metadata_respects_explicit_agent_override(monkeypatch):
     )
     _, overridden_val = overridden.to_grpc_metadata()
     assert (
-        overridden_val == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 agent/custom_daemon"
+        overridden_val
+        == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 agent-name/custom_daemon"
+    )
+
+
+def test_to_grpc_metadata_respects_subclass_to_user_agent_override(monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+
+    class CustomClientInfo(client_info.ClientInfo):
+        def to_user_agent(self):
+            return f"{super().to_user_agent()} custom-token/1.0"
+
+    info = CustomClientInfo(
+        python_version="3.11.0",
+        grpc_version="1.60.0",
+        api_core_version="2.19.0",
+    )
+    key, value = info.to_grpc_metadata()
+    assert key == "x-goog-api-client"
+    assert (
+        value
+        == "gl-python/3.11.0 grpc/1.60.0 gax/2.19.0 agent-name/claude_code custom-token/1.0"
     )

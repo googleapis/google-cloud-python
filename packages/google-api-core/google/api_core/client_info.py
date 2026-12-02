@@ -62,11 +62,17 @@ class ClientInfo(object):
             dependencies used for REST transport.
         protobuf_runtime_version (Optional[str]): The protobuf runtime version.
         agent (Optional[str]): The AI agent identifier, if running inside an
-            agentic environment. When ``None``, automatically detects ambient
-            AI agent environment variables via
+            agentic environment. ``None`` enables automatic detection of
+            ambient AI agent environment variables via
             :func:`google.api_core.agents.detect_ai_agent`. Pass ``""`` to
-            explicitly suppress ambient AI agent detection.
+            explicitly suppress ambient AI agent detection, or a non-empty
+            string to pin a sanitized custom agent identifier.
     """
+
+    # Class-level defaults keep instances unpickled from older google-api-core
+    # versions and subclasses skipping super().__init__() backward compatible.
+    _agent: Optional[str] = None
+    _agent_explicit: bool = False
 
     def __init__(
         self,
@@ -88,47 +94,61 @@ class ClientInfo(object):
         self.user_agent = user_agent
         self.rest_version = rest_version
         self.protobuf_runtime_version = protobuf_runtime_version
-        self._agent_explicit = agent is not None
-        self.agent = (
-            agents.sanitize_agent_name(agent)
-            if self._agent_explicit
-            else agents.detect_ai_agent()
-        )
-        self._initial_agent = self.agent
+        self.agent = agent
 
-    def _format_user_agent(self, agent: Optional[str]) -> str:
-        """Formats the user-agent string using the provided agent token."""
-        # Note: the order here is important as the internal metrics system
-        # expects these items to be in specific locations.
-        ua = ""
+    @property
+    def agent(self) -> Optional[str]:
+        """Optional[str]: The AI agent identifier for telemetry headers.
 
-        if self.user_agent is not None:
-            ua += "{user_agent} "
+        When set to ``None`` (the default), auto-detects ambient AI agent
+        environment variables via
+        :func:`google.api_core.agents.detect_ai_agent`. Setting ``agent`` to
+        ``""`` explicitly suppresses auto-detection; setting it to any other
+        string sanitizes and pins that value; setting it back to ``None``
+        re-enables auto-detection.
+        """
+        return self._agent if self._agent_explicit else agents.detect_ai_agent()
 
-        ua += "gl-python/{python_version} "
-
-        if self.grpc_version is not None:
-            ua += "grpc/{grpc_version} "
-
-        if self.rest_version is not None:
-            ua += "rest/{rest_version} "
-
-        ua += "gax/{api_core_version} "
-
-        if self.gapic_version is not None:
-            ua += "gapic/{gapic_version} "
-
-        if self.client_library_version is not None:
-            ua += "gccl/{client_library_version} "
-
-        if self.protobuf_runtime_version is not None:
-            ua += "pb/{protobuf_runtime_version} "
-
-        if agent:
-            ua += "agent/{resolved_agent} "
-
-        return ua.format(**self.__dict__, resolved_agent=agent).strip()
+    @agent.setter
+    def agent(self, value: Optional[str]) -> None:
+        if value is not None:
+            self._agent_explicit = True
+            self._agent = agents.sanitize_agent_name(value)
+        else:
+            self._agent_explicit = False
+            self._agent = None
 
     def to_user_agent(self):
         """Returns the user-agent string for this client info."""
-        return self._format_user_agent(self.agent)
+
+        # Note: the order here is important as the internal metrics system
+        # expects these items to be in specific locations.
+        parts: list[str] = []
+
+        if self.user_agent is not None:
+            parts.append(f"{self.user_agent}")
+
+        parts.append(f"gl-python/{self.python_version}")
+
+        if self.grpc_version is not None:
+            parts.append(f"grpc/{self.grpc_version}")
+
+        if self.rest_version is not None:
+            parts.append(f"rest/{self.rest_version}")
+
+        parts.append(f"gax/{self.api_core_version}")
+
+        if self.gapic_version is not None:
+            parts.append(f"gapic/{self.gapic_version}")
+
+        if self.client_library_version is not None:
+            parts.append(f"gccl/{self.client_library_version}")
+
+        if self.protobuf_runtime_version is not None:
+            parts.append(f"pb/{self.protobuf_runtime_version}")
+
+        agent = self.agent
+        if agent:
+            parts.append(f"agent-name/{agent}")
+
+        return " ".join(parts).strip()

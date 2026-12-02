@@ -35,7 +35,6 @@ def test_detect_ai_agent_none():
         ("CLAUDECODE", "1", "claude_code"),
         ("CLAUDE_CODE", "true", "claude_code"),
         ("CURSOR_AGENT", "1", "cursor"),
-        ("CURSOR_TRACE_ID", "trace-123", "cursor"),
         ("CURSOR_EXTENSION_HOST_ROLE", "agent-exec", "cursor"),
         ("GEMINI_CLI", "1", "gemini_cli"),
         ("CODEX_SANDBOX", "seatbelt", "codex_cli"),
@@ -48,8 +47,6 @@ def test_detect_ai_agent_none():
         ("KIRO_AGENT_PATH", "/usr/local/bin/kiro", "kiro"),
         ("COPILOT_MODEL", "gpt-4o", "github_copilot"),
         ("COPILOT_ALLOW_ALL", "true", "github_copilot"),
-        ("COPILOT_GITHUB_TOKEN", "ghu_token123", "github_copilot"),
-        ("REPL_ID", "repl-123", "replit"),
         ("AUGMENT_AGENT", "1", "augment"),
     ],
 )
@@ -63,34 +60,39 @@ def test_detect_ai_agent_known_variables(monkeypatch, env_var, env_value, expect
 @pytest.mark.parametrize(
     ("env_var", "env_value"),
     [
+        # General IDE/workspace/credential env vars that can be set in human or CI shells
+        ("CURSOR_TRACE_ID", "trace-123"),
+        ("COPILOT_GITHUB_TOKEN", "ghu_token123"),
+        ("REPL_ID", "repl-123"),
+    ],
+)
+def test_detect_ai_agent_ignores_non_agent_session_variables(
+    monkeypatch, env_var, env_value
+):
+    monkeypatch.setenv(env_var, env_value)
+    assert agents.detect_ai_agent() is None
+
+
+@pytest.mark.parametrize(
+    ("env_var", "env_value"),
+    [
         ("AI_AGENT", ""),
         ("AI_AGENT", "   "),
         ("AI_AGENT", "!@#$%^&*()"),
         ("AI_AGENT", "0"),
         ("AI_AGENT", "false"),
         ("AI_AGENT", "FALSE"),
-        ("AI_AGENT", "off"),
-        ("ANTIGRAVITY_AGENT", "0"),
-        ("ANTIGRAVITY_AGENT", "false"),
         ("CLAUDECODE", ""),
         ("CLAUDECODE", "   "),
         ("CLAUDECODE", "0"),
         ("CLAUDECODE", "false"),
-        ("CURSOR_AGENT", "0"),
-        ("CURSOR_AGENT", "false"),
-        ("CURSOR_AGENT", "off"),
-        ("CURSOR_AGENT", "no"),
+        ("CLAUDECODE", "f"),
+        ("CLAUDECODE", "no"),
+        ("CLAUDECODE", "n"),
+        ("CLAUDECODE", "off"),
         ("CURSOR_EXTENSION_HOST_ROLE", ""),
         ("CURSOR_EXTENSION_HOST_ROLE", "   "),
         ("CURSOR_EXTENSION_HOST_ROLE", "extension-host"),
-        ("GEMINI_CLI", "0"),
-        ("GEMINI_CLI", "false"),
-        ("CODEX_CI", "0"),
-        ("CODEX_CI", "false"),
-        ("CLINE_ACTIVE", "false"),
-        ("CLINE_ACTIVE", "0"),
-        ("COPILOT_ALLOW_ALL", "false"),
-        ("COPILOT_ALLOW_ALL", "0"),
     ],
 )
 def test_detect_ai_agent_ignores_empty_falsy_or_non_matching_values(
@@ -170,7 +172,10 @@ def test_sanitize_agent_name(raw, expected):
         ("GOOGLE_CLOUD_DISABLE_METRICS", "true"),
         ("GOOGLE_CLOUD_DISABLE_METRICS", "TRUE"),
         ("GOOGLE_CLOUD_DISABLE_METRICS", "1"),
+        ("GOOGLE_CLOUD_DISABLE_METRICS", "t"),
         ("GOOGLE_CLOUD_DISABLE_METRICS", "yes"),
+        ("GOOGLE_CLOUD_DISABLE_METRICS", "y"),
+        ("GOOGLE_CLOUD_DISABLE_METRICS", "on"),
         ("CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "true"),
         ("CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "True"),
         ("CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "1"),

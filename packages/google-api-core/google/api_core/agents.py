@@ -15,12 +15,14 @@
 
 """Helpers for detecting AI agents from ambient environment variables.
 
-Environment-variable detection identifies agent-originated execution contexts
-at client initialization time. Users and long-lived daemons can suppress
-detection by setting ``GOOGLE_CLOUD_DISABLE_METRICS=true`` or
+Environment-variable detection identifies agent-originated execution contexts.
+Users and long-lived daemons can suppress detection by setting
+``GOOGLE_CLOUD_DISABLE_METRICS=true`` or
 ``CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true``, unsetting or setting the
 inherited marker variable to an empty/falsy value (``""``, ``"0"``,
-``"false"``), or passing ``ClientInfo(agent="")``.
+``"false"``), or passing ``ClientInfo(agent="")`` (use
+``google.api_core.gapic_v1.client_info.ClientInfo(agent="")`` for GAPIC
+clients).
 """
 
 import os
@@ -37,41 +39,59 @@ _METRICS_OPT_OUT_ENV_VARS = (
     "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING",
 )
 
-# Evaluated in fixed priority order during client construction.
+# Evaluated in fixed priority order.
 # Tuple structure: (ENV_VAR, OPTIONAL_ASSERTED_VALUE, OPTIONAL_CANONICAL_TOKEN)
 # - If OPTIONAL_ASSERTED_VALUE is None, any non-empty, non-falsy string matches.
 # - If OPTIONAL_CANONICAL_TOKEN is None, the sanitized env var value is used.
+# Each entry must specifically indicate an AI agent execution context rather
+# than a general human IDE/workspace shell or user auth credential.
 AI_AGENTS: tuple[tuple[str, Optional[str], Optional[str]], ...] = (
+    # Explicit override set by agent runtimes or wrappers to name the active agent.
     ("AI_AGENT", None, None),
+    # Set by Antigravity in shells spawned by its agent tool runner.
     ("ANTIGRAVITY_AGENT", None, "antigravity"),
+    # Set by Claude Code in subprocesses spawned by its Bash/tool executor.
     ("CLAUDECODE", None, "claude_code"),
+    # Alternate marker set by Claude Code agent executions.
     ("CLAUDE_CODE", None, "claude_code"),
+    # Set by Cursor specifically in shells launched by Cursor Agent.
     ("CURSOR_AGENT", None, "cursor"),
-    ("CURSOR_TRACE_ID", None, "cursor"),
+    # Set to "agent-exec" by Cursor's agent execution extension host; other roles are ignored.
     ("CURSOR_EXTENSION_HOST_ROLE", "agent-exec", "cursor"),
+    # Set by Gemini CLI in subprocesses spawned by its tool executor.
     ("GEMINI_CLI", None, "gemini_cli"),
+    # Set by OpenAI Codex CLI when running commands inside its agent sandbox.
     ("CODEX_SANDBOX", None, "codex_cli"),
+    # Set by OpenAI Codex CLI in non-interactive / CI agent execution sessions.
     ("CODEX_CI", None, "codex_cli"),
+    # Set by OpenAI Codex CLI to identify the active agent execution thread.
     ("CODEX_THREAD_ID", None, "codex_cli"),
+    # Set by Cline while an autonomous agent task is actively executing commands.
     ("CLINE_ACTIVE", None, "cline"),
+    # Set by OpenCode in agent-executed subprocesses.
     ("OPENCODE", None, "open_code"),
+    # Set by OpenCode to identify the active agent client runtime.
     ("OPENCODE_CLIENT", None, "open_code"),
+    # Set by Android Studio's AI agent when executing tool commands.
     ("ANDROID_STUDIO_AGENT", None, "android_studio_agent"),
+    # Set by Kiro in shells spawned by its agent runtime.
     ("KIRO_AGENT_PATH", None, "kiro"),
+    # Set by GitHub Copilot CLI agent sessions to indicate the active model.
     ("COPILOT_MODEL", None, "github_copilot"),
+    # Set by GitHub Copilot CLI when running in autonomous tool-approval mode.
     ("COPILOT_ALLOW_ALL", None, "github_copilot"),
-    ("COPILOT_GITHUB_TOKEN", None, "github_copilot"),
-    ("REPL_ID", None, "replit"),
+    # Set by Augment Code in shells spawned by its agent tool runner.
     ("AUGMENT_AGENT", None, "augment"),
 )
 
 
 def _is_usage_reporting_disabled() -> bool:
     """Returns True if the user has opted out of metrics/usage reporting."""
-    return any(
-        os.environ.get(env_var, "").strip().lower() in _TRUTHY_ENV_VALUES
-        for env_var in _METRICS_OPT_OUT_ENV_VARS
-    )
+    for env_var in _METRICS_OPT_OUT_ENV_VARS:
+        val = os.environ.get(env_var)
+        if val is not None and val.strip().lower() in _TRUTHY_ENV_VALUES:
+            return True
+    return False
 
 
 def sanitize_agent_name(value: str) -> Optional[str]:
