@@ -77,6 +77,12 @@ class Credentials(
 
     @_helpers.copy_docstring(credentials_async.Credentials)
     async def refresh(self, request):
+        # Use the same self-signed JWT refresh path as sync credentials before
+        # falling back to the OAuth 2.0 assertion grant. This is synchronous
+        # because jwt.Credentials.refresh() only signs locally and performs no I/O.
+        if self._try_refresh_self_signed_jwt(request):
+            return
+
         assertion = self._make_authorization_grant_assertion()
         access_token, expiry, _ = await _client_async.jwt_grant(
             request, self._token_uri, assertion
