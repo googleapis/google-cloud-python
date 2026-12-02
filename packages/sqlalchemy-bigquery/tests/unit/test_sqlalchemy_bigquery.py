@@ -305,20 +305,22 @@ _TENANT_A_CREDENTIALS_BASE64 = base64.b64encode(
 @pytest.mark.parametrize(
     "dialect_kwargs,url_str",
     [
-        (
+        pytest.param(
             {"credentials_info": _TENANT_A_CREDENTIALS_INFO},
             "bigquery:///tenant_dataset",
+            id="credentials_info",
         ),
-        (
+        pytest.param(
             {"credentials_path": "path/to/tenant-key.json"},
             "bigquery:///tenant_dataset",
+            id="credentials_path",
         ),
-        (
+        pytest.param(
             {},
             f"bigquery:///tenant_dataset?credentials_base64={_TENANT_A_CREDENTIALS_BASE64}",
+            id="credentials_base64",
         ),
     ],
-    ids=["credentials_info", "credentials_path", "credentials_base64"],
 )
 def test_create_connect_args_uses_explicit_credentials_project_for_default_dataset(
     monkeypatch, dialect_kwargs, url_str
