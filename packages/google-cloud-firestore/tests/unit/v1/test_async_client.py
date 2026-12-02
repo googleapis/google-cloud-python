@@ -426,6 +426,36 @@ def test_asyncclient_sync_copy():
     assert client._to_sync_copy() is client._to_sync_copy()
 
 
+@pytest.mark.parametrize(
+    "client_options,expected_target",
+    [
+        (None, "firestore.tpc.test"),
+        ({}, "firestore.tpc.test"),
+        ({"api_endpoint": "custom.endpoint.test:443"}, "custom.endpoint.test:443"),
+        ({"universe_domain": "tpc.test"}, "firestore.tpc.test"),
+    ],
+)
+def test_asyncclient_sync_copy_preserves_universe_domain(
+    client_options, expected_target
+):
+    creds = _make_credentials()
+    creds.universe_domain = "tpc.test"
+    with mock.patch.dict(
+        "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "tpc.test"}, clear=True
+    ):
+        async_client = _make_async_client(
+            project=PROJECT, credentials=creds, client_options=client_options
+        )
+
+    with mock.patch.dict("os.environ", {}, clear=True):
+        sync_client = async_client._to_sync_copy()
+
+    assert sync_client.universe_domain == "tpc.test"
+    assert sync_client._target == expected_target
+    if client_options == {"api_endpoint": "custom.endpoint.test:443"}:
+        assert async_client._client_options.universe_domain is None
+
+
 @pytest.mark.asyncio
 async def test_asyncclient_recursive_delete():
     from google.cloud.firestore_v1.types import document, firestore

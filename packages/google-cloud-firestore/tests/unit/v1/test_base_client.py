@@ -561,6 +561,22 @@ def test_validate_credentials_universe_aio_anonymous():
     _validate_credentials_universe("tpc.test", aio_credentials.AnonymousCredentials())
 
 
+def test_validate_credentials_universe_none_domain_raises():
+    import unittest.mock
+
+    from google.api_core import universe
+
+    from google.cloud.firestore_v1._helpers import _validate_credentials_universe
+
+    creds = _make_credentials()
+    creds.universe_domain = None
+    with pytest.raises(universe.UniverseMismatchError):
+        _validate_credentials_universe("tpc.test", creds)
+
+    _validate_credentials_universe("tpc.test", unittest.mock.Mock())
+    _validate_credentials_universe("tpc.test", mock.Mock())
+
+
 def test_validate_credentials_universe_missing_cache_flag():
     from google.auth import compute_engine
 

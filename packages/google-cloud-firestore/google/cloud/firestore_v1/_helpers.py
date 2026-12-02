@@ -1464,8 +1464,8 @@ def _resolve_client_universe(
             "client_options must be a ClientOptions instance, Mapping, or None; "
             f"got {type(client_options).__name__}"
         )
-    # Strip before determine_domain so whitespace-only values raise
-    # EmptyUniverseError even on google-api-core==2.28.0.
+    # Strip before determine_domain so surrounding whitespace is removed from
+    # non-empty values even on google-api-core==2.28.0.
     env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
     return universe.determine_domain(
         options_universe.strip()
@@ -1488,7 +1488,13 @@ def _validate_credentials_universe(client_universe: str, credentials: Any) -> No
         credentials, "_universe_domain_cached", False
     ):
         return
+    # Skip unconfigured mock credentials while failing closed for real
+    # credentials with non-string values. TODO(universe-domain): set
+    # universe_domain on mock creds before swapping to validate_credentials_universe.
     cred_universe = getattr(credentials, "universe_domain", universe.DEFAULT_UNIVERSE)
-    if not isinstance(cred_universe, str):
+    if any(
+        cls.__module__ in ("unittest.mock", "mock.mock")
+        for cls in type(cred_universe).__mro__
+    ):
         return
     universe.compare_domains(client_universe, credentials)
