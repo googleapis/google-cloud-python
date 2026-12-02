@@ -15,6 +15,7 @@ import base64
 import datetime
 import json
 import re
+import sys
 from unittest import mock
 
 import pytest  # type: ignore
@@ -29,7 +30,7 @@ from google.auth import (
     transport,
 )
 from google.auth.compute_engine import credentials
-from google.auth.transport import requests
+from google.auth.transport import _http_client, requests
 
 SAMPLE_ID_TOKEN_EXP = 1584393400
 
@@ -1674,3 +1675,205 @@ class TestIDTokenCredentials(object):
                     use_metadata_identity_endpoint=False,
                     bind_id_token=bind_id_token,
                 )
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_metadata_mode_lazy_and_cached(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+        assert not cred._universe_domain_cached
+        get_universe_domain.assert_not_called()
+
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain_cached
+        get_universe_domain.assert_called_once()
+
+        # Subsequent access uses the cached value.
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "status,body,expected",
+        [
+            (200, "example.com", "example.com"),
+            (404, "", "googleapis.com"),
+            (200, "", "googleapis.com"),
+        ],
+    )
+    @responses.activate
+    def test_universe_domain_metadata_mode_http(self, status, body, expected):
+        responses.add(
+            responses.GET,
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            "service-accounts/default/?recursive=true",
+            status=200,
+            content_type="application/json",
+            json={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+        )
+        responses.add(
+            responses.GET,
+            "http://metadata.google.internal/computeMetadata/v1/universe/"
+            "universe-domain",
+            status=status,
+            content_type="text/plain",
+            body=body,
+        )
+
+        cred = credentials.IDTokenCredentials(
+            requests.Request(), "audience", use_metadata_identity_endpoint=True
+        )
+        assert len(responses.calls) == 1
+
+        assert cred.universe_domain == expected
+        assert cred.universe_domain == expected
+        assert len(responses.calls) == 2
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        side_effect=[exceptions.TransportError("mds error"), FAKE_UNIVERSE_DOMAIN],
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_metadata_mode_transport_error_not_cached(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+
+        with pytest.raises(exceptions.TransportError, match="mds error"):
+            _ = cred.universe_domain
+
+        assert not cred._universe_domain_cached
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain_cached
+        assert get_universe_domain.call_count == 2
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_metadata_mode_http_client_fallback(
+        self, get_service_account_info, get_universe_domain, monkeypatch
+    ):
+        monkeypatch.setitem(sys.modules, "google.auth.transport.requests", None)
+        monkeypatch.delattr(transport, "requests", raising=False)
+
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+        assert isinstance(get_universe_domain.call_args[0][0], _http_client.Request)
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_preserved_across_copy_in_metadata_mode(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+
+        # Copying before resolution does not trigger a metadata lookup.
+        uncached_copy = cred.with_target_audience("new_audience")
+        assert not uncached_copy._universe_domain_cached
+        get_universe_domain.assert_not_called()
+
+        # Resolving on the original caches the value for subsequent copies.
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+
+        audience_copy = cred.with_target_audience("new_audience")
+        quota_copy = cred.with_quota_project("project-foo")
+        assert audience_copy._universe_domain_cached
+        assert audience_copy.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert quota_copy._universe_domain_cached
+        assert quota_copy.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+
+        # Uncached copy still resolves lazily on access.
+        assert uncached_copy.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert get_universe_domain.call_count == 2
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_unpickled_missing_cached_attr(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+        # Simulate credentials unpickled from an older version.
+        del cred._universe_domain_cached
+        del cred._universe_domain
+
+        copied = cred.with_target_audience("new_audience")
+        assert not copied._universe_domain_cached
+        get_universe_domain.assert_not_called()
+
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain_cached
+        get_universe_domain.assert_called_once()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+    )
+    def test_universe_domain_non_metadata_mode_does_not_query_mds(
+        self, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            request=mock.create_autospec(transport.Request, instance=True),
+            signer=mock.Mock(),
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            target_audience="https://audience.com",
+            use_metadata_identity_endpoint=False,
+        )
+
+        assert cred.universe_domain == "googleapis.com"
+        get_universe_domain.assert_not_called()
+
+        # Missing _universe_domain (older pickled instance) still falls back safely.
+        del cred._universe_domain
+        assert cred.universe_domain == "googleapis.com"
+        get_universe_domain.assert_not_called()
