@@ -41,13 +41,17 @@ DEFAULT_UNIVERSE_DOMAIN = _helpers.DEFAULT_UNIVERSE_DOMAIN
 
 def _get_explicit_universe_domain(creds):
     """Returns the explicitly configured universe domain from creds, or None."""
-    # Read public universe_domain first so lazy credentials (such as Compute
-    # Engine) resolve metadata before we inspect _universe_domain.
+    # Unlike _universe_domain (which is None when omitted), the public
+    # universe_domain property always falls back to DEFAULT_UNIVERSE_DOMAIN.
+    # Read universe_domain first so lazy credentials (such as Compute Engine)
+    # resolve metadata and any non-default universe is returned directly; then
+    # check _universe_domain to distinguish an explicit default universe from
+    # an omitted one.
     universe_domain = getattr(creds, "universe_domain", DEFAULT_UNIVERSE_DOMAIN)
-    if universe_domain and universe_domain != DEFAULT_UNIVERSE_DOMAIN:
-        return universe_domain
+    if universe_domain != DEFAULT_UNIVERSE_DOMAIN:
+        return universe_domain or None
     if isinstance(creds, Credentials):
-        return getattr(creds, "_universe_domain", None)
+        return getattr(creds, "_universe_domain", None) or None
     return None
 
 
@@ -157,7 +161,14 @@ class Credentials(_BaseCredentials):
 
     @property
     def universe_domain(self):
-        """The universe domain value."""
+        """The universe domain value.
+
+        Defaults to :data:`DEFAULT_UNIVERSE_DOMAIN` when
+        ``_universe_domain`` is ``None`` (omitted). Subclasses that override
+        this property should still populate ``_universe_domain`` so callers
+        such as Regional Access Boundary lookup can distinguish an explicitly
+        configured default universe from an omitted one.
+        """
         return getattr(self, "_universe_domain", None) or DEFAULT_UNIVERSE_DOMAIN
 
     def get_cred_info(self):
@@ -518,15 +529,8 @@ class CredentialsWithRegionalAccessBoundary(Credentials):
             return False
 
         # Skip unless the universe domain is explicitly confirmed to be
-        # googleapis.com. Checking self.universe_domain first lets lazy
-        # subclasses (such as Compute Engine) resolve metadata before we
-        # inspect _universe_domain.
-        if self.universe_domain != DEFAULT_UNIVERSE_DOMAIN:
-            return False
-        if getattr(self, "_universe_domain", None) != DEFAULT_UNIVERSE_DOMAIN:
-            return False
-
-        return True
+        # googleapis.com.
+        return _get_explicit_universe_domain(self) == DEFAULT_UNIVERSE_DOMAIN
 
     def apply(self, headers, token=None):
         """Apply the token to the authentication header."""

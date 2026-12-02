@@ -487,3 +487,25 @@ def test_rab_lookup_skipped_for_unpickled_credentials_without_universe_domain(
 
     assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
     assert creds._is_regional_access_boundary_lookup_required() is False
+
+
+def test_get_explicit_universe_domain_avoids_empty_strings():
+    creds = CredentialsImpl()
+    creds._universe_domain = ""
+
+    assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert credentials._get_explicit_universe_domain(creds) is None
+
+
+def test_get_explicit_universe_domain_non_credentials_objects():
+    non_default = mock.Mock(universe_domain="custom.example.com")
+    default_only = mock.Mock(universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN)
+    empty_str = mock.Mock(universe_domain="")
+    no_attr = object()
+
+    assert (
+        credentials._get_explicit_universe_domain(non_default) == "custom.example.com"
+    )
+    assert credentials._get_explicit_universe_domain(default_only) is None
+    assert credentials._get_explicit_universe_domain(empty_str) is None
+    assert credentials._get_explicit_universe_domain(no_attr) is None
