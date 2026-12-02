@@ -43,14 +43,15 @@ def _run_cleanup(monkeypatch, instances, table_client, inst_client=None):
         mock.patch(
             "tests.system.utils.admin_v2.BigtableTableAdminClient",
             return_value=table_client,
-        ),
+        ) as table_client_cls,
     ):
         clear_stale_instances("p", older_than_days=1)
-    return inst_client
+    return inst_client, table_client_cls
 
 
 def test_deletes_backups_before_stale_instance(monkeypatch):
     stale = _make_instance("g-c-p-stale-1", 2)
+    stale2 = _make_instance("g-c-p-stale-2", 2)
     backups = []
     for idx in (1, 2, 3):
         b = mock.MagicMock()
@@ -59,7 +60,9 @@ def test_deletes_backups_before_stale_instance(monkeypatch):
 
     order = []
     inst_client = mock.MagicMock()
-    inst_client.delete_instance.side_effect = lambda name: order.append("instance")
+    inst_client.delete_instance.side_effect = lambda name: order.append(
+        name.rsplit("/", 1)[-1]
+    )
 
     def _del_backup(name):
         order.append(name.rsplit("/", 1)[-1])
@@ -69,13 +72,19 @@ def test_deletes_backups_before_stale_instance(monkeypatch):
             raise RuntimeError("transient")
 
     table_client = mock.MagicMock()
-    table_client.list_backups.return_value = backups
+    table_client.list_backups.side_effect = [backups, []]
     table_client.delete_backup.side_effect = _del_backup
 
-    _run_cleanup(monkeypatch, [stale], table_client, inst_client)
+    _, table_client_cls = _run_cleanup(
+        monkeypatch, [stale, stale2], table_client, inst_client
+    )
 
-    table_client.list_backups.assert_called_once_with(parent=f"{stale.name}/clusters/-")
-    assert order == ["b1", "b2", "b3", "instance"]
+    table_client_cls.assert_called_once_with(client_options={"quota_project_id": "p"})
+    assert table_client.list_backups.call_args_list == [
+        mock.call(parent=f"{stale.name}/clusters/-"),
+        mock.call(parent=f"{stale2.name}/clusters/-"),
+    ]
+    assert order == ["b1", "b2", "b3", "g-c-p-stale-1", "g-c-p-stale-2"]
 
 
 def test_continues_deleting_instance_when_list_backups_fails(monkeypatch):
@@ -83,5 +92,6 @@ def test_continues_deleting_instance_when_list_backups_fails(monkeypatch):
     table_client = mock.MagicMock()
     table_client.list_backups.side_effect = RuntimeError("list failed")
 
-    inst_client = _run_cleanup(monkeypatch, [stale], table_client)
+    inst_client, _ = _run_cleanup(monkeypatch, [stale], table_client)
+    table_client.list_backups.assert_called_once_with(parent=f"{stale.name}/clusters/-")
     inst_client.delete_instance.assert_called_once_with(name=stale.name)
