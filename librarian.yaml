@@ -315,6 +315,13 @@ libraries:
         google/cloud/agentregistry/v1:
           - proto-plus-deps=google.cloud.apphub.v1
       default_version: v1
+  - name: google-cloud-agentregistryendpoint
+    version: 0.0.0
+    apis:
+      - path: google/cloud/agentregistryendpoint/v1
+    copyright_year: "2026"
+    python:
+      default_version: v1
   - name: google-cloud-alloydb
     version: 0.11.4
     apis:
