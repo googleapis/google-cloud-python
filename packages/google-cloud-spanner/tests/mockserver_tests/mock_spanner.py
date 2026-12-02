@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from concurrent import futures
 from dataclasses import dataclass
 from threading import Lock
+from typing import Any
 
 import grpc
 from google.protobuf import empty_pb2
@@ -25,15 +26,20 @@ from google.protobuf.struct_pb2 import Value
 from google.rpc.code_pb2 import OK
 from grpc_status.rpc_status import _Status
 
-import google.cloud.spanner_v1.testing.spanner_database_admin_pb2_grpc as database_admin_grpc
-import google.cloud.spanner_v1.testing.spanner_pb2_grpc as spanner_grpc
 import google.cloud.spanner_v1.types.commit_response as commit
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.spanner as spanner
 import google.cloud.spanner_v1.types.transaction as transaction
-from google.cloud.spanner_v1.testing.mock_database_admin import DatabaseAdminServicer
+import tests.mockserver_tests.spanner_database_admin_pb2_grpc as database_admin_grpc
+import tests.mockserver_tests.spanner_pb2_grpc as spanner_grpc
+from google.cloud.spanner_v1.request_id_header import parse_request_id
 from google.cloud.spanner_v1.types.result_set import ResultSetMetadata
 from google.cloud.spanner_v1.types.transaction import TransactionOptions
+from tests._interceptors import (
+    _extract_request_id_from_metadata,
+    _normalize_method_name,
+)
+from tests.mockserver_tests.mock_database_admin import DatabaseAdminServicer
 
 
 @dataclass
@@ -631,9 +637,59 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
             yield result
 
 
-def start_mock_server() -> (grpc.Server, SpannerServicer, DatabaseAdminServicer, int):
-    # Create a gRPC server.
-    spanner_server = grpc.server(futures.ThreadPoolExecutor(max_workers=10))
+class _RequestIDHeaderValidationServerInterceptor(grpc.ServerInterceptor):
+    """Server interceptor validating x-goog-spanner-request-id on Spanner RPCs."""
+
+    _ABORT_HANDLER_FACTORIES = {
+        (False, False): grpc.unary_unary_rpc_method_handler,
+        (False, True): grpc.unary_stream_rpc_method_handler,
+        (True, False): grpc.stream_unary_rpc_method_handler,
+        (True, True): grpc.stream_stream_rpc_method_handler,
+    }
+
+    @classmethod
+    def _abort_handler(
+        cls, handler: grpc.RpcMethodHandler, message: str
+    ) -> grpc.RpcMethodHandler:
+        def abort_call(_request, context):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, message)
+
+        # Match the target RPC's streaming cardinality so gRPC surfaces the
+        # INVALID_ARGUMENT status cleanly instead of a response-type mismatch.
+        factory = cls._ABORT_HANDLER_FACTORIES[
+            (handler.request_streaming, handler.response_streaming)
+        ]
+        return factory(abort_call)
+
+    def intercept_service(
+        self, continuation: Any, handler_call_details: Any
+    ) -> grpc.RpcMethodHandler | None:
+        # Resolve the target handler first so unimplemented RPCs return gRPC's
+        # standard UNIMPLEMENTED status instead of failing header validation.
+        handler = continuation(handler_call_details)
+        if handler is None:
+            return None
+        method = _normalize_method_name(handler_call_details.method)
+        if method.startswith("/google.spanner.v1.Spanner/"):
+            try:
+                request_id = _extract_request_id_from_metadata(
+                    method, handler_call_details.invocation_metadata
+                )
+                parse_request_id(request_id)
+            except ValueError as error:
+                return self._abort_handler(handler, str(error))
+        return handler
+
+
+def start_mock_server() -> tuple[
+    grpc.Server, SpannerServicer, DatabaseAdminServicer, int
+]:
+    # Create a gRPC server that enforces valid x-goog-spanner-request-id
+    # headers on all Spanner data-plane RPCs across both sync and async tests.
+    spanner_server = grpc.server(
+        futures.ThreadPoolExecutor(max_workers=10),
+        interceptors=[_RequestIDHeaderValidationServerInterceptor()],
+    )
 
     # Add the Spanner services to the gRPC server.
     spanner_servicer = SpannerServicer()

@@ -595,6 +595,76 @@ class TestInstance(unittest.TestCase):
         self.assertIs(database.database_role, DATABASE_ROLE)
         self.assertIs(database._proto_descriptors, proto_descriptors)
 
+    def test_database_factory_enable_interceptors_in_tests_deprecated(self):
+        import warnings
+
+        from google.cloud.spanner_v1.database import Database
+
+        client = _Client(self.PROJECT)
+        instance = self._make_one(self.INSTANCE_ID, client, self.CONFIG_NAME)
+        proto_descriptors = b"descriptors"
+
+        with warnings.catch_warnings(record=True) as recorded_warnings:
+            warnings.simplefilter("always")
+            omitted_database = instance.database("database-id-default")
+            default_database = instance.database(
+                "database-id",
+                enable_interceptors_in_tests=False,
+            )
+        self.assertEqual(
+            [
+                warning
+                for warning in recorded_warnings
+                if issubclass(warning.category, DeprecationWarning)
+            ],
+            [],
+        )
+        self.assertIs(type(omitted_database), Database)
+        self.assertIs(type(default_database), Database)
+        self.assertFalse(hasattr(default_database, "_interceptors"))
+
+        pool = _Pool()
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "enable_interceptors_in_tests is deprecated and is now a no-op.",
+        ) as warning_context:
+            database = instance.database(
+                "database-id-2",
+                (),
+                pool,
+                None,
+                None,
+                None,
+                None,
+                False,
+                True,
+                proto_descriptors,
+            )
+
+        self.assertEqual(warning_context.filename, __file__)
+
+        self.assertIs(type(database), Database)
+        self.assertFalse(hasattr(database, "_interceptors"))
+        self.assertFalse(hasattr(database, "reset"))
+        self.assertEqual(database.database_id, "database-id-2")
+        self.assertEqual(database._proto_descriptors, proto_descriptors)
+        self.assertIs(pool._bound, database)
+
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "enable_interceptors_in_tests is deprecated and is now a no-op.",
+        ) as keyword_warning_context:
+            keyword_database = instance.database(
+                "database-id-3",
+                enable_interceptors_in_tests=True,
+                proto_descriptors=proto_descriptors,
+            )
+
+        self.assertEqual(keyword_warning_context.filename, __file__)
+        self.assertIs(type(keyword_database), Database)
+        self.assertFalse(hasattr(keyword_database, "_interceptors"))
+        self.assertEqual(keyword_database._proto_descriptors, proto_descriptors)
+
     def test_database_factory_pool_database_role(self):
         from google.cloud.spanner_v1.database import Database
 

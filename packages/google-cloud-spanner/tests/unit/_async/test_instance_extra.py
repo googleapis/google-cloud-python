@@ -13,8 +13,10 @@
 # limitations under the License.
 
 import unittest
+import warnings
 from unittest import mock
 
+from google.cloud.spanner_v1._async.database import Database
 from google.cloud.spanner_v1._async.instance import Instance
 
 
@@ -66,15 +68,74 @@ class TestInstanceExtra(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.client.database_admin_api.list_backups.called)
 
     async def test_database(self):
-        # coverage for lines 436-512
         db = await self.instance.database("db-id")
+        self.assertIsInstance(db, Database)
         self.assertEqual(db.database_id, "db-id")
 
-        # test with interceptors
-        from google.cloud.spanner_v1._async.testing.database_test import TestDatabase
+    async def test_database_enable_interceptors_in_tests_deprecated(self):
+        proto_descriptors = b"descriptors"
+        with warnings.catch_warnings(record=True) as recorded_warnings:
+            warnings.simplefilter("always")
+            omitted_database = await self.instance.database("db-id-default")
+            default_database = await self.instance.database(
+                "db-id",
+                enable_interceptors_in_tests=False,
+            )
+        self.assertEqual(
+            [
+                warning
+                for warning in recorded_warnings
+                if issubclass(warning.category, DeprecationWarning)
+            ],
+            [],
+        )
+        self.assertIs(type(omitted_database), Database)
+        self.assertIs(type(default_database), Database)
+        self.assertFalse(hasattr(default_database, "_interceptors"))
 
-        db2 = await self.instance.database("db-id-2", enable_interceptors_in_tests=True)
-        self.assertIsInstance(db2, TestDatabase)
+        pool = mock.MagicMock()
+        pool.database_role = None
+        pool.bind.return_value = None
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "enable_interceptors_in_tests is deprecated and is now a no-op.",
+        ) as warning_context:
+            database = await self.instance.database(
+                "db-id-2",
+                (),
+                pool,
+                None,
+                None,
+                None,
+                None,
+                False,
+                True,
+                proto_descriptors,
+            )
+
+        self.assertEqual(warning_context.filename, __file__)
+
+        self.assertIs(type(database), Database)
+        self.assertFalse(hasattr(database, "_interceptors"))
+        self.assertFalse(hasattr(database, "reset"))
+        self.assertEqual(database.database_id, "db-id-2")
+        self.assertEqual(database._proto_descriptors, proto_descriptors)
+        pool.bind.assert_called_once_with(database)
+
+        with self.assertWarnsRegex(
+            DeprecationWarning,
+            "enable_interceptors_in_tests is deprecated and is now a no-op.",
+        ) as keyword_warning_context:
+            keyword_database = await self.instance.database(
+                "db-id-3",
+                enable_interceptors_in_tests=True,
+                proto_descriptors=proto_descriptors,
+            )
+
+        self.assertEqual(keyword_warning_context.filename, __file__)
+        self.assertIs(type(keyword_database), Database)
+        self.assertFalse(hasattr(keyword_database, "_interceptors"))
+        self.assertEqual(keyword_database._proto_descriptors, proto_descriptors)
 
     async def test_database_pool_database_role(self):
         pool = mock.MagicMock()
