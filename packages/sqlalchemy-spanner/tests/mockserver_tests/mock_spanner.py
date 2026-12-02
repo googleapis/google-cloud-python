@@ -14,6 +14,7 @@
 
 import base64
 import collections.abc
+import datetime
 from concurrent import futures
 from typing import Any
 
@@ -244,7 +245,9 @@ class SpannerServicer(spanner_grpc.SpannerServicer):
         if tx is None:
             raise ValueError(f"Transaction not found: {request.transaction_id}")
         del self.transactions[request.transaction_id]
-        return commit.CommitResponse()
+        return commit.CommitResponse(
+            commit_timestamp=datetime.datetime.now(datetime.timezone.utc)
+        )
 
     def Rollback(self, request, context):
         self._requests.append(request)
