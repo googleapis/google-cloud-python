@@ -37,6 +37,49 @@ class TestConnect(unittest.TestCase):
             mock_create_pool.assert_called_once_with(connection_string)
             mock_pool.create_connection.assert_called_once()
 
+    def test_connect_log_message(self):
+        database = "projects/p/instances/i/databases/d"
+        cases = [
+            (database, database),
+            ("projects/p/instances/i", "projects/p/instances/i"),
+            (f'{database};credentials_json={{"key":"VALUE"}}', database),
+            (f"{database}?credentials=/projects/VALUE.json", database),
+            (f"{database};autocommit=true;client_cert_key=VALUE", database),
+            (f'{database}|credentials_json={{"key":"VALUE"}}', database),
+            (f"{database}|credentials=/databases/value", database),
+            (f"user:VALUE@localhost:9010/{database};usePlainText=true", database),
+            (f"user:p/VALUE@x@localhost:9010/{database}", database),
+            (
+                f"postgresql://user:VALUE@localhost:5432/{database}"
+                "?credentials_json=VALUE",
+                database,
+            ),
+            (
+                "omni.example.com:15000/databases/d;isExperimentalHost=true",
+                "databases/d",
+            ),
+            (f"user:VALUE;x@localhost:9010/{database}", "<unknown>"),
+            (
+                "user:VALUE?x@omni.example.com:15000/;isExperimentalHost=true",
+                "<unknown>",
+            ),
+            ("user:VALUE@localhost:9010/project/p/instance/i", "<unknown>"),
+        ]
+        for connection_string, expected in cases:
+            with (
+                self.subTest(connection_string=connection_string),
+                mock.patch(
+                    "google.cloud.spannerlib.pool.Pool.create_pool"
+                ) as mock_create_pool,
+                self.assertLogs(connection.logger, level="DEBUG") as logs,
+            ):
+                spanner_driver.connect(connection_string)
+
+                mock_create_pool.assert_called_once_with(connection_string)
+                output = "\n".join(logs.output)
+                self.assertNotIn("VALUE", output)
+                self.assertIn(f"Connecting to {expected}", output)
+
 
 class TestConnection(unittest.TestCase):
     def setUp(self):

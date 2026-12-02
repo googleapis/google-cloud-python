@@ -103,6 +103,7 @@ class TestCredentials(object):
             SIGNER, self.SERVICE_ACCOUNT_EMAIL, self.TOKEN_URI, universe_domain=None
         )
         assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert not credentials._always_use_jwt_access
 
     def test_from_service_account_info(self):
         credentials = service_account.Credentials.from_service_account_info(
@@ -718,6 +719,41 @@ class TestCredentials(object):
         with pytest.raises(exceptions.RefreshError) as excinfo:
             credentials.refresh(None)
         assert excinfo.match("domain wide delegation is not supported")
+
+    def test_refresh_unscoped_non_default_universe_domain_requires_self_signed_jwt(
+        self,
+    ):
+        """Unscoped non-default universe refresh raises RefreshError without audience."""
+        credentials = service_account.Credentials(
+            SIGNER,
+            self.SERVICE_ACCOUNT_EMAIL,
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            scopes=None,
+            default_scopes=None,
+            universe_domain=FAKE_UNIVERSE_DOMAIN,
+        )
+        request = mock.create_autospec(transport.Request, instance=True)
+        response = mock.create_autospec(transport.Response, instance=True)
+        response.status = 200
+        response.data = json.dumps(
+            {
+                "access_token": "token",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+            }
+        ).encode("utf-8")
+        request.return_value = response
+
+        assert credentials._always_use_jwt_access
+        assert credentials._jwt_credentials is None
+
+        with pytest.raises(
+            exceptions.RefreshError,
+            match="self-signed JWT credentials could not be created",
+        ):
+            credentials.refresh(request)
+
+        request.assert_not_called()
 
 
 class TestIDTokenCredentials(object):
