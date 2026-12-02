@@ -33,7 +33,7 @@ CUSTOM_UNIVERSE = "apis-tpclp.goog"
 CHILD_UNIVERSE = "child.goog"
 PARENT_ENDPOINT = "custom.endpoint:443"
 CHILD_ENDPOINT = "child.endpoint:443"
-API_KEY = "secret"
+API_KEY = "test-api-key"
 CREDENTIALS_FILE = "creds.json"
 QUOTA_PROJECT_ID = "qp-1"
 
