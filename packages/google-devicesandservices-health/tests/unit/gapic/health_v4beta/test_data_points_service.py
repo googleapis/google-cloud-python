@@ -7564,7 +7564,7 @@ def test_create_data_point_rest_call_success(request_type):
             "notes": "notes_value",
         },
         "menstrual_period": {"interval": {}, "notes": "notes_value"},
-        "ovulation_test": {"sample_time": {}, "result": 1},
+        "ovulation_test": {"sample_time": {}, "result": 1, "test_type": 1},
         "symptoms": {"sample_time": {}, "symptoms": [1]},
         "moods": {"sample_time": {}, "moods": [1], "valences": [1]},
         "skin_temperature_sensors": {
@@ -8119,7 +8119,7 @@ def test_update_data_point_rest_call_success(request_type):
             "notes": "notes_value",
         },
         "menstrual_period": {"interval": {}, "notes": "notes_value"},
-        "ovulation_test": {"sample_time": {}, "result": 1},
+        "ovulation_test": {"sample_time": {}, "result": 1, "test_type": 1},
         "symptoms": {"sample_time": {}, "symptoms": [1]},
         "moods": {"sample_time": {}, "moods": [1], "valences": [1]},
         "skin_temperature_sensors": {

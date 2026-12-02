@@ -194,6 +194,7 @@ from google.apps.chat_v1.types.space_setup import SetUpSpaceRequest
 from google.apps.chat_v1.types.thread_read_state import (
     GetThreadReadStateRequest,
     ThreadReadState,
+    UpdateThreadReadStateRequest,
 )
 from google.apps.chat_v1.types.user import User
 from google.apps.chat_v1.types.widgets import WidgetMarkup
@@ -346,6 +347,7 @@ __all__ = (
     "SetUpSpaceRequest",
     "GetThreadReadStateRequest",
     "ThreadReadState",
+    "UpdateThreadReadStateRequest",
     "User",
     "WidgetMarkup",
 )

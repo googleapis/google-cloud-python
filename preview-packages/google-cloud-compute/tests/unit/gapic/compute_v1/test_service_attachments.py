@@ -4165,6 +4165,7 @@ def test_get_rest_call_success(request_type):
             fingerprint="fingerprint_value",
             id=205,
             kind="kind_value",
+            mode="mode_value",
             name="name_value",
             nat_ips_per_endpoint=2132,
             nat_subnets=["nat_subnets_value"],
@@ -4199,6 +4200,7 @@ def test_get_rest_call_success(request_type):
     assert response.fingerprint == "fingerprint_value"
     assert response.id == 205
     assert response.kind == "kind_value"
+    assert response.mode == "mode_value"
     assert response.name == "name_value"
     assert response.nat_ips_per_endpoint == 2132
     assert response.nat_subnets == ["nat_subnets_value"]
@@ -4478,6 +4480,7 @@ def test_insert_rest_call_success(request_type):
         "id": 205,
         "kind": "kind_value",
         "metadata": {},
+        "mode": "mode_value",
         "name": "name_value",
         "nat_ips_per_endpoint": 2132,
         "nat_subnets": ["nat_subnets_value1", "nat_subnets_value2"],
@@ -4909,6 +4912,7 @@ def test_patch_rest_call_success(request_type):
         "id": 205,
         "kind": "kind_value",
         "metadata": {},
+        "mode": "mode_value",
         "name": "name_value",
         "nat_ips_per_endpoint": 2132,
         "nat_subnets": ["nat_subnets_value1", "nat_subnets_value2"],

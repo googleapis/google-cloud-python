@@ -341,6 +341,25 @@ class _BaseDataformRestTransport(DataformTransport):
             ]
             return http_options
 
+    class _BaseCreateWorkspaceLongRunning:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "workspaceId": "",
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1beta1/{parent=projects/*/locations/*/repositories/*}/workspaces:createLongRunning",
+                    "body": "workspace",
+                },
+            ]
+            return http_options
+
     class _BaseDeleteBranch:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
