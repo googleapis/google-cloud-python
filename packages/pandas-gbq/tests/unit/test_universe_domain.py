@@ -31,10 +31,15 @@ CUSTOM_UNIVERSE = "apis-tpclp.goog"
 TEST_PROJECT = "tpc-proj"
 
 
-def test_gbq_connector_get_client_reuses_supplied_bigquery_client():
+@pytest.fixture
+def anonymous_creds():
+    return auth_credentials.AnonymousCredentials()
+
+
+def test_gbq_connector_get_client_reuses_supplied_bigquery_client(anonymous_creds):
     supplied_client = mock.create_autospec(bigquery_client_lib.Client, instance=True)
     supplied_client.project = TEST_PROJECT
-    supplied_client._credentials = auth_credentials.AnonymousCredentials()
+    supplied_client._credentials = anonymous_creds
     mock.seal(supplied_client)
 
     connector = gbq_connector.GbqConnector(
@@ -48,25 +53,32 @@ def test_gbq_connector_get_client_reuses_supplied_bigquery_client():
 
 
 @pytest.mark.parametrize(
-    "opts",
+    ("opts", "expected_universe"),
     [
         pytest.param(
             client_options_lib.ClientOptions(universe_domain=CUSTOM_UNIVERSE),
+            CUSTOM_UNIVERSE,
             id="client_options_instance",
         ),
-        pytest.param({"universe_domain": CUSTOM_UNIVERSE}, id="dict"),
+        pytest.param(
+            {"universe_domain": CUSTOM_UNIVERSE},
+            CUSTOM_UNIVERSE,
+            id="dict",
+        ),
         pytest.param(
             MappingProxyType({"universe_domain": CUSTOM_UNIVERSE}),
+            CUSTOM_UNIVERSE,
             id="mapping_proxy",
         ),
+        pytest.param({}, None, id="empty_dict"),
     ],
 )
-def test_gbq_connector_forwards_client_options(mock_bigquery_client, opts):
-    fake_creds = auth_credentials.AnonymousCredentials()
-
+def test_gbq_connector_forwards_client_options(
+    mock_bigquery_client, anonymous_creds, opts, expected_universe
+):
     connector = gbq_connector.GbqConnector(
         project_id=TEST_PROJECT,
-        credentials=fake_creds,
+        credentials=anonymous_creds,
         client_options=opts,
     )
     resolved_client = connector.get_client()
@@ -75,16 +87,16 @@ def test_gbq_connector_forwards_client_options(mock_bigquery_client, opts):
     forwarded = mock_bigquery_client.call_args.kwargs["client_options"]
     assert isinstance(forwarded, client_options_lib.ClientOptions)
     assert forwarded is not opts
-    assert forwarded.universe_domain == CUSTOM_UNIVERSE
+    assert forwarded.universe_domain == expected_universe
     assert resolved_client is mock_bigquery_client.return_value
 
 
-def test_gbq_connector_omits_client_options_when_none(mock_bigquery_client):
-    fake_creds = auth_credentials.AnonymousCredentials()
-
+def test_gbq_connector_omits_client_options_when_none(
+    mock_bigquery_client, anonymous_creds
+):
     gbq_connector.GbqConnector(
         project_id=TEST_PROJECT,
-        credentials=fake_creds,
+        credentials=anonymous_creds,
         client_options=None,
     )
 
@@ -92,43 +104,25 @@ def test_gbq_connector_omits_client_options_when_none(mock_bigquery_client):
     assert "client_options" not in mock_bigquery_client.call_args.kwargs
 
 
-def test_gbq_connector_empty_dict_client_options_normalized(mock_bigquery_client):
-    fake_creds = auth_credentials.AnonymousCredentials()
-
-    gbq_connector.GbqConnector(
-        project_id=TEST_PROJECT,
-        credentials=fake_creds,
-        client_options={},
-    )
-
-    mock_bigquery_client.assert_called_once()
-    forwarded = mock_bigquery_client.call_args.kwargs["client_options"]
-    assert isinstance(forwarded, client_options_lib.ClientOptions)
-    assert forwarded.universe_domain is None
-
-
-def test_gbq_connector_invalid_client_options_raises():
-    fake_creds = auth_credentials.AnonymousCredentials()
-
+def test_gbq_connector_invalid_client_options_raises(anonymous_creds):
     with pytest.raises(
         TypeError,
         match="client_options must be a ClientOptions instance, Mapping, or None",
     ):
         gbq_connector.GbqConnector(
             project_id=TEST_PROJECT,
-            credentials=fake_creds,
+            credentials=anonymous_creds,
             client_options="invalid",  # type: ignore[arg-type]
         )
 
 
 def test_gbq_connector_get_client_fallback_forwards_client_options(
-    mock_bigquery_client,
+    mock_bigquery_client, anonymous_creds
 ):
     opts = client_options_lib.ClientOptions(universe_domain=CUSTOM_UNIVERSE)
-    fake_creds = auth_credentials.AnonymousCredentials()
     connector = gbq_connector.GbqConnector(
         project_id=TEST_PROJECT,
-        credentials=fake_creds,
+        credentials=anonymous_creds,
         client_options=opts,
     )
     mock_bigquery_client.reset_mock()
@@ -179,7 +173,7 @@ def test_to_gbq_forwards_client_options(mock_bigquery_client):
 
 
 def test_to_gbq_not_found_threads_client_options_to_table_and_dataset(
-    mock_bigquery_client,
+    mock_bigquery_client, anonymous_creds
 ):
     opts = client_options_lib.ClientOptions(universe_domain=CUSTOM_UNIVERSE)
     df = pd.DataFrame({"a": [1]})
@@ -190,7 +184,7 @@ def test_to_gbq_not_found_threads_client_options_to_table_and_dataset(
         df,
         "ds.tbl",
         project_id=TEST_PROJECT,
-        credentials=auth_credentials.AnonymousCredentials(),
+        credentials=anonymous_creds,
         client_options=opts,
     )
 
