@@ -12,10 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import types
 import unittest
 
+import google.auth.credentials
 import mock
 import pytest
+from google.api_core.client_options import ClientOptions
 
 from google.cloud.storage.retry import (
     DEFAULT_RETRY,
@@ -78,96 +81,125 @@ class Test__get_api_endpoint_override(unittest.TestCase):
         self.assertEqual(override, BASE_URL)
 
 
-class Test__resolve_client_universe(unittest.TestCase):
+_UNIVERSE_DOMAIN_VALUES = [
+    pytest.param("example.com", "example.com", id="plain"),
+    pytest.param("  example.com  ", "example.com", id="padded"),
+    pytest.param("googleapis.com", "googleapis.com", id="default_universe"),
+]
+_EMPTY_UNIVERSE_DOMAIN_VALUES = [
+    pytest.param("", id="empty"),
+    pytest.param("   ", id="whitespace"),
+]
+_CLIENT_OPTIONS_FACTORIES = [
+    pytest.param(
+        lambda value: ClientOptions(universe_domain=value), id="ClientOptions"
+    ),
+    pytest.param(lambda value: {"universe_domain": value}, id="dict"),
+    pytest.param(
+        lambda value: types.MappingProxyType({"universe_domain": value}),
+        id="mappingproxy",
+    ),
+]
+
+
+def _make_signing_credentials(universe_domain):
+    class _SigningCredentials(
+        google.auth.credentials.Credentials, google.auth.credentials.Signing
+    ):
+        pass
+
+    return mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
+
+
+def _make_id_token_credentials():
+    from google.auth import compute_engine
+
+    return compute_engine.IDTokenCredentials(
+        mock.Mock(),
+        "audience",
+        service_account_email="service-account@example.com",
+        signer=mock.Mock(),
+    )
+
+
+def _make_autospec_client():
+    from google.cloud.storage.client import Client
+
+    return mock.create_autospec(Client, instance=True)
+
+
+class Test__resolve_client_universe:
     @staticmethod
     def _call_fut(*args, **kwargs):
         from google.cloud.storage._helpers import _resolve_client_universe
 
         return _resolve_client_universe(*args, **kwargs)
 
-    @staticmethod
-    def _options(universe_domain):
-        import types
-
-        from google.api_core.client_options import ClientOptions
-
-        return (
-            ClientOptions(universe_domain=universe_domain),
-            {"universe_domain": universe_domain},
-            types.MappingProxyType({"universe_domain": universe_domain}),
-        )
-
-    def test_wo_client_options_wo_env_var(self):
+    @pytest.mark.parametrize("args", [(), (None,)], ids=["no_argument", "none"])
+    def test_wo_client_options_wo_env_var(self, args):
         with mock.patch.dict("os.environ", {}, clear=True):
-            self.assertEqual(self._call_fut(), "googleapis.com")
-            self.assertEqual(self._call_fut(None), "googleapis.com")
+            assert self._call_fut(*args) == "googleapis.com"
 
-    def test_w_env_var(self):
-        from google.api_core.client_options import ClientOptions
+    @pytest.mark.parametrize("value, expected", _UNIVERSE_DOMAIN_VALUES)
+    @pytest.mark.parametrize(
+        "client_options",
+        [None, {}, {"api_endpoint": "x"}, ClientOptions()],
+        ids=["none", "empty_dict", "dict_wo_universe_domain", "ClientOptions"],
+    )
+    def test_w_env_var(self, client_options, value, expected):
+        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
 
-        cases = (
-            ("example.com", "example.com"),
-            ("  example.com  ", "example.com"),
-            ("googleapis.com", "googleapis.com"),
-        )
-        for value, expected in cases:
-            environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
-            for client_options in (None, {}, {"api_endpoint": "x"}, ClientOptions()):
-                with self.subTest(value=value, client_options=client_options):
-                    with mock.patch.dict("os.environ", environ, clear=True):
-                        self.assertEqual(self._call_fut(client_options), expected)
+        with mock.patch.dict("os.environ", environ, clear=True):
+            assert self._call_fut(client_options) == expected
 
-    def test_w_client_options(self):
-        cases = (
-            ("example.com", "example.com"),
-            ("  example.com  ", "example.com"),
-            ("googleapis.com", "googleapis.com"),
-        )
-        for value, expected in cases:
-            for client_options in self._options(value):
-                with self.subTest(value=value, client_options=client_options):
-                    with mock.patch.dict("os.environ", {}, clear=True):
-                        self.assertEqual(self._call_fut(client_options), expected)
+    @pytest.mark.parametrize("value, expected", _UNIVERSE_DOMAIN_VALUES)
+    @pytest.mark.parametrize("make_client_options", _CLIENT_OPTIONS_FACTORIES)
+    def test_w_client_options(self, make_client_options, value, expected):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            assert self._call_fut(make_client_options(value)) == expected
 
-    def test_client_options_take_precedence_over_env_var(self):
+    @pytest.mark.parametrize("make_client_options", _CLIENT_OPTIONS_FACTORIES)
+    def test_client_options_take_precedence_over_env_var(self, make_client_options):
         environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "other.example.com"}
-        for client_options in self._options("example.com"):
-            with self.subTest(client_options=client_options):
-                with mock.patch.dict("os.environ", environ, clear=True):
-                    self.assertEqual(self._call_fut(client_options), "example.com")
 
-    def test_w_empty_env_var(self):
+        with mock.patch.dict("os.environ", environ, clear=True):
+            assert self._call_fut(make_client_options("example.com")) == "example.com"
+
+    @pytest.mark.parametrize("value", _EMPTY_UNIVERSE_DOMAIN_VALUES)
+    def test_w_empty_env_var(self, value):
         from google.api_core.universe import EmptyUniverseError
 
-        for value in ("", "   "):
-            with self.subTest(value=value):
-                environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
-                with mock.patch.dict("os.environ", environ, clear=True):
-                    with self.assertRaises(EmptyUniverseError):
-                        self._call_fut()
+        environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": value}
 
-    def test_w_empty_client_options_universe_domain(self):
+        with mock.patch.dict("os.environ", environ, clear=True):
+            with pytest.raises(EmptyUniverseError):
+                self._call_fut()
+
+    @pytest.mark.parametrize("value", _EMPTY_UNIVERSE_DOMAIN_VALUES)
+    @pytest.mark.parametrize("make_client_options", _CLIENT_OPTIONS_FACTORIES)
+    def test_w_empty_client_options_universe_domain(self, make_client_options, value):
         from google.api_core.universe import EmptyUniverseError
 
         # An empty value in client_options is an error; the environment
         # variable is not used as a fallback.
         environ = {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}
-        for value in ("", "   "):
-            for client_options in self._options(value):
-                with self.subTest(value=value, client_options=client_options):
-                    with mock.patch.dict("os.environ", environ, clear=True):
-                        with self.assertRaises(EmptyUniverseError):
-                            self._call_fut(client_options)
 
-    def test_w_invalid_client_options_type(self):
-        for client_options in (object(), "example.com", ["example.com"]):
-            with self.subTest(client_options=client_options):
-                with mock.patch.dict("os.environ", {}, clear=True):
-                    with self.assertRaisesRegex(TypeError, "client_options must be"):
-                        self._call_fut(client_options)
+        with mock.patch.dict("os.environ", environ, clear=True):
+            with pytest.raises(EmptyUniverseError):
+                self._call_fut(make_client_options(value))
+
+    @pytest.mark.parametrize(
+        "client_options",
+        [object(), "example.com", ["example.com"]],
+        ids=["object", "str", "list"],
+    )
+    def test_w_invalid_client_options_type(self, client_options):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            with pytest.raises(TypeError, match="client_options must be"):
+                self._call_fut(client_options)
 
 
-class Test__validate_signing_credentials_universe_domain(unittest.TestCase):
+class Test__validate_signing_credentials_universe_domain:
     @staticmethod
     def _call_fut(client, credentials, api_endpoint=None):
         from google.cloud.storage._helpers import (
@@ -189,121 +221,112 @@ class Test__validate_signing_credentials_universe_domain(unittest.TestCase):
             api_endpoint=f"https://storage.{universe_domain}",
         )
 
-    @staticmethod
-    def _make_signing_credentials(universe_domain):
-        import google.auth.credentials
-
-        class _SigningCredentials(
-            google.auth.credentials.Credentials, google.auth.credentials.Signing
-        ):
-            pass
-
-        return mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
-
-    def test_w_non_signing_credentials(self):
-        import google.auth.credentials
-
+    @pytest.mark.parametrize(
+        "make_credentials",
+        [
+            pytest.param(lambda: None, id="none"),
+            pytest.param(google.auth.credentials.AnonymousCredentials, id="anonymous"),
+            pytest.param(
+                lambda: mock.Mock(
+                    spec=google.auth.credentials.Credentials,
+                    universe_domain="other.example.com",
+                ),
+                id="token_credentials",
+            ),
+            pytest.param(object, id="object"),
+        ],
+    )
+    def test_w_non_signing_credentials(self, make_credentials):
         client = self._make_client(universe_domain="example.com")
-        token_credentials = mock.Mock(
-            spec=google.auth.credentials.Credentials,
-            universe_domain="other.example.com",
-        )
 
-        for credentials in (
-            None,
-            google.auth.credentials.AnonymousCredentials(),
-            token_credentials,
-            object(),
-        ):
-            with self.subTest(credentials=credentials):
-                self.assertIsNone(self._call_fut(client, credentials))
+        assert self._call_fut(client, make_credentials()) is None
 
     def test_w_credentials_wo_universe_domain(self):
-        import google.auth.credentials
-
         client = self._make_client(universe_domain="example.com")
         credentials = mock.Mock(spec=google.auth.credentials.Signing)
 
-        self.assertIsNone(self._call_fut(client, credentials))
+        assert self._call_fut(client, credentials) is None
 
-    def test_w_credentials_in_default_universe(self):
-        from google.auth import compute_engine
-
+    @pytest.mark.parametrize(
+        "make_credentials",
+        [
+            pytest.param(
+                lambda: _make_signing_credentials("googleapis.com"),
+                id="signing_credentials",
+            ),
+            pytest.param(_make_id_token_credentials, id="id_token_credentials"),
+        ],
+    )
+    def test_w_credentials_in_default_universe(self, make_credentials):
         # Credentials report the default universe domain when none was set on
         # them, so that value is not compared with the client.
         client = self._make_client(universe_domain="example.com")
-        id_token_credentials = compute_engine.IDTokenCredentials(
-            mock.Mock(),
-            "audience",
-            service_account_email="service-account@example.com",
-            signer=mock.Mock(),
+        credentials = make_credentials()
+        assert credentials.universe_domain == "googleapis.com"
+
+        assert self._call_fut(client, credentials) is None
+
+    @pytest.mark.parametrize(
+        "make_client",
+        [
+            pytest.param(lambda: None, id="none"),
+            pytest.param(_make_autospec_client, id="autospec_client"),
+        ],
+    )
+    def test_w_client_wo_universe_domain(self, make_client):
+        credentials = _make_signing_credentials("example.com")
+
+        result = self._call_fut(
+            make_client(), credentials, "https://storage.googleapis.com"
         )
-        self.assertEqual(id_token_credentials.universe_domain, "googleapis.com")
 
-        for credentials in (
-            self._make_signing_credentials("googleapis.com"),
-            id_token_credentials,
-        ):
-            with self.subTest(credentials=credentials):
-                self.assertIsNone(self._call_fut(client, credentials))
+        assert result is None
 
-    def test_w_client_wo_universe_domain(self):
-        from google.cloud.storage.client import Client
-
-        credentials = self._make_signing_credentials("example.com")
-
-        for client in (None, mock.create_autospec(Client, instance=True)):
-            with self.subTest(client=client):
-                self.assertIsNone(
-                    self._call_fut(
-                        client, credentials, "https://storage.googleapis.com"
-                    )
-                )
-
-    def test_w_other_endpoint(self):
-        client = self._make_client(universe_domain="example.com")
-        credentials = self._make_signing_credentials("other.example.com")
-
-        for api_endpoint in (
+    @pytest.mark.parametrize(
+        "api_endpoint",
+        [
             "https://storage.custom.example.com",
             "https://storage.googleapis.com",
             "http://localhost:8080",
             "https://storage.example.com/",
             "http://storage.example.com",
-        ):
-            with self.subTest(api_endpoint=api_endpoint):
-                self.assertIsNone(self._call_fut(client, credentials, api_endpoint))
+        ],
+    )
+    def test_w_other_endpoint(self, api_endpoint):
+        client = self._make_client(universe_domain="example.com")
+        credentials = _make_signing_credentials("other.example.com")
+
+        assert self._call_fut(client, credentials, api_endpoint) is None
 
     def test_w_matching_universe_domain(self):
         client = self._make_client(universe_domain="example.com")
-        credentials = self._make_signing_credentials("example.com")
+        credentials = _make_signing_credentials("example.com")
 
-        self.assertIsNone(self._call_fut(client, credentials))
+        assert self._call_fut(client, credentials) is None
 
-    def test_w_mismatched_universe_domain(self):
-        cases = (
+    @pytest.mark.parametrize(
+        "client_universe_domain, credentials_universe_domain",
+        [
             ("example.com", "other.example.com"),
             ("googleapis.com", "example.com"),
-        )
-        for client_universe_domain, credentials_universe_domain in cases:
-            with self.subTest(
-                client=client_universe_domain, credentials=credentials_universe_domain
-            ):
-                client = self._make_client(universe_domain=client_universe_domain)
-                credentials = self._make_signing_credentials(
-                    credentials_universe_domain
-                )
-                with self.assertRaises(ValueError) as exc_info:
-                    self._call_fut(client, credentials)
+        ],
+    )
+    def test_w_mismatched_universe_domain(
+        self, client_universe_domain, credentials_universe_domain
+    ):
+        client = self._make_client(universe_domain=client_universe_domain)
+        credentials = _make_signing_credentials(credentials_universe_domain)
 
-                self.assertEqual(
-                    str(exc_info.exception),
-                    f"The universe domain of the signing credentials "
-                    f"({credentials_universe_domain}) does not match the universe "
-                    f"domain of the client ({client_universe_domain}). Pass "
-                    f"credentials from the client's universe domain, or configure "
-                    f"the client for the universe domain of the credentials.",
-                )
+        with pytest.raises(ValueError) as exc_info:
+            self._call_fut(client, credentials)
+
+        assert str(exc_info.value) == (
+            f"The universe domain of the signing credentials "
+            f"({credentials_universe_domain}) does not match the universe "
+            f"domain of the client ({client_universe_domain}). Pass "
+            f"credentials from the client's universe domain, or configure "
+            f"the client for the universe domain of the credentials."
+        )
 
 
 class Test__get_environ_project(unittest.TestCase):

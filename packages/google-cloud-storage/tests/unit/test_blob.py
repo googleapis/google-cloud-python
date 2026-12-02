@@ -759,179 +759,6 @@ class Test_Blob(unittest.TestCase):
                 virtual_hosted_style=True, bucket_bound_hostname="cdn.example.com"
             )
 
-    def _make_signed_url_target(self, client):
-        return self._make_one("blob-name", bucket=_Bucket(client))
-
-    def _generate_signed_url_w_universe_domain_helper(
-        self,
-        version,
-        client_universe_domain="example.com",
-        credentials_universe_domain="other.example.com",
-        client_api_endpoint=None,
-        raises=False,
-        **kw,
-    ):
-        if client_api_endpoint is None:
-            client_api_endpoint = f"https://storage.{client_universe_domain}"
-
-        client = self._make_client(
-            _credentials=object(),
-            universe_domain=client_universe_domain,
-            api_endpoint=client_api_endpoint,
-        )
-        credentials = _make_signing_credentials(credentials_universe_domain)
-        target = self._make_signed_url_target(client)
-        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
-        to_patch = f"google.cloud.storage.blob.generate_signed_url_{version}"
-
-        with mock.patch(to_patch) as signer:
-            if raises:
-                with self.assertRaisesRegex(ValueError, "signing credentials"):
-                    target.generate_signed_url(
-                        expiration=expiration,
-                        credentials=credentials,
-                        version=version,
-                        **kw,
-                    )
-            else:
-                signed_uri = target.generate_signed_url(
-                    expiration=expiration,
-                    credentials=credentials,
-                    version=version,
-                    **kw,
-                )
-
-        if raises:
-            signer.assert_not_called()
-            return None
-
-        self.assertEqual(signed_uri, signer.return_value)
-        signer.assert_called_once()
-        self.assertIs(signer.call_args.args[0], credentials)
-        return signer.call_args.kwargs
-
-    def test_generate_signed_url_w_credentials_universe_domain_mismatch(self):
-        cases = (
-            ("example.com", "other.example.com"),
-            ("googleapis.com", "example.com"),
-        )
-        for version in ("v2", "v4"):
-            for client_universe_domain, credentials_universe_domain in cases:
-                default_endpoint = f"https://storage.{client_universe_domain}"
-                for kw in (
-                    {},
-                    {"virtual_hosted_style": True},
-                    {"api_access_endpoint": default_endpoint},
-                ):
-                    with self.subTest(
-                        version=version,
-                        client=client_universe_domain,
-                        credentials=credentials_universe_domain,
-                        **kw,
-                    ):
-                        self._generate_signed_url_w_universe_domain_helper(
-                            version,
-                            client_universe_domain=client_universe_domain,
-                            credentials_universe_domain=credentials_universe_domain,
-                            raises=True,
-                            **kw,
-                        )
-
-    def test_generate_signed_url_w_credentials_universe_domain_match(self):
-        for version in ("v2", "v4"):
-            with self.subTest(version=version):
-                kwargs = self._generate_signed_url_w_universe_domain_helper(
-                    version,
-                    client_universe_domain="example.com",
-                    credentials_universe_domain="example.com",
-                )
-                self.assertEqual(
-                    kwargs["api_access_endpoint"], "https://storage.example.com"
-                )
-
-    def test_generate_signed_url_w_credentials_universe_domain_not_checked(self):
-        cases = (
-            # The URL does not use the default endpoint of the client.
-            {"api_access_endpoint": "https://storage.other.example.com"},
-            {"api_access_endpoint": "https://storage.googleapis.com"},
-            {"bucket_bound_hostname": "cdn.example.com"},
-            {"client_api_endpoint": "https://storage.custom.example.com"},
-            {"client_api_endpoint": "http://localhost:8080"},
-            {
-                "client_api_endpoint": "https://storage.custom.example.com",
-                "virtual_hosted_style": True,
-            },
-            # Credentials report the default universe domain when none is set.
-            {"credentials_universe_domain": "googleapis.com"},
-            # An access token and a service account email sign the URL.
-            {"access_token": "token", "service_account_email": "sa@example.com"},
-        )
-        for version in ("v2", "v4"):
-            for case in cases:
-                with self.subTest(version=version, **case):
-                    self._generate_signed_url_w_universe_domain_helper(version, **case)
-
-    def test_generate_signed_url_w_credentials_universe_domain_w_client(self):
-        # The client passed for the call is the one that is compared.
-        other_client = self._make_client(
-            _credentials=object(),
-            universe_domain="other.example.com",
-            api_endpoint="https://storage.other.example.com",
-        )
-        for version in ("v2", "v4"):
-            with self.subTest(version=version, credentials="other.example.com"):
-                kwargs = self._generate_signed_url_w_universe_domain_helper(
-                    version, client=other_client
-                )
-                self.assertEqual(
-                    kwargs["api_access_endpoint"], "https://storage.other.example.com"
-                )
-
-            with self.subTest(version=version, credentials="example.com"):
-                self._generate_signed_url_w_universe_domain_helper(
-                    version,
-                    credentials_universe_domain="example.com",
-                    client=other_client,
-                    raises=True,
-                )
-
-    def test_generate_signed_url_w_non_signing_credentials_universe_domain(self):
-        import google.auth.credentials
-
-        # Credentials that cannot sign keep raising AttributeError.
-        client = self._make_client(
-            _credentials=object(),
-            universe_domain="example.com",
-            api_endpoint="https://storage.example.com",
-        )
-        credentials = mock.Mock(
-            spec=google.auth.credentials.Credentials,
-            universe_domain="other.example.com",
-        )
-        target = self._make_signed_url_target(client)
-        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
-
-        for version in ("v2", "v4"):
-            with self.subTest(version=version):
-                with self.assertRaisesRegex(AttributeError, "private key"):
-                    target.generate_signed_url(
-                        expiration=expiration, credentials=credentials, version=version
-                    )
-
-    def test_generate_signed_url_w_credentials_universe_domain_partial_token(self):
-        # ``credentials`` sign the URL unless both the access token and the
-        # service account email are passed.
-        cases = (
-            {"access_token": "token"},
-            {"service_account_email": "sa@example.com"},
-        )
-        for version in ("v2", "v4"):
-            for case in cases:
-                with self.subTest(version=version, **case):
-                    self._generate_signed_url_w_universe_domain_helper(
-                        version, raises=True, **case
-                    )
-
     def test_exists_miss_w_defaults(self):
         from google.cloud.exceptions import NotFound
 
@@ -6838,6 +6665,220 @@ class Test_Blob(unittest.TestCase):
             args, kwargs = mocked.call_args
             sent_resource = args[1]
             self.assertIsNone(sent_resource["contexts"])
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+class Test_Blob_generate_signed_url_universe_domain:
+    """Checks of per-call signing credentials against the client's universe domain.
+
+    ``Test_Blob`` is a ``unittest.TestCase``, which does not support
+    ``pytest.mark.parametrize``, so these tests are in their own class.
+    """
+
+    @staticmethod
+    def _make_client(universe_domain, api_endpoint=None):
+        if api_endpoint is None:
+            api_endpoint = f"https://storage.{universe_domain}"
+
+        return Test_Blob._make_client(
+            _credentials=object(),
+            universe_domain=universe_domain,
+            api_endpoint=api_endpoint,
+        )
+
+    @staticmethod
+    def _make_target(client):
+        return Test_Blob._make_one("blob-name", bucket=_Bucket(client))
+
+    def _generate_signed_url(
+        self,
+        version,
+        client_universe_domain="example.com",
+        credentials_universe_domain="other.example.com",
+        client_api_endpoint=None,
+        raises=False,
+        **kw,
+    ):
+        client = self._make_client(client_universe_domain, client_api_endpoint)
+        credentials = _make_signing_credentials(credentials_universe_domain)
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+        to_patch = f"google.cloud.storage.blob.generate_signed_url_{version}"
+
+        with mock.patch(to_patch) as signer:
+            if raises:
+                with pytest.raises(ValueError, match="signing credentials"):
+                    target.generate_signed_url(
+                        expiration=expiration,
+                        credentials=credentials,
+                        version=version,
+                        **kw,
+                    )
+            else:
+                signed_uri = target.generate_signed_url(
+                    expiration=expiration,
+                    credentials=credentials,
+                    version=version,
+                    **kw,
+                )
+
+        if raises:
+            signer.assert_not_called()
+            return None
+
+        assert signed_uri == signer.return_value
+        signer.assert_called_once()
+        assert signer.call_args.args[0] is credentials
+        return signer.call_args.kwargs
+
+    @pytest.mark.parametrize(
+        "client_universe_domain, credentials_universe_domain, kw",
+        [
+            pytest.param("example.com", "other.example.com", {}, id="path_style"),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"virtual_hosted_style": True},
+                id="virtual_hosted_style",
+            ),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"api_access_endpoint": "https://storage.example.com"},
+                id="explicit_default_endpoint",
+            ),
+            pytest.param(
+                "googleapis.com", "example.com", {}, id="default_universe_path_style"
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"virtual_hosted_style": True},
+                id="default_universe_virtual_hosted_style",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_explicit_default_endpoint",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_mismatch(
+        self, version, client_universe_domain, credentials_universe_domain, kw
+    ):
+        self._generate_signed_url(
+            version,
+            client_universe_domain=client_universe_domain,
+            credentials_universe_domain=credentials_universe_domain,
+            raises=True,
+            **kw,
+        )
+
+    def test_w_credentials_universe_domain_match(self, version):
+        kwargs = self._generate_signed_url(
+            version,
+            client_universe_domain="example.com",
+            credentials_universe_domain="example.com",
+        )
+
+        assert kwargs["api_access_endpoint"] == "https://storage.example.com"
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            # The URL does not use the default endpoint of the client.
+            pytest.param(
+                {"api_access_endpoint": "https://storage.other.example.com"},
+                id="other_api_access_endpoint",
+            ),
+            pytest.param(
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_api_access_endpoint",
+            ),
+            pytest.param(
+                {"bucket_bound_hostname": "cdn.example.com"},
+                id="bucket_bound_hostname",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "https://storage.custom.example.com"},
+                id="custom_client_endpoint",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "http://localhost:8080"},
+                id="local_client_endpoint",
+            ),
+            pytest.param(
+                {
+                    "client_api_endpoint": "https://storage.custom.example.com",
+                    "virtual_hosted_style": True,
+                },
+                id="custom_client_endpoint_virtual_hosted_style",
+            ),
+            # Credentials report the default universe domain when none is set.
+            pytest.param(
+                {"credentials_universe_domain": "googleapis.com"},
+                id="default_universe_credentials",
+            ),
+            # An access token and a service account email sign the URL.
+            pytest.param(
+                {"access_token": "token", "service_account_email": "sa@example.com"},
+                id="access_token_and_service_account_email",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_not_checked(self, version, case):
+        self._generate_signed_url(version, **case)
+
+    def test_w_client_passed_for_call(self, version):
+        # The client passed for the call is the one that is compared.
+        other_client = self._make_client("other.example.com")
+
+        kwargs = self._generate_signed_url(version, client=other_client)
+
+        assert kwargs["api_access_endpoint"] == "https://storage.other.example.com"
+
+    def test_w_client_passed_for_call_and_universe_domain_mismatch(self, version):
+        other_client = self._make_client("other.example.com")
+
+        self._generate_signed_url(
+            version,
+            credentials_universe_domain="example.com",
+            client=other_client,
+            raises=True,
+        )
+
+    def test_w_non_signing_credentials(self, version):
+        import google.auth.credentials
+
+        # Credentials that cannot sign keep raising AttributeError.
+        client = self._make_client("example.com")
+        credentials = mock.Mock(
+            spec=google.auth.credentials.Credentials,
+            universe_domain="other.example.com",
+        )
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+
+        with pytest.raises(AttributeError, match="private key"):
+            target.generate_signed_url(
+                expiration=expiration, credentials=credentials, version=version
+            )
+
+    @pytest.mark.parametrize(
+        "kw",
+        [
+            pytest.param({"access_token": "token"}, id="access_token"),
+            pytest.param(
+                {"service_account_email": "sa@example.com"},
+                id="service_account_email",
+            ),
+        ],
+    )
+    def test_w_partial_token(self, version, kw):
+        # ``credentials`` sign the URL unless both the access token and the
+        # service account email are passed.
+        self._generate_signed_url(version, raises=True, **kw)
 
 
 class Test__quote(unittest.TestCase):

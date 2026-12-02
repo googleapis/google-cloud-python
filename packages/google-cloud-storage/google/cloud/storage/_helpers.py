@@ -120,6 +120,8 @@ def _get_api_endpoint_override():
 
 # TODO(universe-domain): Replace with google.api_core.universe.resolve_client_universe
 # once minimum allowed google-api-core version exceeds 2.44.0.
+# Tracked in b/592414616 and
+# https://github.com/googleapis/google-cloud-python/issues/19297.
 def _resolve_client_universe(
     client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
 ) -> str:

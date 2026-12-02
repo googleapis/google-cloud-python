@@ -22,6 +22,7 @@ import functools
 import json
 import os
 import warnings
+from collections.abc import Mapping
 
 import google.api_core.client_options
 from google.api_core import exceptions as api_exceptions
@@ -110,6 +111,7 @@ class Client(ClientWithProject):
 
     :type client_options: :class:`~google.api_core.client_options.ClientOptions` or :class:`dict`
     :param client_options: (Optional) Client options used to set user options on the client.
+        Any mapping is accepted in place of a ``dict``.
         A non-default universe domain or api endpoint should be set through client_options.
         If ``universe_domain`` is not set here, the ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``
         environment variable is used. An empty universe domain raises
@@ -163,6 +165,11 @@ class Client(ClientWithProject):
         if project is _marker:
             project = None
 
+        # ``client_options`` can be any mapping. Convert other mappings to a
+        # ``dict``, which the code below and pickling support.
+        if isinstance(client_options, Mapping) and not isinstance(client_options, dict):
+            client_options = dict(client_options)
+
         # Save the initial value of constructor arguments before they
         # are passed along, for use in __reduce__ defined elsewhere.
         self._initial_client_info = client_info
@@ -190,10 +197,11 @@ class Client(ClientWithProject):
 
         # ``_universe_domain`` stays ``None`` for the default universe unless
         # ``client_options`` names it, so the default endpoint handling applies.
+        # The default universe is matched without regard to case.
         universe_domain = _resolve_client_universe(client_options)
         if (
             client_options and client_options.universe_domain
-        ) or universe_domain != _DEFAULT_UNIVERSE_DOMAIN:
+        ) or universe_domain.lower() != _DEFAULT_UNIVERSE_DOMAIN:
             self._universe_domain = universe_domain
         else:
             self._universe_domain = None
