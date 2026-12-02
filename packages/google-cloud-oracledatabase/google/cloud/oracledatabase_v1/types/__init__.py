@@ -278,6 +278,7 @@ from .odb_dns_zone import (
     ListOdbDnsZonesRequest,
     ListOdbDnsZonesResponse,
     OdbDnsZone,
+    UpdateOdbDnsZoneRequest,
 )
 from .odb_network import (
     CreateOdbNetworkRequest,
@@ -577,6 +578,7 @@ __all__ = (
     "ListOdbDnsZonesRequest",
     "ListOdbDnsZonesResponse",
     "OdbDnsZone",
+    "UpdateOdbDnsZoneRequest",
     "CreateOdbNetworkRequest",
     "DeleteOdbNetworkRequest",
     "GetOdbNetworkRequest",
