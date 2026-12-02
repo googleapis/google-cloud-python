@@ -308,7 +308,8 @@ class Client(ClientWithProject):
         password=None,
     ):
         custom_meter_provider = _extract_custom_meter_provider(observability_options)
-        self._emulator_host = _get_spanner_emulator_host()
+        env_emulator_host = _get_spanner_emulator_host()
+        self._emulator_host = env_emulator_host
         self._use_plain_text = use_plain_text
         self._ca_certificate = ca_certificate
         self._client_certificate = client_certificate
@@ -398,7 +399,9 @@ class Client(ClientWithProject):
             warnings.warn(_EMULATOR_HOST_HTTP_SCHEME)
         self._disable_builtin_metrics = disable_builtin_metrics
         self._metrics_tracer_factory = None
-        if self._emulator_host:
+        if env_emulator_host or (
+            self._emulator_host and custom_meter_provider is not None
+        ):
             self._metrics_tracer_factory = (
                 SpannerMetricsTracerFactory.create_for_client()
             )

@@ -2289,6 +2289,85 @@ class TestInitializeMetrics(unittest.TestCase):
             SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
             MUT._metrics_monitor_initialized = saved_init
 
+    def test_anonymous_credentials_without_meter_provider_preserves_builtin_metrics_path(
+        self,
+    ):
+        from google.auth.credentials import AnonymousCredentials
+        from opentelemetry.metrics import NoOpMeterProvider
+
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {"SPANNER_DISABLE_BUILTIN_METRICS": "false"},
+                    clear=False,
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.CloudMonitoringMetricsExporter"
+                ) as mock_exporter,
+                mock.patch(
+                    "google.cloud.spanner_v1.client.metrics.set_meter_provider"
+                ) as mock_set_mp,
+            ):
+                os.environ.pop("SPANNER_EMULATOR_HOST", None)
+                client = MUT.Client(
+                    project="proj-emu",
+                    credentials=AnonymousCredentials(),
+                    client_options={"api_endpoint": "localhost:9010"},
+                )
+                self.assertIsNone(client._metrics_tracer_factory)
+                mock_exporter.assert_not_called()
+                mock_set_mp.assert_called_once()
+                self.assertIsInstance(mock_set_mp.call_args[0][0], NoOpMeterProvider)
+                self.assertTrue(MUT._metrics_monitor_initialized)
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
+    def test_env_emulator_without_meter_provider_uses_disabled_client_factory(self):
+        from google.cloud.spanner_v1 import client as MUT
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        saved_init = MUT._metrics_monitor_initialized
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=True)
+            MUT._metrics_monitor_initialized = False
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "SPANNER_EMULATOR_HOST": "localhost:9010",
+                        "SPANNER_DISABLE_BUILTIN_METRICS": "false",
+                    },
+                ),
+                mock.patch(
+                    "google.cloud.spanner_v1.client.metrics.set_meter_provider"
+                ) as mock_set_mp,
+            ):
+                client = MUT.Client(project="proj-emu")
+                self.assertIsNotNone(client._metrics_tracer_factory)
+                self.assertFalse(client._metrics_tracer_factory.enabled)
+                mock_set_mp.assert_not_called()
+                self.assertFalse(MUT._metrics_monitor_initialized)
+                self.assertTrue(SpannerMetricsTracerFactory().enabled)
+        finally:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
+            MUT._metrics_monitor_initialized = saved_init
+
     def test_meter_provider_validation_proxy_and_otel_absent(self):
         from opentelemetry.metrics import NoOpMeterProvider
         from opentelemetry.metrics._internal import _ProxyMeterProvider
