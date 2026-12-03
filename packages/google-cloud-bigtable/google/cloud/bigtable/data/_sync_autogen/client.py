@@ -281,6 +281,11 @@ class BigtableDataClient(ClientWithProject):
                     scopes=client_options.scopes,
                     default_scopes=TransportType.AUTH_SCOPES,
                 )
+            if project is None:
+                raise EnvironmentError(
+                    "Project was not passed and could not be determined from "
+                    "the environment or client_options.credentials_file."
+                )
         ClientWithProject.__init__(
             self,
             credentials=credentials,
