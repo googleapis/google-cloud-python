@@ -3854,6 +3854,15 @@ class Bucket(_PropertyMixin):
             a signed URL from GCE, you can use a standard service account from a
             JSON file rather than a GCE service account.
 
+        .. warning::
+
+            For V2 Signed URLs, query parameters are not used to compute the
+            signature and can be added, removed, or altered after the URL has
+            been signed. V4 signing (``version="v4"``) is recommended instead,
+            especially when supplying additional query parameters, as query
+            parameters cannot be added, removed, or otherwise altered after a V4
+            signature is generated.
+
         If you have a bucket that you want to allow access to for a set
         amount of time, you can use this method to generate a URL that
         is only valid within a certain time period.
@@ -3888,6 +3897,13 @@ class Bucket(_PropertyMixin):
             signed URLs.  See:
             https://cloud.google.com/storage/docs/xml-api/reference-headers#query
 
+            Warning: For V2 Signed URLs, query parameters are not used to
+            compute the signature and can be added, removed, or altered after
+            the URL has been signed. V4 signing (``version="v4"``) is
+            recommended when supplying additional query parameters, as the
+            parameters cannot be added, removed, or otherwise altered after a
+            V4 signature is generated.
+
         :type client: :class:`~google.cloud.storage.client.Client` or
                       ``NoneType``
         :param client: (Optional) The client to use.  If not passed, falls back
@@ -3902,7 +3918,15 @@ class Bucket(_PropertyMixin):
 
         :type version: str
         :param version: (Optional) The version of signed credential to create.
-                        Must be one of 'v2' | 'v4'.
+                        Must be one of ``'v2'`` | ``'v4'``.
+                        Defaults to ``'v2'``.
+
+                        Warning: For V2 Signed URLs, query parameters are not
+                        used to compute the signature and can be added, removed,
+                        or altered after the URL has been signed. V4 signing
+                        (``version="v4"``) is recommended instead, as query
+                        parameters cannot be added, removed, or otherwise
+                        altered after a V4 signature is generated.
 
         :type virtual_hosted_style: bool
         :param virtual_hosted_style:
