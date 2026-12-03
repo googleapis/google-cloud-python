@@ -75,6 +75,80 @@ _CHANNEL_INTERCEPTOR_MAPPING = (
 _STANDARD_INTERCEPTOR_METHODS = tuple(
     method for method, _ in _CHANNEL_INTERCEPTOR_MAPPING
 )
+_URL_PLACEHOLDER = "REDACTED"
+_FILTERED_URL_QUERY_PARAMS = frozenset(
+    {
+        "key",
+        "api_key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "token",
+        "sig",
+        "signature",
+        "upload_id",
+        "x-goog-signature",
+        "x-goog-credential",
+        "x-goog-security-token",
+        "x-amz-signature",
+        "x-amz-credential",
+        "x-amz-security-token",
+    }
+)
+
+
+def _normalize_query_string(query: str) -> tuple[str, bool]:
+    """Replaces configured query parameter values while preserving keys and order."""
+    if not query:
+        return query, False
+    changed = False
+    parts: list[str] = []
+    for part in query.split("&"):
+        if "=" in part:
+            raw_key, _ = part.split("=", 1)
+            if urllib.parse.unquote_plus(raw_key).lower() in _FILTERED_URL_QUERY_PARAMS:
+                parts.append(f"{raw_key}={_URL_PLACEHOLDER}")
+                changed = True
+                continue
+        parts.append(part)
+    return ("&".join(parts) if changed else query), changed
+
+
+def _normalize_url(url: str) -> str:
+    """Formats HTTP URLs according to OpenTelemetry ``url.full`` conventions.
+
+    Replaces embedded userinfo and configured query or fragment parameter
+    values with ``_URL_PLACEHOLDER``, returning ``_URL_PLACEHOLDER`` if URL
+    parsing fails.
+    """
+    if not url:
+        return url
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return _URL_PLACEHOLDER
+
+    netloc = parsed.netloc
+    changed = False
+    if "@" in netloc:
+        userinfo, host_port = netloc.rsplit("@", 1)
+        replacement = (
+            f"{_URL_PLACEHOLDER}:{_URL_PLACEHOLDER}"
+            if ":" in userinfo
+            else _URL_PLACEHOLDER
+        )
+        netloc = f"{replacement}@{host_port}"
+        changed = True
+
+    query, query_changed = _normalize_query_string(parsed.query)
+    fragment, fragment_changed = _normalize_query_string(parsed.fragment)
+    if not (changed or query_changed or fragment_changed):
+        return url
+
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, netloc, parsed.path, query, fragment)
+    )
 
 
 @functools.cache
@@ -508,10 +582,11 @@ def _build_attempt_log_extra(
         **extract_trace_context(span),
     }
     if rpc_system == "http":
-        extra_payload["url.full"] = target
+        normalized_target = _normalize_url(target) if target else target
+        extra_payload["url.full"] = normalized_target
         extra_payload["httpRequest"] = {
             "requestMethod": http_method,
-            "requestUrl": target,
+            "requestUrl": normalized_target,
             "status": (
                 int(status_code)
                 if isinstance(status_code, int)
@@ -581,10 +656,11 @@ def log_transport_attempt(
             exc=exc,
             status_message=status_message,
         )
+        logged_target = extra_payload["url.full"] if rpc_system == "http" else target
         target_logger = service_logger or _ACTIVE_SERVICE_LOGGER.get()
         target_logger.debug(
             "Transport attempt failed for %s (status=%s)",
-            target or "unknown_target",
+            logged_target or "unknown_target",
             resolved_status or "ERROR",
             extra=extra_payload,
         )
@@ -1474,7 +1550,7 @@ class _TraceContext:
         if url_template:
             span_attributes["url.template"] = url_template
         if resolved_url:
-            span_attributes["url.full"] = resolved_url
+            span_attributes["url.full"] = _normalize_url(resolved_url)
 
         if resolved_body is not None and isinstance(resolved_body, (bytes, str)):
             span_attributes["http.request.body.size"] = len(resolved_body)
