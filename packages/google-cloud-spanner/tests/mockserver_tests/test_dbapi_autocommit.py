@@ -27,7 +27,6 @@ from google.cloud.spanner_v1 import (
     TransactionOptions,
     TypeCode,
 )
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     aborted_status,
@@ -36,6 +35,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_update_count,
     internal_server_error_status,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 
 class TestDbapiAutoCommit(MockServerTestBase):
