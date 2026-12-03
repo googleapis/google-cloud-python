@@ -1131,25 +1131,32 @@ class TestWindowTypes:
         assert WindowSpec(sort=order).sort == [order]
         assert WindowSpec(sort=[order]).sort == [order]
 
+    @pytest.mark.parametrize(
+        "bad_sort", ["rating", "", b"", ["rating"], Field.of("rating")]
+    )
+    def test_window_spec_invalid_sort(self, bad_sort):
+        with pytest.raises(TypeError, match="sort must be an Ordering"):
+            WindowSpec(sort=bad_sort)
+
     def test_window_spec_repr_and_equality(self):
         empty = WindowSpec()
         assert repr(empty) == "WindowSpec()"
         spec = WindowSpec(
             partition="genre",
             sort=Field.of("rating").descending(),
-            frame=DocumentWindowFrame(-1, WindowBound.CURRENT),
+            frame=DocumentWindowFrame(1, WindowBound.CURRENT),
         )
         assert repr(spec) == (
             "WindowSpec("
             "partition=[Field.of('genre')], "
             "sort=[Field.of('rating').descending()], "
-            "frame=DocumentWindowFrame(preceding=-1, following=<WindowBound.CURRENT: 'current'>)"
+            "frame=DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT)"
             ")"
         )
         assert spec == WindowSpec(
             partition=[Field.of("genre")],
             sort=[Field.of("rating").descending()],
-            frame=DocumentWindowFrame(-1, "current"),
+            frame=DocumentWindowFrame(1, "current"),
         )
         assert spec != WindowSpec(
             partition="genre",
@@ -1173,7 +1180,7 @@ class TestWindowTypes:
     def test_window_spec_to_pb(self):
         assert WindowSpec()._to_pb().map_value.fields == {}
         order = Field.of("rating").descending()
-        doc_frame = DocumentWindowFrame(-1, WindowBound.CURRENT)
+        doc_frame = DocumentWindowFrame(1, WindowBound.CURRENT)
         spec = WindowSpec(partition="genre", sort=order, frame=doc_frame)
         assert spec._to_pb().map_value.fields == {
             "partition": Value(
