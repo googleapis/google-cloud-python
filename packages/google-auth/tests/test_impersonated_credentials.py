@@ -1379,6 +1379,20 @@ class TestImpersonatedCredentials(object):
             ),
             pytest.param(
                 None,
+                "https://iamcredentials.foo.googleapis.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="extra_subdomain_default_universe",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "https://iamcredentials.foo.googleapis.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="extra_subdomain_explicit_default_universe",
+            ),
+            pytest.param(
+                None,
                 "https://proxy.internal.corp/v1/projects/-"
                 "/serviceAccounts/some@email.com:generateAccessToken",
                 "googleapis.com",

@@ -34,7 +34,7 @@ import logging
 import re
 import urllib.parse
 from datetime import datetime
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from google.auth import (
     _exponential_backoff,
@@ -74,7 +74,7 @@ _IAM_HOST_PATTERN = re.compile(
 )
 
 
-def _extract_universe_from_iam_host(hostname):
+def _extract_universe_from_iam_host(hostname: str) -> Optional[str]:
     """Extracts the universe domain from a Google IAM Credentials hostname.
 
     Recognizes standard global, regional (``<region>-iamcredentials.<u_d>`` or
@@ -85,11 +85,22 @@ def _extract_universe_from_iam_host(hostname):
     proxy hostnames.
     """
     match = _IAM_HOST_PATTERN.fullmatch(hostname.lower())
-    return match.group(1) if match else None
+    if not match:
+        return None
+    universe = match.group(1)
+    if universe.endswith(f".{credentials.DEFAULT_UNIVERSE_DOMAIN}"):
+        return credentials.DEFAULT_UNIVERSE_DOMAIN
+    return universe
 
 
-def _parse_impersonation_url(impersonation_url):
-    """Validates an impersonation URL and extracts ``(target_principal, hostname)``."""
+def _parse_impersonation_url(impersonation_url: Any) -> Tuple[str, str]:
+    """Validates an impersonation URL and extracts ``(target_principal, hostname)``.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``impersonation_url`` is not a
+            valid HTTPS ``:generateAccessToken`` URL with a non-empty target
+            principal.
+    """
     error_msg = f"Cannot extract target principal from {impersonation_url}"
     if (
         not isinstance(impersonation_url, str)
@@ -558,7 +569,7 @@ class Credentials(
         Refer https://cloud.google.com/docs/authentication/external/externally-sourced-credentials for more details.
 
         Args:
-            info (Mapping[str, str]): The impersonated service account credentials info in Google
+            info (Mapping[str, Any]): The impersonated service account credentials info in Google
                 format.
             scopes (Sequence[str]): Optional list of scopes to include in the
                 credentials.
