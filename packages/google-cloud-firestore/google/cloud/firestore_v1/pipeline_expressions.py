@@ -2685,19 +2685,18 @@ class FunctionExpression(Expression):
         )
 
 
-class WindowFunction(FunctionExpression):
-    """A base class for window functions that operate over a window of documents.
-
-    .. note::
-        This feature is in preview until the backend feature launches and is
-        subject to change.
-    """
+class _WindowableMixin(Expression):
+    """Mixin providing ``over()`` for window and aggregate functions."""
 
     def over(
         self,
         frame: DocumentWindowFrame | RangeWindowFrame,
     ) -> "WindowFunction":
         """Configures a window frame over which this function is evaluated.
+
+        .. note::
+            This feature is in preview until the backend feature launches and is
+            subject to change.
 
         Example:
             >>> from google.cloud.firestore_v1.pipeline_expressions import Field
@@ -2726,7 +2725,16 @@ class WindowFunction(FunctionExpression):
         )
 
 
-class AggregateFunction(FunctionExpression):
+class WindowFunction(_WindowableMixin, FunctionExpression):
+    """A base class for window functions that operate over a window of documents.
+
+    .. note::
+        This feature is in preview until the backend feature launches and is
+        subject to change.
+    """
+
+
+class AggregateFunction(_WindowableMixin, FunctionExpression):
     """A base class for aggregation functions that operate across multiple inputs."""
 
 
