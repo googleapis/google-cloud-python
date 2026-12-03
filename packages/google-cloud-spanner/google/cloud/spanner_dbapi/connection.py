@@ -737,6 +737,38 @@ class Connection:
         query_options=None,
         data_boost_enabled=None,
     ):
+        """Partition a read-only query so each partition can be executed independently.
+
+        Returns a list of string-encoded partition IDs that can be passed to
+        :meth:`run_partition` (or ``RUN PARTITION <id>``) on this connection or
+        another connection targeting the same database.
+
+        Each encoded partition ID is a base64-encoded, gzip-compressed JSON
+        payload containing the ``BatchTransactionId`` (``session_id``,
+        ``transaction_id``, ``read_timestamp``), the Spanner partition token,
+        the SQL query, query parameters (when present), and execution options
+        (such as ``data_boost_enabled``, ``directed_read_options``, and
+        ``query_options``). It is neither encrypted nor signed, and it is tied
+        to the lifetime of the underlying session and read-only snapshot (bounded
+        by Spanner version retention). Share encoded partition IDs only with
+        trusted workers over trusted channels.
+
+        :type parsed_statement: :class:`~google.cloud.spanner_dbapi.parsed_statement.ParsedStatement`
+        :param parsed_statement: Parsed ``PARTITION <sql>`` statement.
+
+        :type query_options: dict or :class:`~google.cloud.spanner_v1.types.ExecuteSqlRequest.QueryOptions`
+        :param query_options: (Optional) Query optimizer options.
+
+        :type data_boost_enabled: Optional[bool]
+        :param data_boost_enabled: (Optional) Whether to enable Data Boost.
+            Defaults to :attr:`data_boost_enabled`.
+
+        :rtype: list[str]
+        :returns: Encoded partition IDs for use with :meth:`run_partition`.
+
+        :raises: :class:`~google.cloud.spanner_dbapi.exceptions.ProgrammingError`
+            if the connection is currently in a read/write transaction.
+        """
         statement = parsed_statement.statement
         partitioned_query = parsed_statement.client_side_statement_params[0]
         self._partitioned_query_validation(partitioned_query, statement)
@@ -765,6 +797,25 @@ class Connection:
 
     @check_not_closed
     def run_partition(self, encoded_partition_id):
+        """Execute a single partition produced by :meth:`partition_query`.
+
+        Decodes ``encoded_partition_id`` (from :meth:`partition_query` or
+        ``RUN PARTITION <id>``) and executes the contained query descriptor in an
+        independent :class:`~google.cloud.spanner_v1.database.BatchSnapshot`
+        against this connection's database. It does not join the connection's
+        active transaction.
+
+        The encoded partition ID contains plaintext query, parameter, and
+        session details and is neither encrypted nor signed. Only accept
+        encoded partition IDs from trusted producers over trusted channels.
+
+        :type encoded_partition_id: str
+        :param encoded_partition_id: Encoded partition ID returned by
+            :meth:`partition_query` or ``PARTITION <sql>``.
+
+        :rtype: :class:`~google.cloud.spanner_v1.streamed.StreamedResultSet`
+        :returns: Result set for the executed partition.
+        """
         partition_id: PartitionId = partition_helper.decode_from_string(
             encoded_partition_id
         )
