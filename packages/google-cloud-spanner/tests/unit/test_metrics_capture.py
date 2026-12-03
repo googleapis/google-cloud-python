@@ -258,8 +258,10 @@ def test_metrics_capture_resolves_per_client_factory():
         SpannerMetricsTracerFactory._metrics_tracer_factory = None
         SpannerMetricsTracerFactory(enabled=False)
 
-        enabled_client_factory = SpannerMetricsTracerFactory.create_for_client(
-            custom_meter_provider=mp
+        enabled_client_factory = (
+            SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
+            )
         )
         enabled_info = enabled_client_factory.create_resource_info(
             project="p", instance="i", database="client-db"
@@ -281,7 +283,9 @@ def test_metrics_capture_resolves_per_client_factory():
 
         # Disabled per-client factory skips capture even when global singleton is enabled.
         SpannerMetricsTracerFactory(enabled=True)
-        disabled_client_factory = SpannerMetricsTracerFactory.create_for_client()
+        disabled_client_factory = (
+            SpannerMetricsTracerFactory.create_metrics_tracer_factory(csm_enabled=False)
+        )
         disabled_info = disabled_client_factory.create_resource_info(
             project="p", instance="i", database="disabled-db"
         )

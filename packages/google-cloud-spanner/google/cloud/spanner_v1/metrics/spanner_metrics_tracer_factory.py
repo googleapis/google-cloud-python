@@ -183,9 +183,10 @@ class SpannerMetricsTracerFactory(MetricsTracerFactory):
         return f"{sig_figs:06x}"
 
     @classmethod
-    def create_for_client(
+    def create_metrics_tracer_factory(
         cls,
-        csm_enabled: bool = False,
+        *,
+        csm_enabled: bool,
         metrics_initialized: bool = False,
         custom_meter_provider: Any = None,
     ) -> MetricsTracerFactory:

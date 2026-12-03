@@ -85,7 +85,7 @@ class TestSpannerMetricsTracerFactory:
         factory = SpannerMetricsTracerFactory(enabled=True)
         assert factory is not None
 
-    def test_create_for_client_and_resolve_factory(self):
+    def test_create_metrics_tracer_factory_and_resolve_factory(self):
         from unittest import mock
 
         from opentelemetry.sdk.metrics import MeterProvider
@@ -96,10 +96,12 @@ class TestSpannerMetricsTracerFactory:
         try:
             SpannerMetricsTracerFactory._metrics_tracer_factory = None
 
-            cf1 = SpannerMetricsTracerFactory.create_for_client(
-                custom_meter_provider=mp
+            cf1 = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
             )
-            cf2 = SpannerMetricsTracerFactory.create_for_client()
+            cf2 = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False
+            )
             assert SpannerMetricsTracerFactory._metrics_tracer_factory is None
             assert cf1 is not cf2
             assert cf1.enabled is True
@@ -140,7 +142,7 @@ class TestSpannerMetricsTracerFactory:
             mp.shutdown()
             SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory
 
-    def test_create_for_client_without_opentelemetry(self, monkeypatch):
+    def test_create_metrics_tracer_factory_without_opentelemetry(self, monkeypatch):
         from unittest import mock
 
         import google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory as mod
@@ -150,7 +152,7 @@ class TestSpannerMetricsTracerFactory:
         duck_mp = mock.Mock()
         duck_mp.get_meter = mock.Mock()
 
-        factory = SpannerMetricsTracerFactory.create_for_client(
+        factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
             csm_enabled=True,
             metrics_initialized=True,
             custom_meter_provider=duck_mp,

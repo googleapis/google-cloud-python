@@ -403,7 +403,9 @@ class Client(ClientWithProject):
             self._emulator_host and custom_meter_provider is not None
         ):
             self._metrics_tracer_factory = (
-                SpannerMetricsTracerFactory.create_for_client()
+                SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                    csm_enabled=False
+                )
             )
         else:
             csm_enabled = (
@@ -421,7 +423,7 @@ class Client(ClientWithProject):
                 )
             if custom_meter_provider is not None or self._instance_type == "omni":
                 self._metrics_tracer_factory = (
-                    SpannerMetricsTracerFactory.create_for_client(
+                    SpannerMetricsTracerFactory.create_metrics_tracer_factory(
                         csm_enabled=csm_enabled,
                         metrics_initialized=_metrics_monitor_initialized,
                         custom_meter_provider=custom_meter_provider,

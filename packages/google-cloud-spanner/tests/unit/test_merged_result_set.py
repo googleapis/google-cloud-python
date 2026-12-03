@@ -137,8 +137,8 @@ class TestMergedResultSet(unittest.TestCase):
             SpannerMetricsTracerFactory._metrics_tracer_factory = None
             SpannerMetricsTracerFactory(enabled=False)
 
-            client_factory = SpannerMetricsTracerFactory.create_for_client(
-                custom_meter_provider=mp
+            client_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
             )
             resource_info = client_factory.create_resource_info(
                 project="default", instance="omni-inst", database="omni-partition-db"
