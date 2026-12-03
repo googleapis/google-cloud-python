@@ -22,6 +22,7 @@ from google.api_core.exceptions import (
     from_grpc_error,
 )
 
+from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
 from google.cloud.spanner_dbapi.checksum import (
     RETRY_ABORTED_ERROR,
     ChecksumIterator,
@@ -46,6 +47,7 @@ from google.cloud.spanner_v1 import (
     PartialResultSet,
     ResultSetMetadata,
     StructType,
+    TransactionOptions,
     Type,
     TypeCode,
 )
@@ -643,6 +645,25 @@ class TestTransactionHelper(unittest.TestCase):
             self._under_test._statement_result_details_list,
             [execute_statement, expected_fetch_statement],
         )
+
+    def test_set_connection_for_retry_preserves_transaction_begin_marked(self):
+        """Verify _set_connection_for_retry preserves client-side begin state."""
+        self._under_test._connection._spanner_transaction_started = True
+        self._under_test._connection._transaction_begin_marked = True
+        self._under_test._connection._transaction_isolation_level = (
+            TransactionOptions.IsolationLevel.REPEATABLE_READ
+        )
+        self._under_test._connection._batch_mode = BatchMode.DML
+
+        self._under_test._set_connection_for_retry()
+
+        self.assertFalse(self._under_test._connection._spanner_transaction_started)
+        self.assertTrue(self._under_test._connection._transaction_begin_marked)
+        self.assertEqual(
+            self._under_test._connection._transaction_isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+        self.assertEqual(self._under_test._connection._batch_mode, BatchMode.NONE)
 
     def test_add_checksum_iterator_for_retry_when_not_in_transaction(self):
         self._under_test._connection._client_transaction_started = False

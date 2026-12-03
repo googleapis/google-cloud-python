@@ -322,6 +322,7 @@ class Cursor(object):
         self._result_set = None
         self._row_count = None
         self._batch_dml_rows_count = None
+        self._parsed_statement = None
 
     @check_not_closed
     def execute(self, sql, args=None):
@@ -403,19 +404,35 @@ class Cursor(object):
             raise
 
         finally:
-            if (
-                not self._in_retry_mode
-                and not call_from_execute_many
-                and not (
-                    self._parsed_statement is not None
-                    and self._parsed_statement.statement_type == StatementType.DDL
-                )
+            if not call_from_execute_many and self._should_record_execute_for_retry(
+                exception
             ):
                 self.transaction_helper.add_execute_statement_for_retry(
                     self, sql, args, exception, False
                 )
             if self.connection._client_transaction_started is False:
                 self.connection._spanner_transaction_started = False
+
+    def _should_record_execute_for_retry(self, exception: Optional[Exception]) -> bool:
+        """Return whether the current execute() call should be recorded for retry."""
+        if self._in_retry_mode:
+            return False
+        if self._parsed_statement is None:
+            return True
+        if self._parsed_statement.statement_type == StatementType.DDL:
+            return False
+        if (
+            self._parsed_statement.statement_type == StatementType.CLIENT_SIDE
+            and self._parsed_statement.client_side_statement_type is not None
+        ):
+            # Transaction boundary statements (such as BEGIN, COMMIT, ROLLBACK)
+            # alter client-side transaction lifecycle state rather than a single
+            # Spanner attempt; COMMIT/ROLLBACK also reset retry state on failure.
+            statement_type = self._parsed_statement.client_side_statement_type
+            if exception is None:
+                return statement_type.should_record_success_for_retry
+            return statement_type.should_record_failure_for_retry
+        return True
 
     def _execute_in_rw_transaction(self):
         # For every other operation, we've got to ensure that
