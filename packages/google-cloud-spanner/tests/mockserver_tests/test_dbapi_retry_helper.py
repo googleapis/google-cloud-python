@@ -24,13 +24,13 @@ from grpc_status.rpc_status import _Status
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.exceptions import ProgrammingError, RetryAborted
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     aborted_status,
     add_error,
     add_update_count,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 _BATCH_INSERT_SQL = "insert into singers (id, name) values (1, 'Some Singer')"
 _UPDATE_SQL = "update singers set name = 'Updated' where id = 1"
