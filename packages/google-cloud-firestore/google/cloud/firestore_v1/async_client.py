@@ -26,7 +26,6 @@ In the hierarchy of API concepts
 
 from __future__ import annotations
 
-import copy
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -37,10 +36,10 @@ from typing import (
     Union,
 )
 
-from google.api_core import client_options as client_options_lib
 from google.api_core import gapic_v1
 from google.api_core import retry_async as retries
 
+from google.cloud.firestore_v1 import _helpers
 from google.cloud.firestore_v1.async_batch import AsyncWriteBatch
 from google.cloud.firestore_v1.async_collection import AsyncCollectionReference
 from google.cloud.firestore_v1.async_document import (
@@ -120,14 +119,10 @@ class AsyncClient(BaseClient):
         from google.cloud.firestore_v1.client import Client
 
         if not getattr(self, "_sync_copy", None):
-            client_options = self._client_options
-            if not client_options:
-                client_options = client_options_lib.ClientOptions(
-                    universe_domain=self._universe_domain
-                )
-            elif getattr(client_options, "universe_domain", None) is None:
-                client_options = copy.copy(client_options)
-                client_options.universe_domain = self._universe_domain
+            client_options = _helpers._inherit_universe_in_client_options(
+                self._universe_domain,
+                self._client_options,
+            )
             self._sync_copy = Client(
                 project=self.project,
                 credentials=self._credentials,

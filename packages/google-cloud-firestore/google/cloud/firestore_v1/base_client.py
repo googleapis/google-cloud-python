@@ -196,8 +196,12 @@ class BaseClient(ClientWithProject):
 
             self._transport = transport(host=self._target, channel=channel)
 
+            client_options = _helpers._inherit_universe_in_client_options(
+                self._universe_domain,
+                self._client_options,
+            )
             self._firestore_api_internal = client_class(
-                transport=self._transport, client_options=self._client_options
+                transport=self._transport, client_options=client_options
             )
             client_module._client_info = self._client_info
 

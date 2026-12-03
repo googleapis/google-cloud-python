@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import copy
 import datetime
 import json
 import os
@@ -1488,13 +1489,38 @@ def _validate_credentials_universe(client_universe: str, credentials: Any) -> No
         credentials, "_universe_domain_cached", False
     ):
         return
-    # Skip unconfigured mock credentials while failing closed for real
-    # credentials with non-string values. TODO(universe-domain): set
-    # universe_domain on mock creds before swapping to validate_credentials_universe.
-    cred_universe = getattr(credentials, "universe_domain", universe.DEFAULT_UNIVERSE)
-    if any(
-        cls.__module__ in ("unittest.mock", "mock.mock")
-        for cls in type(cred_universe).__mro__
-    ):
-        return
     universe.compare_domains(client_universe, credentials)
+
+
+def _inherit_universe_in_client_options(
+    parent_universe: str,
+    client_options: Any = None,
+) -> Any:
+    """Return client options carrying ``parent_universe`` without mutating input.
+
+    Clears ``credentials_file`` and ``api_key`` because credentials have
+    already been resolved onto the parent client or transport.
+    """
+    if client_options is None:
+        return client_options_lib.ClientOptions(universe_domain=parent_universe)
+    if isinstance(client_options, Mapping):
+        opts = client_options_lib.from_dict(client_options)
+        opts.universe_domain = parent_universe
+        opts.credentials_file = None
+        opts.api_key = None
+        return opts
+    if isinstance(client_options, client_options_lib.ClientOptions):
+        needs_universe = client_options.universe_domain != parent_universe
+        needs_clear = (
+            client_options.credentials_file is not None
+            or client_options.api_key is not None
+        )
+        if needs_universe or needs_clear:
+            opts = copy.copy(client_options)
+            opts.universe_domain = parent_universe
+            opts.credentials_file = None
+            opts.api_key = None
+            return opts
+        return client_options
+    # Preserve non-ClientOptions objects (such as unittest.mock sentinels in tests).
+    return client_options

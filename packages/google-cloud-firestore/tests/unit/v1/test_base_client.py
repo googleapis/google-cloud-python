@@ -561,9 +561,110 @@ def test_validate_credentials_universe_aio_anonymous():
     _validate_credentials_universe("tpc.test", aio_credentials.AnonymousCredentials())
 
 
-def test_validate_credentials_universe_none_domain_raises():
-    import unittest.mock
+def test_baseclient_universe_domain_is_read_only():
+    credentials = _make_credentials()
+    client = _make_base_client(project=PROJECT, credentials=credentials)
+    with pytest.raises(AttributeError):
+        setattr(client, "universe_domain", "tpc.test")
 
+
+def test_baseclient_universe_mismatch_adc_and_concrete_credentials():
+    import google.oauth2.credentials
+    from google.api_core import universe
+
+    from google.cloud.firestore_v1.async_client import AsyncClient
+    from google.cloud.firestore_v1.client import Client
+
+    class _FakeCredentials(google.oauth2.credentials.Credentials):
+        def __init__(self, universe_domain: str):
+            super().__init__(token="fake-token")
+            self._custom_universe_domain = universe_domain
+
+        @property
+        def universe_domain(self) -> str:
+            return self._custom_universe_domain
+
+    concrete_creds = _FakeCredentials("tpc.test")
+    with pytest.raises(universe.UniverseMismatchError):
+        Client(project=PROJECT, credentials=concrete_creds)
+    with pytest.raises(universe.UniverseMismatchError):
+        AsyncClient(project=PROJECT, credentials=concrete_creds)
+
+    with mock.patch(
+        "google.auth.default", return_value=(_FakeCredentials("tpc.test"), PROJECT)
+    ):
+        with pytest.raises(universe.UniverseMismatchError):
+            Client(project=PROJECT)
+        with pytest.raises(universe.UniverseMismatchError):
+            AsyncClient(project=PROJECT)
+
+
+def test_baseclient__firestore_api_helper_propagates_universe_domain():
+    from google.api_core.client_options import ClientOptions
+
+    from google.cloud.firestore_v1.services.firestore.client import FirestoreClient
+    from google.cloud.firestore_v1.services.firestore.transports.grpc import (
+        FirestoreGrpcTransport,
+    )
+
+    credentials = _make_credentials()
+    credentials.universe_domain = "tpc.test"
+    with mock.patch.dict(
+        "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "tpc.test"}, clear=True
+    ):
+        client = _make_base_client(project=PROJECT, credentials=credentials)
+
+    with mock.patch.dict(
+        "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": ""}, clear=True
+    ):
+        with mock.patch.object(
+            FirestoreGrpcTransport, "create_channel", return_value=mock.Mock()
+        ):
+            api = client._firestore_api_helper(
+                FirestoreGrpcTransport, FirestoreClient, mock.Mock()
+            )
+
+    assert api.universe_domain == "tpc.test"
+    assert client._client_options is None
+
+    # Also verify _inherit_universe_in_client_options preserves immutability and
+    # clears credentials_file / api_key when requested.
+    from google.cloud.firestore_v1._helpers import _inherit_universe_in_client_options
+
+    opts_from_dict = _inherit_universe_in_client_options(
+        "tpc.test",
+        {"credentials_file": "/tmp/creds.json"},
+    )
+    assert opts_from_dict.universe_domain == "tpc.test"
+    assert opts_from_dict.credentials_file is None
+
+    orig_file_opts = ClientOptions(
+        universe_domain="tpc.test",
+        credentials_file="/tmp/creds.json",
+    )
+    cleared_file_opts = _inherit_universe_in_client_options("tpc.test", orig_file_opts)
+    assert cleared_file_opts is not orig_file_opts
+    assert cleared_file_opts.universe_domain == "tpc.test"
+    assert cleared_file_opts.credentials_file is None
+    assert orig_file_opts.credentials_file == "/tmp/creds.json"
+
+    orig_key_opts = ClientOptions(
+        universe_domain="tpc.test",
+        api_key="secret",
+    )
+    cleared_key_opts = _inherit_universe_in_client_options("tpc.test", orig_key_opts)
+    assert cleared_key_opts is not orig_key_opts
+    assert cleared_key_opts.universe_domain == "tpc.test"
+    assert cleared_key_opts.api_key is None
+    assert orig_key_opts.api_key == "secret"
+
+    matching_opts = ClientOptions(universe_domain="tpc.test")
+    assert _inherit_universe_in_client_options("tpc.test", matching_opts) is (
+        matching_opts
+    )
+
+
+def test_validate_credentials_universe_none_domain_raises():
     from google.api_core import universe
 
     from google.cloud.firestore_v1._helpers import _validate_credentials_universe
@@ -572,9 +673,6 @@ def test_validate_credentials_universe_none_domain_raises():
     creds.universe_domain = None
     with pytest.raises(universe.UniverseMismatchError):
         _validate_credentials_universe("tpc.test", creds)
-
-    _validate_credentials_universe("tpc.test", unittest.mock.Mock())
-    _validate_credentials_universe("tpc.test", mock.Mock())
 
 
 def test_validate_credentials_universe_missing_cache_flag():
@@ -839,7 +937,9 @@ def test__get_doc_mask_w_paths():
 def _make_credentials():
     import google.oauth2.credentials
 
-    return mock.Mock(spec=google.oauth2.credentials.Credentials)
+    return mock.Mock(
+        spec=google.oauth2.credentials.Credentials, universe_domain="googleapis.com"
+    )
 
 
 def _make_batch_response(**kwargs):
