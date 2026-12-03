@@ -313,29 +313,33 @@ _DEFAULT_TOKEN_LIFETIME_SECS = 3600  # 1 hour in seconds
 _DEFAULT_TOKEN_URI = "https://www.googleapis.com/oauth2/v4/token"
 
 
-def _is_default_universe_token_uri(token_uri):
-    """Returns True if ``token_uri`` targets a default-universe host or is invalid."""
-    if not isinstance(token_uri, str):
-        return True
-    for candidate in (token_uri, token_uri.replace("\\", "/")):
-        try:
-            hostname = urllib.parse.urlsplit(candidate).hostname
-        except ValueError:
-            # Fail closed: transports like urllib3/requests still route some URIs
-            # that urlsplit rejects (e.g. "https://a[@www.googleapis.com/token").
-            return True
-        if not hostname:
-            # Fail closed: requests.prepare_url strips leading Unicode whitespace
-            # (e.g. "\xa0https://www.googleapis.com/...") that urlsplit does not.
-            return True
-        for host in (hostname, urllib.parse.unquote(hostname)):
-            try:
-                ascii_host = host.encode("idna").decode("ascii").removesuffix(".")
-            except UnicodeError:
-                return True
-            if _helpers.has_default_universe_host(f"https://{ascii_host}"):
-                return True
-    return False
+def _validate_non_default_token_uri(token_uri, universe_domain):
+    """Raises RefreshError if ``token_uri`` is invalid or targets googleapis.com."""
+    error_msg = (
+        "Cannot use invalid or default-universe token URI for non-default "
+        f"universe domain ({universe_domain}). Set "
+        "use_metadata_identity_endpoint=True or configure a "
+        "universe-specific token_uri."
+    )
+    if (
+        not isinstance(token_uri, str)
+        or "#" in token_uri
+        or "\\" in token_uri
+        or not token_uri.isprintable()
+        or any(ch.isspace() for ch in token_uri)
+    ):
+        raise exceptions.RefreshError(error_msg)
+    try:
+        parsed = urllib.parse.urlsplit(token_uri)
+    except ValueError as exc:
+        raise exceptions.RefreshError(error_msg) from exc
+    hostname = (parsed.hostname or "").removesuffix(".")
+    if (
+        not hostname
+        or "@" in parsed.netloc
+        or _helpers.has_default_universe_host(f"https://{hostname}")
+    ):
+        raise exceptions.RefreshError(error_msg)
 
 
 class IDTokenCredentials(
@@ -627,16 +631,8 @@ class IDTokenCredentials(
                 new_exc = exceptions.RefreshError(caught_exc)
                 raise new_exc from caught_exc
 
-            if (
-                universe_domain.lower() != credentials.DEFAULT_UNIVERSE_DOMAIN
-                and _is_default_universe_token_uri(self._token_uri)
-            ):
-                raise exceptions.RefreshError(
-                    "Cannot use default-universe token URI for non-default "
-                    f"universe domain ({universe_domain}). Set "
-                    "use_metadata_identity_endpoint=True or configure a "
-                    "universe-specific token_uri."
-                )
+            if universe_domain.lower() != credentials.DEFAULT_UNIVERSE_DOMAIN:
+                _validate_non_default_token_uri(self._token_uri, universe_domain)
 
             assertion = self._make_authorization_grant_assertion()
             access_token, expiry, _ = _client.id_token_jwt_grant(

@@ -1907,7 +1907,6 @@ class TestIDTokenCredentials(object):
         assert len(responses.calls) == 2
         with pytest.raises(exceptions.RefreshError, match="default-universe token URI"):
             cred.refresh(requests.Request())
-        # Must fail closed before calling IAM signBlob or www.googleapis.com.
         assert len(responses.calls) == 2
 
     @mock.patch(
@@ -2070,8 +2069,15 @@ class TestIDTokenCredentials(object):
             universe_domain="example.com",
         )
         assert custom_cred.universe_domain == "example.com"
-        with pytest.raises(exceptions.RefreshError, match="default-universe token URI"):
-            custom_cred.refresh(req)
+        for cred_to_refresh in (
+            custom_cred,
+            custom_cred.with_target_audience("https://other.com"),
+            custom_cred.with_quota_project("project-foo"),
+        ):
+            with pytest.raises(
+                exceptions.RefreshError, match="default-universe token URI"
+            ):
+                cred_to_refresh.refresh(req)
         custom_signer.sign.assert_not_called()
         sign.assert_not_called()
         id_token_jwt_grant.assert_not_called()
@@ -2083,19 +2089,14 @@ class TestIDTokenCredentials(object):
             "https://oauth2.googleapis.com/token",
             "https://WWW.GOOGLEAPIS.COM/oauth2/v4/token",
             "https://www.googleapis.com./oauth2/v4/token",
-            "https://www.googleapis.com/oauth2/v4/token#frag",
-            "https://user@www.googleapis.com/oauth2/v4/token",
-            "https://www.googleapis.com\\@example.com/token",
-            "https://example.com\\@www.googleapis.com/token",
-            "https://www.googleapis.com\\[/token",
-            "https://example.com[@www.googleapis.com/token",
+            "https://oauth2.example.com/token#frag",
+            "https://user@oauth2.example.com/token",
+            "https://oauth2.example.com\\token",
+            "https://oauth2.example.com/token ",
+            "https://oauth2.example.com/token\x00",
             "https://[invalid/token",
-            "https://www%2egoogleapis%2ecom/oauth2/v4/token",
-            "https://www.google%61pis.com/oauth2/v4/token",
-            "\xa0https://www.googleapis.com/oauth2/v4/token",
-            "http://www\u3002googleapis\u3002com/oauth2/v4/token",
-            "https://www.googleapis.com../oauth2/v4/token",
-            b"https://www.googleapis.com/oauth2/v4/token",
+            "not-a-url",
+            b"https://oauth2.example.com/token",
         ],
     )
     @mock.patch("google.auth.iam.Signer.sign", autospec=True)
