@@ -99,7 +99,8 @@ def _inherit_admin_client_options(
 
     - ``universe_domain`` falls back to ``client_options``, then to
       ``universe_domain_env`` (the ``GOOGLE_CLOUD_UNIVERSE_DOMAIN`` environment
-      variable). If neither sets one, it is left unset.
+      variable), then to ``googleapis.com`` so lazy admin clients do not
+      re-read the environment variable after construction.
     - ``api_endpoint`` falls back to ``client_options`` only when
       ``admin_client_options`` sets neither ``api_endpoint`` nor
       ``universe_domain``, so a ``client_options`` endpoint never overrides a

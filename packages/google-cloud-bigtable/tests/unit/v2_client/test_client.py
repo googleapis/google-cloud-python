@@ -559,27 +559,23 @@ def test_client_admin_clients_inherit_universe_wo_mutating_options(
 @pytest.mark.parametrize(
     "admin_client_options",
     [
-        None,
-        {"quota_project_id": "QUOTA-PROJECT"},
-        ClientOptions(quota_project_id="QUOTA-PROJECT"),
+        {"universe_domain": "tpc.test", "quota_project_id": "QUOTA-PROJECT"},
+        ClientOptions(universe_domain="tpc.test", quota_project_id="QUOTA-PROJECT"),
     ],
 )
-def test_client_admin_client_options_unchanged_wo_inherited_settings(
+def test_client_admin_client_options_unchanged_w_explicit_universe(
     admin_client_options,
 ):
-    import os
+    client = _make_client(
+        project=PROJECT,
+        credentials=_make_credentials(universe_domain="tpc.test"),
+        admin=True,
+        client_options={"api_endpoint": "data.custom.test:443"},
+        admin_client_options=admin_client_options,
+    )
 
-    with mock.patch.dict(os.environ, {}, clear=False):
-        os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
-        client = _make_client(
-            project=PROJECT,
-            credentials=_make_credentials(),
-            admin=True,
-            admin_client_options=admin_client_options,
-        )
-
-    # no universe or endpoint is configured anywhere, so the admin clients get
-    # the options as given and apply their own defaults
+    # admin_client_options already sets universe_domain, so nothing is inherited
+    # and the original object is kept as-is
     assert client._admin_client_options is admin_client_options
 
 
@@ -588,6 +584,8 @@ def test_client_admin_client_options_unchanged_wo_inherited_settings(
     [
         # set after the client is constructed: not used
         (None, "tpc.test", "googleapis.com"),
+        # set to empty string after construction: does not fail lazy creation
+        (None, "", "googleapis.com"),
         # removed after the client is constructed: still used
         ("tpc.test", None, "tpc.test"),
         # changed after the client is constructed: the original value is used
@@ -615,8 +613,12 @@ def test_client_admin_clients_universe_env_read_at_construction(
         set_env(env_at_first_use)
 
         expected_host = f"bigtableadmin.{expected_universe}:443"
-        assert client.table_admin_client.transport.host == expected_host
-        assert client.instance_admin_client.transport.host == expected_host
+        for admin_client in (
+            client.table_admin_client,
+            client.instance_admin_client,
+        ):
+            assert admin_client.transport.host == expected_host
+            assert admin_client.universe_domain == expected_universe
 
 
 @pytest.mark.parametrize(
