@@ -316,7 +316,7 @@ libraries:
           - proto-plus-deps=google.cloud.apphub.v1
       default_version: v1
   - name: google-cloud-agentregistryendpoint
-    version: 0.0.0
+    version: 0.1.0
     apis:
       - path: google/cloud/agentregistryendpoint/v1
     copyright_year: "2026"
