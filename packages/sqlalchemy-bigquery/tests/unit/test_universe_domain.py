@@ -23,6 +23,21 @@ DEFAULT_PROJECT_ID = "test-proj"
 DEFAULT_DATASET_ID = "test_ds"
 
 
+class _FakeCredentials(auth_credentials.Credentials):
+    """Minimal Credentials double with configurable universe_domain."""
+
+    def __init__(self, universe_domain: str = DEFAULT_UNIVERSE) -> None:
+        super().__init__()
+        self._universe_domain = universe_domain
+
+    @property
+    def universe_domain(self) -> str:
+        return self._universe_domain
+
+    def refresh(self, request) -> None:  # pragma: NO COVER
+        del request
+
+
 @pytest.fixture
 def anonymous_creds():
     return auth_credentials.AnonymousCredentials()
@@ -51,13 +66,14 @@ def anonymous_creds():
     ],
 )
 def test_create_bigquery_client_constructs_real_client(
-    anonymous_creds, client_options, expected_universe
+    client_options, expected_universe
 ):
+    creds = _FakeCredentials(expected_universe)
     with mock.patch.object(
         _helpers.google.auth,
         "default",
         autospec=True,
-        return_value=(anonymous_creds, DEFAULT_PROJECT_ID),
+        return_value=(creds, DEFAULT_PROJECT_ID),
     ):
         client = _helpers.create_bigquery_client(client_options=client_options)
 
@@ -169,19 +185,20 @@ def test_dialect_default_client_options_none():
     ],
 )
 def test_create_engine_accepts_and_forwards_client_options(client_options):
-    engine = sqlalchemy.create_engine(
-        f"bigquery://{DEFAULT_PROJECT_ID}/{DEFAULT_DATASET_ID}",
-        client_options=client_options,
-    )
     fake_client = mock.create_autospec(bigquery.Client, instance=True)
     fake_client.project = DEFAULT_PROJECT_ID
     mock.seal(fake_client)
 
-    assert engine.dialect.client_options is client_options
-
     with mock.patch.object(
         _helpers, "create_bigquery_client", autospec=True, return_value=fake_client
     ) as mock_create:
+        engine = sqlalchemy.create_engine(
+            f"bigquery://{DEFAULT_PROJECT_ID}/{DEFAULT_DATASET_ID}",
+            client_options=client_options,
+        )
+        assert engine.dialect.client_options is client_options
+
+        mock_create.reset_mock()
         engine.dialect.create_connect_args(engine.url)
 
     mock_create.assert_called_once()
