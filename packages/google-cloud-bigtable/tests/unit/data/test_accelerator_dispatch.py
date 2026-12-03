@@ -1332,6 +1332,52 @@ class TestSharedAcceleratorPerClient:
         assert fake_client._accelerator_client is None
         assert fake_client._accelerator_daemon is None
 
+    def test_gc_of_unclosed_client_stops_health_and_closes_daemon(self):
+        """Regression test for b/578436338: garbage collecting an unclosed client
+        must stop the health monitor and close the accelerator daemon via
+        weakref.finalize in LIFO order."""
+        import gc
+
+        events = []
+        fake_daemon = mock.Mock()
+        fake_daemon.uds_path = "/tmp/fake.sock"
+        fake_daemon.auth_secret = "secret"
+        fake_daemon.close.side_effect = lambda: events.append("daemon.close")
+        fake_health = mock.Mock()
+        fake_health.request_stop.side_effect = lambda: events.append(
+            "health.request_stop"
+        )
+
+        c = object.__new__(BigtableDataClientAsync)
+        c.project = "p"
+        c._accelerator_flags = []
+        c._accelerator_env = {}
+        c._accelerator_daemon = None
+        c._accelerator_client = None
+        c._accelerator_health = None
+        c._accelerator_breaker = AcceleratorBreaker()
+
+        with (
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.AcceleratorDaemon",
+                return_value=fake_daemon,
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.AcceleratorClientType",
+                return_value=mock.Mock(),
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.AcceleratorHealthMonitorType",
+                return_value=fake_health,
+            ),
+            mock.patch.object(c, "_verify_daemon_identity"),
+        ):
+            c._start_accelerator()
+
+        del c
+        gc.collect()
+        assert events == ["health.request_stop", "daemon.close"]
+
 
 # ---------------------------------------------------------------------------
 # Event loop fixture so run_until_complete works
