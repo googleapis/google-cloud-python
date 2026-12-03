@@ -109,13 +109,15 @@ def _inherit_admin_client_options(
     # A universe set in admin_client_options stands on its own. Inheriting an
     # api_endpoint from client_options would override it.
     if _get_client_option(admin_client_options, "universe_domain") is None:
-        # Universe: client_options, then the environment variable. With
-        # neither, it stays unset and the admin clients apply their default.
+        # Universe: client_options, then the environment variable, then the
+        # default so lazy admin clients do not re-read the environment
+        # variable after construction.
         universe_domain = _get_client_option(client_options, "universe_domain")
         if universe_domain is None:
             universe_domain = universe_domain_env
-        if universe_domain is not None:
-            inherited["universe_domain"] = universe_domain
+        if universe_domain is None:
+            universe_domain = universe.DEFAULT_UNIVERSE
+        inherited["universe_domain"] = universe_domain
         # Endpoint: client_options, unless admin_client_options sets its own.
         client_endpoint = _get_client_option(client_options, "api_endpoint")
         if client_endpoint and not _get_client_option(
