@@ -17,6 +17,8 @@
 
 """Centralized unary RPC retry helpers for Cloud Spanner."""
 
+import copy
+import inspect
 from typing import Any, Callable, List, Optional, Tuple, TypeVar
 
 from google.api_core import gapic_v1
@@ -27,17 +29,13 @@ from google.api_core.exceptions import (
 )
 from google.api_core.retry import Retry
 from google.api_core.retry.retry_base import _BaseRetry
+from google.api_core.timeout import TimeToDeadlineTimeout
+
+from google.cloud.spanner_v1._helpers import _RETRYABLE_INTERNAL_ERROR_MESSAGES
 
 ResponseT = TypeVar("ResponseT")
 Metadata = Optional[List[Tuple[str, str]]]
-UnaryRpcCallable = Callable[[List[Tuple[str, str]]], ResponseT]
-_RETRYABLE_INTERNAL_ERROR_MESSAGES = (
-    "RST_STREAM",
-    "Received unexpected EOS on DATA frame from server",
-    "HTTP/2 error code: INTERNAL_ERROR",
-    "Connection closed with unknown cause",
-    "Authentication backend internal server error. Please retry",
-)
+UnaryRpcCallable = Callable[[Metadata, Optional[float]], ResponseT]
 _UNSET = object()
 
 
@@ -78,6 +76,21 @@ def _extend_retry_predicate(
     return predicate
 
 
+def _get_callable_wrapper(api: Any, method_name: str) -> Any:
+    """Return the GAPIC wrapped callable for ``method_name``, if available."""
+    transport = getattr(api, "transport", None)
+    wrapped_methods = getattr(transport, "_wrapped_methods", None)
+    if not isinstance(wrapped_methods, dict):
+        return None
+    transport_method = getattr(transport, method_name, None)
+    if transport_method is None:
+        return None
+    try:
+        return wrapped_methods.get(transport_method)
+    except TypeError:
+        return None
+
+
 def resolve_unary_retry(api: Any, method_name: str, retry: Any) -> Optional[_BaseRetry]:
     """Resolve the effective unary retry policy for a Spanner RPC call.
 
@@ -92,36 +105,56 @@ def resolve_unary_retry(api: Any, method_name: str, retry: Any) -> Optional[_Bas
     Args:
         api: GAPIC client instance providing ``transport._wrapped_methods``.
         method_name: Transport method name (for example, ``"commit"``).
-        retry: Explicit retry object, ``None``, or ``gapic_v1.method.DEFAULT``.
+        retry: Explicit retry object, ``None``, ``False``, or
+            ``gapic_v1.method.DEFAULT``.
 
     Returns:
         Effective retry policy, or ``None`` if retries are disabled."""
-    if retry is None:
+    if retry is None or retry is False:
         return None
     if retry is not gapic_v1.method.DEFAULT:
         return retry
-    transport = getattr(api, "transport", None)
-    wrapped_methods = getattr(transport, "_wrapped_methods", None)
-    if isinstance(wrapped_methods, dict):
-        transport_method = getattr(transport, method_name, None)
-        try:
-            callable_wrapper = (
-                wrapped_methods.get(transport_method)
-                if transport_method is not None
-                else None
+    callable_wrapper = _get_callable_wrapper(api, method_name)
+    if callable_wrapper is not None:
+        gapic_retry = getattr(callable_wrapper, "_retry", _UNSET)
+        if gapic_retry is None or gapic_retry is False:
+            return None
+        if isinstance(gapic_retry, _BaseRetry):
+            existing_predicate = getattr(gapic_retry, "_predicate", None)
+            return gapic_retry.with_predicate(
+                _extend_retry_predicate(existing_predicate)
             )
-        except TypeError:
-            callable_wrapper = None
-        if callable_wrapper is not None:
-            gapic_retry = getattr(callable_wrapper, "_retry", _UNSET)
-            if gapic_retry is None:
-                return None
-            if isinstance(gapic_retry, _BaseRetry):
-                existing_predicate = getattr(gapic_retry, "_predicate", None)
-                return gapic_retry.with_predicate(
-                    _extend_retry_predicate(existing_predicate)
-                )
     return Retry(predicate=_is_retryable_unary_error)
+
+
+def resolve_unary_timeout(api: Any, method_name: str, timeout: Any) -> Any:
+    """Resolve the effective unary timeout policy for a Spanner RPC call.
+
+    When ``timeout`` is :data:`google.api_core.gapic_v1.method.DEFAULT`, this
+    resolves the transport wrapped method's default timeout and converts numeric
+    timeouts into a single :class:`google.api_core.timeout.TimeToDeadlineTimeout`
+    so the deadline shrinks across retry attempts rather than resetting per call.
+
+    Args:
+        api: GAPIC client instance providing ``transport._wrapped_methods``.
+        method_name: Transport method name (for example, ``"commit"``).
+        timeout: Explicit timeout object/seconds, ``None``, ``False``, or
+            ``gapic_v1.method.DEFAULT``.
+
+    Returns:
+        Effective timeout decorator, or ``None`` if no timeout applies."""
+    if timeout is None or timeout is False:
+        return None
+    if timeout is gapic_v1.method.DEFAULT:
+        callable_wrapper = _get_callable_wrapper(api, method_name)
+        if callable_wrapper is None:
+            return None
+        timeout = getattr(callable_wrapper, "_timeout", None)
+        if timeout is None or timeout is False:
+            return None
+    if isinstance(timeout, (int, float)) and (not isinstance(timeout, bool)):
+        return TimeToDeadlineTimeout(timeout=timeout)
+    return timeout
 
 
 def execute_unary_with_retry(
@@ -131,6 +164,7 @@ def execute_unary_with_retry(
     span: Any = None,
     retry_policy: Optional[_BaseRetry] = None,
     on_retry: Optional[Callable[[int, Exception], Any]] = None,
+    timeout_policy: Any = None,
 ) -> ResponseT:
     """Execute a unary RPC with retries and per-attempt request IDs.
 
@@ -139,44 +173,63 @@ def execute_unary_with_retry(
     the attempt number (1, 2, ...) so request-ID headers and error messages
     record which attempt failed.
 
-    Inside ``rpc_call``, pass ``retry=None`` to the generated API method.
-    Otherwise, that method runs its own hidden retry loop and every retry
-    stays stuck on attempt 1.
+    Inside ``rpc_call``, pass ``retry=None`` and ``timeout=call_timeout`` to
+    the generated API method so GAPIC does not run a hidden retry loop or reset
+    ``TimeToDeadlineTimeout`` on every attempt.
 
     Args:
         database: Database object providing request-ID numbering
             (``_next_nth_request``) and error augmentation
             (``with_error_augmentation``).
-        rpc_call: Function that takes ``call_metadata`` and calls the RPC
-            (with ``retry=None`` passed to the generated API method).
+        rpc_call: Function that takes ``(call_metadata, call_timeout)`` and
+            calls the RPC (passing ``retry=None`` and ``timeout=call_timeout``
+            to the generated API method).
         metadata: Optional initial gRPC metadata pairs.
         span: Optional OpenTelemetry span associated with the request.
         retry_policy: Retry policy controlling delays and which errors are
-            retried, or ``None`` to run once without retrying.
+            retried, or ``None`` / ``False`` to run once without retrying.
         on_retry: Optional callback called with ``(attempt, exception)``
             whenever a failed attempt matches ``retry_policy`` (before the
             timeout check). Must be a regular ``def`` function (not
             ``async def``), because the underlying retry helper calls it
             directly without ``await``.
+        timeout_policy: Optional timeout decorator (or numeric timeout in
+            seconds) resolved via :func:`resolve_unary_timeout` and applied once
+            across all attempts, or ``None`` / ``False`` for no timeout.
 
     Returns:
-        The return value of ``rpc_call``."""
+        The return value of ``rpc_call``.
+
+    Raises:
+        TypeError: If ``on_retry`` is an ``async def`` coroutine function."""
+    if on_retry is not None and inspect.iscoroutinefunction(on_retry):
+        raise TypeError(
+            "on_retry must be a synchronous function, not an async def coroutine function."
+        )
     nth_request = getattr(database, "_next_nth_request", 0)
     attempt = 0
 
-    def target() -> ResponseT:
+    def target(timeout: Optional[float] = None) -> ResponseT:
         nonlocal attempt
         attempt += 1
         call_metadata, error_augmenter = database.with_error_augmentation(
             nth_request, attempt, metadata, span
         )
         with error_augmenter:
-            return rpc_call(call_metadata)
+            return rpc_call(call_metadata, timeout)
 
-    if retry_policy is None:
-        return target()
+    if timeout_policy is None or timeout_policy is False:
+        call_target = target
+    else:
+        if isinstance(timeout_policy, (int, float)) and (
+            not isinstance(timeout_policy, bool)
+        ):
+            timeout_policy = TimeToDeadlineTimeout(timeout=timeout_policy)
+        call_target = timeout_policy(target)
+    if retry_policy is None or retry_policy is False:
+        return call_target()
     if on_retry is None:
-        return retry_policy(target)()
+        return retry_policy(call_target)()
     existing_on_error = getattr(retry_policy, "_on_error", None)
 
     def handle_retry_error(exception: Exception) -> None:
@@ -185,13 +238,7 @@ def execute_unary_with_retry(
             existing_on_error(exception)
 
     if existing_on_error is None:
-        return retry_policy(target, on_error=handle_retry_error)()
-    updated_retry = type(retry_policy)(
-        predicate=retry_policy._predicate,
-        initial=retry_policy._initial,
-        maximum=retry_policy._maximum,
-        multiplier=retry_policy._multiplier,
-        timeout=retry_policy.timeout,
-        on_error=handle_retry_error,
-    )
-    return updated_retry(target)()
+        return retry_policy(call_target, on_error=handle_retry_error)()
+    updated_retry = copy.copy(retry_policy)
+    updated_retry._on_error = handle_retry_error
+    return updated_retry(call_target)()
