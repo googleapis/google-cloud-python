@@ -327,6 +327,8 @@ def _normalize_client_options(
     Raises:
         TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
             ``Mapping``, or ``None``.
+        ValueError: If ``client_options`` is a ``Mapping`` containing an
+            unrecognized option name.
     """
     if client_options is None:
         return None
