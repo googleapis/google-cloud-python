@@ -728,3 +728,70 @@ class TestCredentialsFileProjectResolution:
                 assert client.project == "project-from-credentials-file"
             finally:
                 await client.close()
+
+    def test_sync_credentials_file_without_project_id_does_not_fall_back_to_adc(
+        self, monkeypatch
+    ):
+        monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+        monkeypatch.delenv("GCLOUD_PROJECT", raising=False)
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+
+        file_creds = _ScopedFakeCredentials()
+        adc_creds = _ScopedFakeCredentials(
+            "adc@ambient-project.iam.gserviceaccount.com"
+        )
+
+        with (
+            mock.patch.object(
+                google.auth,
+                "load_credentials_from_file",
+                return_value=(file_creds, None),
+            ),
+            mock.patch.object(
+                google.auth,
+                "default",
+                return_value=(adc_creds, "ambient-adc-project"),
+            ) as mock_adc,
+        ):
+            with pytest.raises(EnvironmentError, match="credentials_file"):
+                BigtableDataClient(
+                    client_options=ClientOptions(
+                        credentials_file="/fake/no_project_key.json"
+                    ),
+                    use_accelerator=False,
+                )
+            mock_adc.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_async_credentials_file_without_project_id_does_not_fall_back_to_adc(
+        self, monkeypatch
+    ):
+        monkeypatch.delenv("GOOGLE_CLOUD_PROJECT", raising=False)
+        monkeypatch.delenv("GCLOUD_PROJECT", raising=False)
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+
+        file_creds = _ScopedFakeCredentials()
+        adc_creds = _ScopedFakeCredentials(
+            "adc@ambient-project.iam.gserviceaccount.com"
+        )
+
+        with (
+            mock.patch.object(
+                google.auth,
+                "load_credentials_from_file",
+                return_value=(file_creds, None),
+            ),
+            mock.patch.object(
+                google.auth,
+                "default",
+                return_value=(adc_creds, "ambient-adc-project"),
+            ) as mock_adc,
+        ):
+            with pytest.raises(EnvironmentError, match="credentials_file"):
+                BigtableDataClientAsync(
+                    client_options=ClientOptions(
+                        credentials_file="/fake/no_project_key.json"
+                    ),
+                    use_accelerator=False,
+                )
+            mock_adc.assert_not_called()
