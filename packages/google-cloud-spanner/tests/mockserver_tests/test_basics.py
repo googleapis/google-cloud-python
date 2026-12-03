@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import unittest
-
 from google.api_core import exceptions
 
 from google.cloud.spanner_admin_database_v1.types import spanner_database_admin
@@ -1109,10 +1107,6 @@ class TestBasics(MockServerTestBase):
             finally:
                 connection.close()
 
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/19079):
-    # Remove @unittest.expectedFailure once Cursor._fetch properly retries
-    # mid-stream Aborted in read-write transactions and returns all rows.
-    @unittest.expectedFailure
     def test_dbapi_fetchall_mid_stream_aborted_issue_19079(self):
         sql = "select id from issue_19079_aborted"
         add_single_result(sql, "id", TypeCode.INT64, [("1",), ("2",)])
@@ -1121,7 +1115,7 @@ class TestBasics(MockServerTestBase):
         try:
             with connection.cursor() as cursor:
                 cursor.execute(sql)
-                self.assertEqual([[1], [2]], cursor.fetchall())
+                self.assertEqual([(1,), (2,)], cursor.fetchall())
         finally:
             connection.close()
 

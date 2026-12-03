@@ -1663,10 +1663,12 @@ class TestCursor(unittest.TestCase):
         cursor.execute("SELECT id FROM table_name")
         self.assertFalse(superseded_closed)
 
+        original_itr = cursor._itr
+
         # Simulate Aborted occurring while the superseded generator is still open.
         def aborting_iterator():
             self.assertFalse(superseded_closed)
-            yield (1,)
+            yield next(original_itr)
             self.assertFalse(superseded_closed)
             raise Aborted("Aborted while stream open")
 
