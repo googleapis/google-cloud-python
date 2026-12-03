@@ -463,30 +463,24 @@ def test_astype_copy(dtype):
     np.testing.assert_array_equal(b._ndarray, a._ndarray)
 
 
-@pytest.mark.parametrize("array_dtype", ["dbdate", "dbtime"])
 @pytest.mark.parametrize(
     "dtype, same",
     [
         ("<M8[ns]", True),
         ("<M8", True),
-        ("=M8[ns]", True),
-        ("M8[ns]", True),
-        ("M8", True),
         ("datetime64[ns]", True),
         ("datetime64", True),
         ("datetime", True),
         ("<M8[us]", False),
         ("<M8[ms]", False),
         ("<M8[s]", False),
-        ("=M8[us]", False),
-        ("M8[us]", False),
         ("datetime64[us]", False),
         ("datetime64[ms]", False),
         ("datetime64[s]", False),
     ],
 )
-def test_asdatetime(array_dtype, dtype, same):
-    a = _make_one(array_dtype)
+def test_asdatetime(dtype, same):
+    a = _make_one("dbdate")
     for dt in dtype, np.dtype(dtype) if dtype != "datetime" else dtype:
         if same:
             b = a.astype(dt, copy=False)
@@ -497,20 +491,15 @@ def test_asdatetime(array_dtype, dtype, same):
 
         b = a.astype(dt, copy=copy)
         assert b is not a._ndarray
-        target_np_dtype = (
-            a._ndarray.dtype
-            if dt in ("datetime", "datetime64", "<M8", "=M8", "M8")
-            else dt
-        )
-        np.testing.assert_array_equal(b[:2], a._ndarray[:2].astype(target_np_dtype))
+        np.testing.assert_array_equal(b[:2], a._ndarray[:2])
         assert pd.isna(b[2]) and str(b[2]) == "NaT"
 
 
-def test_time_array_astype_datetime_issue_19190():
+@pytest.mark.parametrize("dtype", ["datetime64[ns]", np.dtype("datetime64[ns]")])
+def test_timearray_astype_datetime64(dtype):
     arr = _cls("dbtime")(["12:34:56"])
-    res = arr.astype("datetime64[ns]")
-    assert str(res.dtype) == "datetime64[ns]"
-    assert res[0] == np.datetime64("1970-01-01T12:34:56.000000000")
+    with pytest.raises(TypeError):
+        arr.astype(dtype)
 
 
 @pytest.mark.parametrize(

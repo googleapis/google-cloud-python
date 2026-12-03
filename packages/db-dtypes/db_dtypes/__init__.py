@@ -34,7 +34,6 @@ date_dtype_name = "dbdate"
 time_dtype_name = "dbtime"
 _EPOCH = datetime.datetime(1970, 1, 1)
 _NPEPOCH = numpy.datetime64(_EPOCH, "ns")
-_NP_DTYPE = "datetime64[ns]"
 
 # Numpy converts datetime64 scalars to datetime.datetime only if microsecond or
 # smaller precision is used.
@@ -171,17 +170,11 @@ class TimeArray(core.BaseDatetimeArray):
     __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", "<m8[ns]"}
 
     def astype(self, dtype, copy=True):
-        stype = str(dtype)
-        clean_stype = stype.lstrip("<>=|")
-        if stype.startswith("datetime") or clean_stype.startswith("M8"):
-            if stype in ("datetime", "datetime64") or clean_stype == "M8":
-                dtype = self._ndarray.dtype
-            return self._ndarray.astype(dtype, copy=copy)
-
         deltas = self._ndarray - _NPEPOCH
-        if stype in self.__return_deltas or clean_stype in ("m8", "m8[ns]"):
+        stype = str(dtype)
+        if stype in self.__return_deltas:
             return deltas
-        elif stype.startswith("timedelta64[") or clean_stype.startswith("m8["):
+        elif stype.startswith("timedelta64[") or stype.startswith("<m8["):
             return deltas.astype(dtype, copy=False)
         else:
             return super().astype(dtype, copy=copy)
@@ -298,9 +291,12 @@ class DateArray(core.BaseDatetimeArray):
 
     def astype(self, dtype, copy=True):
         stype = str(dtype)
-        clean_stype = stype.lstrip("<>=|")
-        if stype.startswith("datetime") or clean_stype.startswith("M8"):
-            if stype in ("datetime", "datetime64") or clean_stype == "M8":
+        if stype.startswith("datetime"):
+            if stype == "datetime" or stype == "datetime64":
+                dtype = self._ndarray.dtype
+            return self._ndarray.astype(dtype, copy=copy)
+        elif stype.startswith("<M8"):
+            if stype == "<M8":
                 dtype = self._ndarray.dtype
             return self._ndarray.astype(dtype, copy=copy)
 
