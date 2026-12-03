@@ -4,6 +4,14 @@
 
 [1]: https://pypi.org/project/google-cloud-ndb/#history
 
+## [2.7.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ndb-v2.7.1...google-cloud-ndb-v2.7.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ndb:** replace deprecated datetime.utcnow() and utcfromtimestamp() ([#18186](https://github.com/googleapis/google-cloud-python/issues/18186)) ([7854e05](https://github.com/googleapis/google-cloud-python/commit/7854e05ae76e8ac91830f56c0ea11d1468059e6a))
+* **ndb:** resolve universe_domain and validate credentials in Client ([#19251](https://github.com/googleapis/google-cloud-python/issues/19251)) ([d94a054](https://github.com/googleapis/google-cloud-python/commit/d94a054635fc56dd7d048cb5a023a4b7ec4cced5))
+
 ## [2.7.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ndb-v2.7.0...google-cloud-ndb-v2.7.1) (2026-10-01)
 
 

@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-discoveryengine/#history
 
+## [0.20.8](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.7...google-cloud-discoveryengine-v0.20.8) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.20.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-discoveryengine-v0.20.6...google-cloud-discoveryengine-v0.20.7) (2026-11-12)
 
 
