@@ -47,6 +47,7 @@ except AttributeError:  # pragma: NO COVER
 import google.api_core.operation as operation  # type: ignore
 import google.api_core.operation_async as operation_async  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
@@ -464,6 +465,9 @@ class ProvisioningAsyncClient:
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> operation_async.AsyncOperation:
         r"""Deletes the API hub instance.
+        Deleting the API hub instance will also result in the
+        removal of all associated runtime project attachments
+        and the host project registration.
 
         .. code-block:: python
 
@@ -706,6 +710,159 @@ class ProvisioningAsyncClient:
         # Done; return the response.
         return response
 
+    async def update_api_hub_instance(
+        self,
+        request: Optional[
+            Union[provisioning_service.UpdateApiHubInstanceRequest, dict]
+        ] = None,
+        *,
+        api_hub_instance: Optional[common_fields.ApiHubInstance] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation_async.AsyncOperation:
+        r"""Update an Api Hub instance. The following fields in the
+        [ApiHubInstance][google.cloud.apihub.v1.ApiHubInstance] can be
+        updated:
+
+        - [disable_search][ApiHubInstance.config.disable_search]
+        - [vertex_location][ApiHubInstance.config.vertex_location]
+        - [agent_registry_sync_config][ApiHubInstance.config.agent_registry_sync_config]
+
+        The
+        [update_mask][google.cloud.apihub.v1.UpdateApiHubInstanceRequest.update_mask]
+        should be used to specify the fields being updated.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import apihub_v1
+
+            async def sample_update_api_hub_instance():
+                # Create a client
+                client = apihub_v1.ProvisioningAsyncClient()
+
+                # Initialize request argument(s)
+                request = apihub_v1.UpdateApiHubInstanceRequest(
+                )
+
+                # Make the request
+                operation = await client.update_api_hub_instance(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = await operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Optional[Union[google.cloud.apihub_v1.types.UpdateApiHubInstanceRequest, dict]]):
+                The request object. The
+                [UpdateApiHubInstance][google.cloud.apihub.v1.Provisioning.UpdateApiHubInstance]
+                method's request.
+            api_hub_instance (:class:`google.cloud.apihub_v1.types.ApiHubInstance`):
+                Required. The ApiHub instance to update.
+
+                The ApiHub instance's ``name`` field is used to identify
+                the ApiHub instance to update. Format:
+                ``projects/{project}/locations/{location}/apiHubInstances/{apiHubInstance}``.
+
+                This corresponds to the ``api_hub_instance`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (:class:`google.protobuf.field_mask_pb2.FieldMask`):
+                Required. The list of fields to
+                update.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry_async.AsyncRetry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation_async.AsyncOperation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.apihub_v1.types.ApiHubInstance` An ApiHubInstance represents the instance resources of the API Hub.
+                   Currently, only one ApiHub instance is allowed for
+                   each project.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [api_hub_instance, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, provisioning_service.UpdateApiHubInstanceRequest):
+            request = provisioning_service.UpdateApiHubInstanceRequest(request)
+
+        # If we have keyword arguments corresponding to fields on the
+        # request, apply these.
+        if api_hub_instance is not None:
+            request.api_hub_instance = api_hub_instance
+        if update_mask is not None:
+            request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._client._transport._wrapped_methods[
+            self._client._transport.update_api_hub_instance
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("api_hub_instance.name", request.api_hub_instance.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._client._validate_universe_domain()
+
+        # Send the request.
+        response = await rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation_async.from_gapic(
+            response,
+            self._client._transport.operations_client,
+            common_fields.ApiHubInstance,
+            metadata_type=common_fields.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     async def lookup_api_hub_instance(
         self,
         request: Optional[
@@ -717,9 +874,9 @@ class ProvisioningAsyncClient:
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> provisioning_service.LookupApiHubInstanceResponse:
-        r"""Looks up an Api Hub instance in a given GCP project.
-        There will always be only one Api Hub instance for a GCP
-        project across all locations.
+        r"""Looks up an Api Hub instance in a given Google Cloud
+        project. There will always be only one Api Hub instance
+        for a Google Cloud project across all locations.
 
         .. code-block:: python
 
@@ -754,9 +911,9 @@ class ProvisioningAsyncClient:
                 method's request.
             parent (:class:`str`):
                 Required. There will always be only one Api Hub instance
-                for a GCP project across all locations. The parent
-                resource for the Api Hub instance resource. Format:
-                ``projects/{project}/locations/{location}``
+                for a Google Cloud project across all locations. The
+                parent resource for the Api Hub instance resource.
+                Format: ``projects/{project}/locations/{location}``
 
                 This corresponds to the ``parent`` field
                 on the ``request`` instance; if ``request`` is provided, this

@@ -23486,7 +23486,7 @@ def test_update_memory_layer_rest_call_success(request_type):
     }
     request_init["memory_layer"] = {
         "name": "projects/sample1/instances/sample2/clusters/sample3/memoryLayer",
-        "memory_config": {"storage_size_gib": 1696},
+        "memory_config": {},
         "etag": "etag_value",
         "state": 1,
     }
