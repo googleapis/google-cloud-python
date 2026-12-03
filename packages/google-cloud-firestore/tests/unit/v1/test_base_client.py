@@ -425,6 +425,21 @@ def test_baseclient_universe_domain_from_client_options_object():
     assert client._target == "firestore.tpc.test"
 
 
+def test_baseclient_empty_client_options_with_default_creds_routes_to_googleapis():
+    from google.api_core.client_options import ClientOptions
+
+    credentials = _make_credentials()
+    with mock.patch.dict("os.environ", {}, clear=True):
+        client = _make_base_client(
+            project=PROJECT,
+            credentials=credentials,
+            client_options=ClientOptions(),
+        )
+
+    assert client.universe_domain == "googleapis.com"
+    assert client._target == "firestore.googleapis.com"
+
+
 def test_baseclient__firestore_api_helper_uses_universe_domain_target():
     credentials = _make_credentials()
     credentials.universe_domain = "tpc.test"
