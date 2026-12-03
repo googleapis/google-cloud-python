@@ -303,6 +303,8 @@ class Instance(object):
             node_count=self._node_count,
             processing_units=self._processing_units,
             display_name=self.display_name,
+            emulator_host=self.emulator_host,
+            labels=dict(self.labels or {}),
         )
 
     @CrossSync.convert

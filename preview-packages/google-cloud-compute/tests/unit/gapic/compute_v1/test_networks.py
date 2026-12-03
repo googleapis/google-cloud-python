@@ -6814,6 +6814,7 @@ def test_get_rest_call_success(request_type):
             mtu=342,
             name="name_value",
             network_firewall_policy_enforcement_order="network_firewall_policy_enforcement_order_value",
+            network_location_bindings=["network_location_bindings_value"],
             network_profile="network_profile_value",
             self_link="self_link_value",
             self_link_with_id="self_link_with_id_value",
@@ -6850,6 +6851,7 @@ def test_get_rest_call_success(request_type):
         response.network_firewall_policy_enforcement_order
         == "network_firewall_policy_enforcement_order_value"
     )
+    assert response.network_location_bindings == ["network_location_bindings_value"]
     assert response.network_profile == "network_profile_value"
     assert response.self_link == "self_link_value"
     assert response.self_link_with_id == "self_link_with_id_value"
@@ -7095,6 +7097,10 @@ def test_insert_rest_call_success(request_type):
         "mtu": 342,
         "name": "name_value",
         "network_firewall_policy_enforcement_order": "network_firewall_policy_enforcement_order_value",
+        "network_location_bindings": [
+            "network_location_bindings_value1",
+            "network_location_bindings_value2",
+        ],
         "network_profile": "network_profile_value",
         "params": {"resource_manager_tags": {}},
         "peerings": [
@@ -7645,6 +7651,10 @@ def test_patch_rest_call_success(request_type):
         "mtu": 342,
         "name": "name_value",
         "network_firewall_policy_enforcement_order": "network_firewall_policy_enforcement_order_value",
+        "network_location_bindings": [
+            "network_location_bindings_value1",
+            "network_location_bindings_value2",
+        ],
         "network_profile": "network_profile_value",
         "params": {"resource_manager_tags": {}},
         "peerings": [

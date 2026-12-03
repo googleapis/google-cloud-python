@@ -19,6 +19,8 @@ Services for Google Cloud Compute v1 API
     firewall_policies
     firewalls
     folder_global_vm_extension_policies
+    folder_rollout_plans
+    folder_rollouts
     folder_zone_vm_extension_policies
     forwarding_rules
     future_reservations
@@ -60,6 +62,7 @@ Services for Google Cloud Compute v1 API
     network_edge_security_services
     network_endpoint_groups
     network_firewall_policies
+    network_location_bindings
     network_profiles
     networks
     node_groups
