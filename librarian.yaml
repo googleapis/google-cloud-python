@@ -625,7 +625,7 @@ libraries:
       metadata_name_override: bigquerystorage
       default_version: v1
   - name: google-cloud-bigtable
-    version: 2.50.2
+    version: 2.51.0
     apis:
       - path: google/bigtable/v2
       - path: google/bigtable/admin/v2
@@ -1512,7 +1512,7 @@ libraries:
           - python-gapic-namespace=google.cloud
       default_version: v1
   - name: google-cloud-ndb
-    version: 2.7.1
+    version: 2.7.2
     python:
       library_type: GAPIC_MANUAL
       metadata_name_override: python-ndb
