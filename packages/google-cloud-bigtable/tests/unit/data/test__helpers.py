@@ -611,6 +611,9 @@ class TestValidateCredentialsUniverse:
         with pytest.raises(UniverseMismatchError):
             _helpers._validate_credentials_universe("googleapis.com", creds)
 
-    def test_exempts_non_string_universe_attribute(self):
-        creds = mock.Mock()
-        assert _helpers._validate_credentials_universe("tpc.test", creds) is None
+    def test_rejects_none_universe_domain_attribute(self):
+        from google.api_core.universe import UniverseMismatchError
+
+        creds = mock.Mock(universe_domain=None)
+        with pytest.raises(UniverseMismatchError):
+            _helpers._validate_credentials_universe("googleapis.com", creds)

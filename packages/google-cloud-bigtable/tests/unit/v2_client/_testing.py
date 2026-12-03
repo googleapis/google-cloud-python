@@ -47,6 +47,7 @@ def _make_credentials(universe_domain=None):
         else BigtableClient._DEFAULT_UNIVERSE
     )
     credentials_with_scopes.with_quota_project.return_value = credentials_with_scopes
+    credentials_with_scopes.with_scopes.return_value = credentials_with_scopes
     credentials.with_scopes.return_value = credentials_with_scopes
 
     return credentials

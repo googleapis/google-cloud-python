@@ -499,7 +499,4 @@ def _validate_credentials_universe(
         credentials, "_universe_domain_cached", False
     ):
         return
-    cred_universe = getattr(credentials, "universe_domain", universe.DEFAULT_UNIVERSE)
-    if not isinstance(cred_universe, str):
-        return
     universe.compare_domains(client_universe, credentials)
