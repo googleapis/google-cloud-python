@@ -1,5 +1,5 @@
 {
-    "api_description": "GKE Recommender API",
+    "api_description": "GKE Recommender API.",
     "api_id": "gkerecommender.googleapis.com",
     "api_shortname": "gkerecommender",
     "client_documentation": "https://cloud.google.com/python/docs/reference/google-cloud-gkerecommender/latest",
