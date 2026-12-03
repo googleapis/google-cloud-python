@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import google.protobuf
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.api_core import exceptions as core_exceptions
-from google.api_core import gapic_v1, rest_helpers, rest_streaming
+from google.api_core import gapic_v1, operations_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.requests import AuthorizedSession  # type: ignore
@@ -75,6 +75,14 @@ class ApiHubRestInterceptor:
 
     .. code-block:: python
         class MyCustomApiHubInterceptor(ApiHubRestInterceptor):
+            def pre_configure_and_deploy_server(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_configure_and_deploy_server(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_api(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -158,6 +166,14 @@ class ApiHubRestInterceptor:
             def pre_delete_version(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
+
+            def pre_fetch_additional_spec_content(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_fetch_additional_spec_content(self, response):
+                logging.log(f"Received response: {response}")
+                return response
 
             def pre_get_api(self, request, metadata):
                 logging.log(f"Received request: {request}")
@@ -287,6 +303,14 @@ class ApiHubRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_retrieve_api_views(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_retrieve_api_views(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_search_resources(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -356,6 +380,55 @@ class ApiHubRestInterceptor:
 
 
     """
+
+    def pre_configure_and_deploy_server(
+        self,
+        request: apihub_service.ConfigureAndDeployServerRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        apihub_service.ConfigureAndDeployServerRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for configure_and_deploy_server
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ApiHub server.
+        """
+        return request, metadata
+
+    def post_configure_and_deploy_server(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for configure_and_deploy_server
+
+        DEPRECATED. Please use the `post_configure_and_deploy_server_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ApiHub server but before
+        it is returned to user code. This `post_configure_and_deploy_server` interceptor runs
+        before the `post_configure_and_deploy_server_with_metadata` interceptor.
+        """
+        return response
+
+    def post_configure_and_deploy_server_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for configure_and_deploy_server
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ApiHub server but before it is returned to user code.
+
+        We recommend only using this `post_configure_and_deploy_server_with_metadata`
+        interceptor in new development instead of the `post_configure_and_deploy_server` interceptor.
+        When both interceptors are used, this `post_configure_and_deploy_server_with_metadata` interceptor runs after the
+        `post_configure_and_deploy_server` interceptor. The (possibly modified) response returned by
+        `post_configure_and_deploy_server` will be passed to
+        `post_configure_and_deploy_server_with_metadata`.
+        """
+        return response, metadata
 
     def pre_create_api(
         self,
@@ -788,6 +861,58 @@ class ApiHubRestInterceptor:
         before they are sent to the ApiHub server.
         """
         return request, metadata
+
+    def pre_fetch_additional_spec_content(
+        self,
+        request: apihub_service.FetchAdditionalSpecContentRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        apihub_service.FetchAdditionalSpecContentRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for fetch_additional_spec_content
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ApiHub server.
+        """
+        return request, metadata
+
+    def post_fetch_additional_spec_content(
+        self, response: apihub_service.FetchAdditionalSpecContentResponse
+    ) -> apihub_service.FetchAdditionalSpecContentResponse:
+        """Post-rpc interceptor for fetch_additional_spec_content
+
+        DEPRECATED. Please use the `post_fetch_additional_spec_content_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ApiHub server but before
+        it is returned to user code. This `post_fetch_additional_spec_content` interceptor runs
+        before the `post_fetch_additional_spec_content_with_metadata` interceptor.
+        """
+        return response
+
+    def post_fetch_additional_spec_content_with_metadata(
+        self,
+        response: apihub_service.FetchAdditionalSpecContentResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        apihub_service.FetchAdditionalSpecContentResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for fetch_additional_spec_content
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ApiHub server but before it is returned to user code.
+
+        We recommend only using this `post_fetch_additional_spec_content_with_metadata`
+        interceptor in new development instead of the `post_fetch_additional_spec_content` interceptor.
+        When both interceptors are used, this `post_fetch_additional_spec_content_with_metadata` interceptor runs after the
+        `post_fetch_additional_spec_content` interceptor. The (possibly modified) response returned by
+        `post_fetch_additional_spec_content` will be passed to
+        `post_fetch_additional_spec_content_with_metadata`.
+        """
+        return response, metadata
 
     def pre_get_api(
         self,
@@ -1562,6 +1687,56 @@ class ApiHubRestInterceptor:
         """
         return response, metadata
 
+    def pre_retrieve_api_views(
+        self,
+        request: apihub_service.RetrieveApiViewsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        apihub_service.RetrieveApiViewsRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for retrieve_api_views
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ApiHub server.
+        """
+        return request, metadata
+
+    def post_retrieve_api_views(
+        self, response: apihub_service.RetrieveApiViewsResponse
+    ) -> apihub_service.RetrieveApiViewsResponse:
+        """Post-rpc interceptor for retrieve_api_views
+
+        DEPRECATED. Please use the `post_retrieve_api_views_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ApiHub server but before
+        it is returned to user code. This `post_retrieve_api_views` interceptor runs
+        before the `post_retrieve_api_views_with_metadata` interceptor.
+        """
+        return response
+
+    def post_retrieve_api_views_with_metadata(
+        self,
+        response: apihub_service.RetrieveApiViewsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        apihub_service.RetrieveApiViewsResponse, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Post-rpc interceptor for retrieve_api_views
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ApiHub server but before it is returned to user code.
+
+        We recommend only using this `post_retrieve_api_views_with_metadata`
+        interceptor in new development instead of the `post_retrieve_api_views` interceptor.
+        When both interceptors are used, this `post_retrieve_api_views_with_metadata` interceptor runs after the
+        `post_retrieve_api_views` interceptor. The (possibly modified) response returned by
+        `post_retrieve_api_views` will be passed to
+        `post_retrieve_api_views_with_metadata`.
+        """
+        return response, metadata
+
     def pre_search_resources(
         self,
         request: apihub_service.SearchResourcesRequest,
@@ -2180,10 +2355,214 @@ class ApiHubRestTransport(_BaseApiHubRestTransport):
         self._session = AuthorizedSession(
             self._credentials, default_host=self.DEFAULT_HOST
         )
+        self._operations_client: Optional[operations_v1.AbstractOperationsClient] = None
         if client_cert_source_for_mtls:
             self._session.configure_mtls_channel(client_cert_source_for_mtls)
         self._interceptor = interceptor or ApiHubRestInterceptor()
         self._prep_wrapped_messages(client_info)
+
+    @property
+    def operations_client(self) -> operations_v1.AbstractOperationsClient:
+        """Create the client designed to process long-running operations.
+
+        This property caches on the instance; repeated calls return the same
+        client.
+        """
+        # Only create a new client if we do not already have one.
+        if self._operations_client is None:
+            http_options: Dict[str, List[Dict[str, str]]] = {
+                "google.longrunning.Operations.CancelOperation": [
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/operations/*}:cancel",
+                        "body": "*",
+                    },
+                ],
+                "google.longrunning.Operations.DeleteOperation": [
+                    {
+                        "method": "delete",
+                        "uri": "/v1/{name=projects/*/locations/*/operations/*}",
+                    },
+                ],
+                "google.longrunning.Operations.GetOperation": [
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/operations/*}",
+                    },
+                ],
+                "google.longrunning.Operations.ListOperations": [
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*}/operations",
+                    },
+                ],
+            }
+
+            rest_transport = operations_v1.OperationsRestTransport(
+                host=self._host,
+                # use the credentials which are saved
+                credentials=self._credentials,
+                scopes=self._scopes,
+                http_options=http_options,
+                path_prefix="v1",
+            )
+
+            self._operations_client = operations_v1.AbstractOperationsClient(
+                transport=rest_transport
+            )
+
+        # Return the client from cache.
+        return self._operations_client
+
+    class _ConfigureAndDeployServer(
+        _BaseApiHubRestTransport._BaseConfigureAndDeployServer, ApiHubRestStub
+    ):
+        def __hash__(self):
+            return hash("ApiHubRestTransport.ConfigureAndDeployServer")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: apihub_service.ConfigureAndDeployServerRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the configure and deploy
+            server method over HTTP.
+
+                Args:
+                    request (~.apihub_service.ConfigureAndDeployServerRequest):
+                        The request object. Request message for
+                    [ApiHub.ConfigureAndDeployServer][google.cloud.apihub.v1.ApiHub.ConfigureAndDeployServer].
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.operations_pb2.Operation:
+                        This resource represents a
+                    long-running operation that is the
+                    result of a network API call.
+
+            """
+
+            http_options = _BaseApiHubRestTransport._BaseConfigureAndDeployServer._get_http_options()
+            request, metadata = self._interceptor.pre_configure_and_deploy_server(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubRestTransport._BaseConfigureAndDeployServer,
+                    "_BaseConfigureAndDeployServer__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.apihub_v1.ApiHubClient.ConfigureAndDeployServer",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHub",
+                        "rpcName": "ConfigureAndDeployServer",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ApiHubRestTransport._ConfigureAndDeployServer._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_configure_and_deploy_server(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_configure_and_deploy_server_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.apihub_v1.ApiHubClient.configure_and_deploy_server",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHub",
+                        "rpcName": "ConfigureAndDeployServer",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
 
     class _CreateApi(_BaseApiHubRestTransport._BaseCreateApi, ApiHubRestStub):
         def __hash__(self):
@@ -4026,6 +4405,163 @@ class ApiHubRestTransport(_BaseApiHubRestTransport):
             # subclass.
             if response.status_code >= 400:
                 raise core_exceptions.from_http_response(response)
+
+    class _FetchAdditionalSpecContent(
+        _BaseApiHubRestTransport._BaseFetchAdditionalSpecContent, ApiHubRestStub
+    ):
+        def __hash__(self):
+            return hash("ApiHubRestTransport.FetchAdditionalSpecContent")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: apihub_service.FetchAdditionalSpecContentRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> apihub_service.FetchAdditionalSpecContentResponse:
+            r"""Call the fetch additional spec
+            content method over HTTP.
+
+                Args:
+                    request (~.apihub_service.FetchAdditionalSpecContentRequest):
+                        The request object. The
+                    [FetchAdditionalSpecContent][google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent]
+                    method's request.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.apihub_service.FetchAdditionalSpecContentResponse:
+                        The
+                    [FetchAdditionalSpecContent][google.cloud.apihub.v1.ApiHub.FetchAdditionalSpecContent]
+                    method's response.
+
+            """
+
+            http_options = _BaseApiHubRestTransport._BaseFetchAdditionalSpecContent._get_http_options()
+            request, metadata = self._interceptor.pre_fetch_additional_spec_content(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubRestTransport._BaseFetchAdditionalSpecContent,
+                    "_BaseFetchAdditionalSpecContent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.apihub_v1.ApiHubClient.FetchAdditionalSpecContent",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHub",
+                        "rpcName": "FetchAdditionalSpecContent",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ApiHubRestTransport._FetchAdditionalSpecContent._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = apihub_service.FetchAdditionalSpecContentResponse()
+            pb_resp = apihub_service.FetchAdditionalSpecContentResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_fetch_additional_spec_content(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_fetch_additional_spec_content_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        apihub_service.FetchAdditionalSpecContentResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.apihub_v1.ApiHubClient.fetch_additional_spec_content",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHub",
+                        "rpcName": "FetchAdditionalSpecContent",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
 
     class _GetApi(_BaseApiHubRestTransport._BaseGetApi, ApiHubRestStub):
         def __hash__(self):
@@ -6435,6 +6971,160 @@ class ApiHubRestTransport(_BaseApiHubRestTransport):
                 )
             return resp
 
+    class _RetrieveApiViews(
+        _BaseApiHubRestTransport._BaseRetrieveApiViews, ApiHubRestStub
+    ):
+        def __hash__(self):
+            return hash("ApiHubRestTransport.RetrieveApiViews")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: apihub_service.RetrieveApiViewsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> apihub_service.RetrieveApiViewsResponse:
+            r"""Call the retrieve api views method over HTTP.
+
+            Args:
+                request (~.apihub_service.RetrieveApiViewsRequest):
+                    The request object. The
+                [RetrieveApiViews][google.cloud.apihub.v1.ApiHub.RetrieveApiViews]
+                method's request.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.apihub_service.RetrieveApiViewsResponse:
+                    The
+                [RetrieveApiViews][google.cloud.apihub.v1.ApiHub.RetrieveApiViews]
+                method's response.
+
+            """
+
+            http_options = (
+                _BaseApiHubRestTransport._BaseRetrieveApiViews._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_retrieve_api_views(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubRestTransport._BaseRetrieveApiViews,
+                    "_BaseRetrieveApiViews__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.apihub_v1.ApiHubClient.RetrieveApiViews",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHub",
+                        "rpcName": "RetrieveApiViews",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = ApiHubRestTransport._RetrieveApiViews._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = apihub_service.RetrieveApiViewsResponse()
+            pb_resp = apihub_service.RetrieveApiViewsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_retrieve_api_views(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_retrieve_api_views_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = apihub_service.RetrieveApiViewsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.apihub_v1.ApiHubClient.retrieve_api_views",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHub",
+                        "rpcName": "RetrieveApiViews",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _SearchResources(
         _BaseApiHubRestTransport._BaseSearchResources, ApiHubRestStub
     ):
@@ -7674,6 +8364,18 @@ class ApiHubRestTransport(_BaseApiHubRestTransport):
             return resp
 
     @property
+    def configure_and_deploy_server(
+        self,
+    ) -> Callable[
+        [apihub_service.ConfigureAndDeployServerRequest], operations_pb2.Operation
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ConfigureAndDeployServer(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def create_api(
         self,
     ) -> Callable[[apihub_service.CreateApiRequest], common_fields.Api]:
@@ -7786,6 +8488,19 @@ class ApiHubRestTransport(_BaseApiHubRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DeleteVersion(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def fetch_additional_spec_content(
+        self,
+    ) -> Callable[
+        [apihub_service.FetchAdditionalSpecContentRequest],
+        apihub_service.FetchAdditionalSpecContentResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._FetchAdditionalSpecContent(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def get_api(self) -> Callable[[apihub_service.GetApiRequest], common_fields.Api]:
@@ -7922,6 +8637,17 @@ class ApiHubRestTransport(_BaseApiHubRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListVersions(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def retrieve_api_views(
+        self,
+    ) -> Callable[
+        [apihub_service.RetrieveApiViewsRequest],
+        apihub_service.RetrieveApiViewsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._RetrieveApiViews(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def search_resources(
