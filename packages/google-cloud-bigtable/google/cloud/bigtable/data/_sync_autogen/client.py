@@ -702,6 +702,7 @@ class BigtableDataClient(ClientWithProject):
         """Cancel all background tasks"""
         self._is_closed.set()
         self._accelerator_breaker.trip()
+        first_exc: BaseException | None = None
         try:
             if self._accelerator_health is not None:
                 try:
@@ -710,6 +711,9 @@ class BigtableDataClient(ClientWithProject):
                     _LOGGER.warning(
                         "Failed to close accelerator health monitor: %s", exc
                     )
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
                 finally:
                     self._accelerator_health = None
             if self._accelerator_client is not None:
@@ -717,6 +721,9 @@ class BigtableDataClient(ClientWithProject):
                     self._accelerator_client.close()
                 except Exception as exc:
                     _LOGGER.warning("Failed to close accelerator client: %s", exc)
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
                 finally:
                     self._accelerator_client = None
         finally:
@@ -727,14 +734,27 @@ class BigtableDataClient(ClientWithProject):
                     _LOGGER.warning("Failed to close accelerator daemon: %s", exc)
                 finally:
                     self._accelerator_daemon = None
-        if self._channel_refresh_task is not None:
-            self._channel_refresh_task.cancel()
-            CrossSync._Sync_Impl.wait([self._channel_refresh_task], timeout=timeout)
-        self.transport.close()
-        if self._executor:
-            self._executor.shutdown(wait=False)
-        self._channel_refresh_task = None
-        self._metrics.close()
+            if self._channel_refresh_task is not None:
+                self._channel_refresh_task.cancel()
+                try:
+                    CrossSync._Sync_Impl.wait(
+                        [self._channel_refresh_task], timeout=timeout
+                    )
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
+                finally:
+                    self._channel_refresh_task = None
+            try:
+                self.transport.close()
+            except BaseException as exc:
+                if first_exc is None:
+                    first_exc = exc
+            if self._executor:
+                self._executor.shutdown(wait=False)
+            self._metrics.close()
+        if first_exc is not None:
+            raise first_exc
 
     def _ping_and_warm_instances(
         self,
