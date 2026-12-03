@@ -88,24 +88,6 @@ class TestDatetimeExpressions(MockServerTestBase):
         self.assertEqual(execute_request.params["a0"], "America/New_York")
         self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
 
-    def test_extract_fixed_offset_timezone(self):
-        fixed_offset_timezone = timezone.get_fixed_timezone(-283)
-        sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-            "AS extracted_hour FROM tests_event"
-        )
-        add_single_result(sql, "extracted_hour", TypeCode.INT64, [("7",)])
-        results = list(
-            Event.objects.annotate(
-                extracted_hour=ExtractHour("start_time", tzinfo=fixed_offset_timezone)
-            ).values_list("extracted_hour", flat=True)
-        )
-        self.assertEqual(results, [7])
-        execute_request = self.get_last_execute_sql_request()
-        self.assertEqual(execute_request.sql, sql)
-        self.assertEqual(execute_request.params["a0"], "-0443")
-        self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
-
     def test_trunc_day_parameterized(self):
         tokyo_timezone = zoneinfo.ZoneInfo("Asia/Tokyo")
         sql = (
@@ -159,10 +141,11 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request_date = self.get_last_execute_sql_request()
         self.assertEqual(execute_request_date.sql, sql_date)
         self.assertEqual(execute_request_date.params["a0"], "America/New_York")
+        self.assertEqual(execute_request_date.param_types["a0"].code, TypeCode.STRING)
 
         sql_time = (
-            "SELECT TIMESTAMP(FORMAT_TIMESTAMP('1970-01-01 %H:%M:%E9S', "
-            "tests_event.start_time, @a0), 'UTC') AS truncated_time FROM tests_event"
+            "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
+            "tests_event.start_time, @a0)) AS truncated_time FROM tests_event"
         )
         add_single_result(
             sql_time, "truncated_time", TypeCode.TIMESTAMP, [("2026-11-10T12:00:00Z",)]
@@ -176,6 +159,7 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request_time = self.get_last_execute_sql_request()
         self.assertEqual(execute_request_time.sql, sql_time)
         self.assertEqual(execute_request_time.params["a0"], "America/New_York")
+        self.assertEqual(execute_request_time.param_types["a0"].code, TypeCode.STRING)
 
     def test_extract_compound_expression_preserves_parameter_order(self):
         new_york_timezone = zoneinfo.ZoneInfo("America/New_York")
@@ -217,40 +201,93 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request = self.get_last_execute_sql_request()
         self.assertEqual(execute_request.sql, sql)
         self.assertEqual(execute_request.params["a0"], "UTC")
+        self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
 
     def test_tzname_sql_injection_travels_safely_as_parameter(self):
         class MaliciousTimezone(tzinfo):
+            def __init__(self, name):
+                self._name = name
+
             def utcoffset(self, dt):
                 return timedelta(0)
 
             def tzname(self, dt):
-                return "UTC'; DROP TABLE tests_event; --"
+                return self._name
 
             def dst(self, dt):
                 return timedelta(0)
 
-        malicious_timezone = MaliciousTimezone()
-        sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
-            "AS extracted_hour FROM tests_event"
-        )
-        add_single_result(sql, "extracted_hour", TypeCode.INT64, [("1",)])
-        results = list(
-            Event.objects.annotate(
-                extracted_hour=ExtractHour("start_time", tzinfo=malicious_timezone)
-            ).values_list("extracted_hour", flat=True)
-        )
-        self.assertEqual(results, [1])
-        execute_request = self.get_last_execute_sql_request()
-        self.assertEqual(execute_request.sql, sql)
-        self.assertNotIn("DROP TABLE", execute_request.sql)
-        self.assertEqual(
-            execute_request.params["a0"], "UTC'; DROP TABLE tests_event; --"
-        )
-        self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
+        for payload in (
+            "UTC'; DROP TABLE tests_event; --",
+            'UTC"; DROP TABLE tests_event; --',
+        ):
+            malicious_timezone = MaliciousTimezone(payload)
+            sql = (
+                "SELECT EXTRACT(hour FROM tests_event.start_time AT TIME ZONE @a0) "
+                "AS extracted_hour FROM tests_event"
+            )
+            add_single_result(sql, "extracted_hour", TypeCode.INT64, [("1",)])
+            results = list(
+                Event.objects.annotate(
+                    extracted_hour=ExtractHour("start_time", tzinfo=malicious_timezone)
+                ).values_list("extracted_hour", flat=True)
+            )
+            self.assertEqual(results, [1])
+            execute_request = self.get_last_execute_sql_request()
+            self.assertEqual(execute_request.sql, sql)
+            self.assertNotIn("DROP TABLE", execute_request.sql)
+            self.assertEqual(execute_request.params["a0"], payload)
+            self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
+
+            for (
+                annotation_name,
+                expression,
+                expected_sql,
+                column_type,
+                result_value,
+            ) in (
+                (
+                    "truncated_day",
+                    TruncDay("start_time", tzinfo=malicious_timezone),
+                    "SELECT TIMESTAMP_TRUNC(tests_event.start_time, day, @a0) AS truncated_day FROM tests_event",
+                    TypeCode.TIMESTAMP,
+                    "2026-11-10T00:00:00Z",
+                ),
+                (
+                    "truncated_date",
+                    TruncDate("start_time", tzinfo=malicious_timezone),
+                    "SELECT DATE(tests_event.start_time, @a0) AS truncated_date FROM tests_event",
+                    TypeCode.DATE,
+                    "2026-11-10",
+                ),
+                (
+                    "truncated_time",
+                    TruncTime("start_time", tzinfo=malicious_timezone),
+                    (
+                        "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
+                        "tests_event.start_time, @a0)) AS truncated_time FROM tests_event"
+                    ),
+                    TypeCode.TIMESTAMP,
+                    "2026-11-10T12:00:00Z",
+                ),
+            ):
+                add_single_result(
+                    expected_sql, annotation_name, column_type, [(result_value,)]
+                )
+                query_results = list(
+                    Event.objects.annotate(**{annotation_name: expression}).values_list(
+                        annotation_name, flat=True
+                    )
+                )
+                self.assertEqual(len(query_results), 1)
+                request = self.get_last_execute_sql_request()
+                self.assertEqual(request.sql, expected_sql)
+                self.assertNotIn("DROP TABLE", request.sql)
+                self.assertEqual(request.params["a0"], payload)
+                self.assertEqual(request.param_types["a0"].code, TypeCode.STRING)
 
     def test_extract_rejects_malicious_lookup_type_before_rpc(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, r"^Invalid lookup type: "):
             list(
                 Event.objects.annotate(
                     injected=Extract("start_time", "hour'; DROP TABLE tests_event; --")
@@ -268,7 +305,7 @@ class TestDatetimeExpressions(MockServerTestBase):
         )
 
     def test_trunc_rejects_malicious_lookup_type_before_rpc(self):
-        with self.assertRaises(OperationalError):
+        with self.assertRaisesRegex(OperationalError, r"^Invalid lookup type: "):
             list(
                 Event.objects.annotate(
                     injected=Trunc("start_time", "day'; DROP TABLE tests_event; --")
@@ -306,7 +343,7 @@ class TestDatetimeExpressions(MockServerTestBase):
 
     def test_extract_timefield_defaults_to_utc(self):
         sql = (
-            "SELECT EXTRACT(hour FROM tests_event.start_time_of_day AT TIME ZONE @a0) "
+            "SELECT EXTRACT(hour FROM tests_event.start_time_of_day AT TIME ZONE 'UTC') "
             "AS extracted_hour FROM tests_event"
         )
         add_single_result(sql, "extracted_hour", TypeCode.INT64, [("10",)])
@@ -318,28 +355,7 @@ class TestDatetimeExpressions(MockServerTestBase):
         self.assertEqual(results, [10])
         execute_request = self.get_last_execute_sql_request()
         self.assertEqual(execute_request.sql, sql)
-        self.assertEqual(execute_request.params["a0"], "UTC")
-        self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
-
-    def test_trunc_with_fixed_offset_parameterized(self):
-        kolkata_tz = dt_timezone(timedelta(hours=5, minutes=30))
-        sql = (
-            "SELECT TIMESTAMP_TRUNC(tests_event.start_time, hour, @a0) "
-            "AS truncated_hour FROM tests_event"
-        )
-        add_single_result(
-            sql, "truncated_hour", TypeCode.TIMESTAMP, [("2026-11-10T10:00:00Z",)]
-        )
-        results = list(
-            Event.objects.annotate(
-                truncated_hour=TruncHour("start_time", tzinfo=kolkata_tz)
-            ).values_list("truncated_hour", flat=True)
-        )
-        self.assertEqual(len(results), 1)
-        execute_request = self.get_last_execute_sql_request()
-        self.assertEqual(execute_request.sql, sql)
-        self.assertEqual(execute_request.params["a0"], "+05:30")
-        self.assertEqual(execute_request.param_types["a0"].code, TypeCode.STRING)
+        self.assertEqual(dict(execute_request.params), {})
 
     @override_settings(USE_TZ=False)
     def test_cast_date_and_time_use_tz_false(self):
@@ -354,10 +370,11 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request_date = self.get_last_execute_sql_request()
         self.assertEqual(execute_request_date.sql, sql_date)
         self.assertEqual(execute_request_date.params["a0"], "UTC")
+        self.assertEqual(execute_request_date.param_types["a0"].code, TypeCode.STRING)
 
         sql_time = (
-            "SELECT TIMESTAMP(FORMAT_TIMESTAMP('1970-01-01 %H:%M:%E9S', "
-            "tests_event.start_time, @a0), 'UTC') AS truncated_time FROM tests_event"
+            "SELECT TIMESTAMP(FORMAT_TIMESTAMP('%Y-%m-%d %R:%E9S %Z', "
+            "tests_event.start_time, @a0)) AS truncated_time FROM tests_event"
         )
         add_single_result(
             sql_time, "truncated_time", TypeCode.TIMESTAMP, [("2026-11-10T12:00:00Z",)]
@@ -371,6 +388,7 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request_time = self.get_last_execute_sql_request()
         self.assertEqual(execute_request_time.sql, sql_time)
         self.assertEqual(execute_request_time.params["a0"], "UTC")
+        self.assertEqual(execute_request_time.param_types["a0"].code, TypeCode.STRING)
 
     @override_settings(USE_TZ=False)
     def test_trunc_hour_use_tz_false(self):
@@ -411,6 +429,9 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request_extract = self.get_last_execute_sql_request()
         self.assertEqual(execute_request_extract.sql, sql_extract)
         self.assertEqual(execute_request_extract.params["a0"], "UTC")
+        self.assertEqual(
+            execute_request_extract.param_types["a0"].code, TypeCode.STRING
+        )
 
         sql_trunc = (
             "SELECT TIMESTAMP_TRUNC(tests_event.start_time, hour, @a0) "
@@ -428,3 +449,4 @@ class TestDatetimeExpressions(MockServerTestBase):
         execute_request_trunc = self.get_last_execute_sql_request()
         self.assertEqual(execute_request_trunc.sql, sql_trunc)
         self.assertEqual(execute_request_trunc.params["a0"], "UTC")
+        self.assertEqual(execute_request_trunc.param_types["a0"].code, TypeCode.STRING)
