@@ -68,6 +68,49 @@ async def test_retry_streaming_target_dynamic_backoff(sleep):
     sleep.assert_called_once_with(inserted_sleep)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("custom_awaitable", [False, True])
+@pytest.mark.parametrize("retryable", [False, True])
+async def test_retry_streaming_factory_type_error(custom_awaitable, retryable):
+    error = TypeError("stream setup failed")
+    attempts = []
+
+    async def values():
+        yield 42
+
+    async def factory():
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise error
+        return values()
+
+    class Awaitable:
+        def __await__(self):
+            return factory().__await__()
+
+    on_error = mock.Mock()
+    target = Awaitable if custom_awaitable else factory
+    stream = retry_streaming_async.retry_target_stream(
+        target,
+        predicate=lambda exc: retryable and isinstance(exc, TypeError),
+        sleep_generator=[0],
+        on_error=on_error,
+    )
+    with mock.patch("asyncio.sleep", new_callable=mock.AsyncMock) as sleep:
+        if retryable:
+            assert [item async for item in stream] == [42]
+            assert len(attempts) == 2
+            on_error.assert_called_once_with(error)
+            sleep.assert_awaited_once_with(0)
+        else:
+            with pytest.raises(TypeError) as exc_info:
+                await stream.__anext__()
+            assert exc_info.value is error
+            assert len(attempts) == 1
+            on_error.assert_not_called()
+            sleep.assert_not_awaited()
+
+
 class TestAsyncStreamingRetry(Test_BaseRetry):
     def _make_one(self, *args, **kwargs):
         return retry_streaming_async.AsyncStreamingRetry(*args, **kwargs)

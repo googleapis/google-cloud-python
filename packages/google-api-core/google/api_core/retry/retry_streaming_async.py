@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import sys
 import time
 from typing import (
@@ -123,13 +124,10 @@ async def retry_target_stream(
             target_output: AsyncIterable[_Y] | Awaitable[AsyncIterable[_Y]] = target(
                 *init_args, **init_kwargs
             )
-            try:
+            if inspect.isawaitable(target_output):
                 # gapic functions return the generator behind an awaitable
                 # unwrap the awaitable so we can work with the generator directly
-                target_output = await target_output  # type: ignore
-            except TypeError:
-                # was not awaitable, continue
-                pass
+                target_output = await target_output
             target_iterator = cast(AsyncIterable["_Y"], target_output).__aiter__()
 
             if target_is_generator is None:
