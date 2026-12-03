@@ -617,12 +617,18 @@ def test_baseclient__firestore_api_helper_propagates_universe_domain():
     with mock.patch.dict(
         "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": ""}, clear=True
     ):
-        with mock.patch.object(
-            FirestoreGrpcTransport, "create_channel", return_value=mock.Mock()
+        with mock.patch(
+            "google.auth.default",
+            return_value=(credentials, PROJECT),
         ):
-            api = client._firestore_api_helper(
-                FirestoreGrpcTransport, FirestoreClient, mock.Mock()
-            )
+            with mock.patch.object(
+                FirestoreGrpcTransport,
+                "create_channel",
+                return_value=mock.Mock(spec=grpc.Channel),
+            ):
+                api = client._firestore_api_helper(
+                    FirestoreGrpcTransport, FirestoreClient, mock.Mock()
+                )
 
     assert api.universe_domain == "tpc.test"
     assert client._client_options is None
