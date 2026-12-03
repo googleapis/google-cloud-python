@@ -662,6 +662,7 @@ def test_client_admin_clients_w_empty_universe_domain(
         ("googleapis.com", {"universe_domain": "tpc.test"}, None, None),
         ("googleapis.com", None, {"universe_domain": "tpc.test"}, None),
         ("googleapis.com", None, None, "tpc.test"),
+        ("tpc.test", {"api_endpoint": "custom.test:443"}, None, None),
     ],
 )
 def test_client_admin_clients_mismatched_credentials_universe(
