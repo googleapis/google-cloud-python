@@ -139,6 +139,22 @@ class _BaseGSuiteAddOnsRestTransport(GSuiteAddOnsTransport):
             ]
             return http_options
 
+    class _BaseGetChatAppConfig:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/chatAppConfig}",
+                },
+            ]
+            return http_options
+
     class _BaseGetDeployment:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -234,6 +250,23 @@ class _BaseGSuiteAddOnsRestTransport(GSuiteAddOnsTransport):
                     "method": "post",
                     "uri": "/v1/{name=projects/*/deployments/*}:uninstall",
                     "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateChatAppConfig:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{chat_app_config.name=projects/*/chatAppConfig}",
+                    "body": "chat_app_config",
                 },
             ]
             return http_options

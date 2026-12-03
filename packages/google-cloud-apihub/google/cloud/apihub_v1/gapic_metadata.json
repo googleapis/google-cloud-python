@@ -10,6 +10,11 @@
         "grpc": {
           "libraryClient": "ApiHubClient",
           "rpcs": {
+            "ConfigureAndDeployServer": {
+              "methods": [
+                "configure_and_deploy_server"
+              ]
+            },
             "CreateApi": {
               "methods": [
                 "create_api"
@@ -78,6 +83,11 @@
             "DeleteVersion": {
               "methods": [
                 "delete_version"
+              ]
+            },
+            "FetchAdditionalSpecContent": {
+              "methods": [
+                "fetch_additional_spec_content"
               ]
             },
             "GetApi": {
@@ -158,6 +168,11 @@
             "ListVersions": {
               "methods": [
                 "list_versions"
+              ]
+            },
+            "RetrieveApiViews": {
+              "methods": [
+                "retrieve_api_views"
               ]
             },
             "SearchResources": {
@@ -205,6 +220,11 @@
         "grpc-async": {
           "libraryClient": "ApiHubAsyncClient",
           "rpcs": {
+            "ConfigureAndDeployServer": {
+              "methods": [
+                "configure_and_deploy_server"
+              ]
+            },
             "CreateApi": {
               "methods": [
                 "create_api"
@@ -273,6 +293,11 @@
             "DeleteVersion": {
               "methods": [
                 "delete_version"
+              ]
+            },
+            "FetchAdditionalSpecContent": {
+              "methods": [
+                "fetch_additional_spec_content"
               ]
             },
             "GetApi": {
@@ -353,6 +378,11 @@
             "ListVersions": {
               "methods": [
                 "list_versions"
+              ]
+            },
+            "RetrieveApiViews": {
+              "methods": [
+                "retrieve_api_views"
               ]
             },
             "SearchResources": {
@@ -400,6 +430,11 @@
         "rest": {
           "libraryClient": "ApiHubClient",
           "rpcs": {
+            "ConfigureAndDeployServer": {
+              "methods": [
+                "configure_and_deploy_server"
+              ]
+            },
             "CreateApi": {
               "methods": [
                 "create_api"
@@ -468,6 +503,11 @@
             "DeleteVersion": {
               "methods": [
                 "delete_version"
+              ]
+            },
+            "FetchAdditionalSpecContent": {
+              "methods": [
+                "fetch_additional_spec_content"
               ]
             },
             "GetApi": {
@@ -550,6 +590,11 @@
                 "list_versions"
               ]
             },
+            "RetrieveApiViews": {
+              "methods": [
+                "retrieve_api_views"
+              ]
+            },
             "SearchResources": {
               "methods": [
                 "search_resources"
@@ -588,6 +633,70 @@
             "UpdateVersion": {
               "methods": [
                 "update_version"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "ApiHubAddon": {
+      "clients": {
+        "grpc": {
+          "libraryClient": "ApiHubAddonClient",
+          "rpcs": {
+            "GetAddon": {
+              "methods": [
+                "get_addon"
+              ]
+            },
+            "ListAddons": {
+              "methods": [
+                "list_addons"
+              ]
+            },
+            "ManageAddonConfig": {
+              "methods": [
+                "manage_addon_config"
+              ]
+            }
+          }
+        },
+        "grpc-async": {
+          "libraryClient": "ApiHubAddonAsyncClient",
+          "rpcs": {
+            "GetAddon": {
+              "methods": [
+                "get_addon"
+              ]
+            },
+            "ListAddons": {
+              "methods": [
+                "list_addons"
+              ]
+            },
+            "ManageAddonConfig": {
+              "methods": [
+                "manage_addon_config"
+              ]
+            }
+          }
+        },
+        "rest": {
+          "libraryClient": "ApiHubAddonClient",
+          "rpcs": {
+            "GetAddon": {
+              "methods": [
+                "get_addon"
+              ]
+            },
+            "ListAddons": {
+              "methods": [
+                "list_addons"
+              ]
+            },
+            "ManageAddonConfig": {
+              "methods": [
+                "manage_addon_config"
               ]
             }
           }
@@ -965,6 +1074,11 @@
                 "list_plugins"
               ]
             },
+            "ManagePluginInstanceSourceData": {
+              "methods": [
+                "manage_plugin_instance_source_data"
+              ]
+            },
             "UpdatePluginInstance": {
               "methods": [
                 "update_plugin_instance"
@@ -1040,6 +1154,11 @@
                 "list_plugins"
               ]
             },
+            "ManagePluginInstanceSourceData": {
+              "methods": [
+                "manage_plugin_instance_source_data"
+              ]
+            },
             "UpdatePluginInstance": {
               "methods": [
                 "update_plugin_instance"
@@ -1113,6 +1232,11 @@
             "ListPlugins": {
               "methods": [
                 "list_plugins"
+              ]
+            },
+            "ManagePluginInstanceSourceData": {
+              "methods": [
+                "manage_plugin_instance_source_data"
               ]
             },
             "UpdatePluginInstance": {
@@ -1291,6 +1415,11 @@
               "methods": [
                 "lookup_api_hub_instance"
               ]
+            },
+            "UpdateApiHubInstance": {
+              "methods": [
+                "update_api_hub_instance"
+              ]
             }
           }
         },
@@ -1316,6 +1445,11 @@
               "methods": [
                 "lookup_api_hub_instance"
               ]
+            },
+            "UpdateApiHubInstance": {
+              "methods": [
+                "update_api_hub_instance"
+              ]
             }
           }
         },
@@ -1340,6 +1474,11 @@
             "LookupApiHubInstance": {
               "methods": [
                 "lookup_api_hub_instance"
+              ]
+            },
+            "UpdateApiHubInstance": {
+              "methods": [
+                "update_api_hub_instance"
               ]
             }
           }
