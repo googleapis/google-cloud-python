@@ -731,6 +731,7 @@ def core_deps_from_source(session, protobuf_implementation):
         "googleapis-common-protos",
         "google-api-core",
         "google-auth",
+        "google-cloud-core",
         "grpc-google-iam-v1",
         "proto-plus",
     ]

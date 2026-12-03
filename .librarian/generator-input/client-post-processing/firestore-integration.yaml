@@ -818,3 +818,16 @@ replacements:
 
       .. _`python-docs-samples`: https://github.com/GoogleCloudPlatform/python-docs-samples/tree/main/firestore
     count: 1
+  - paths: [
+      packages/google-cloud-firestore/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+    count: 2

@@ -834,3 +834,16 @@ replacements:
               )
           constraints_path = str(
     count: 1
+  - paths: [
+      packages/google-cloud-storage/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
+    count: 1

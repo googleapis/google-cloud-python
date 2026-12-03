@@ -1243,6 +1243,7 @@ replacements:
               "grpcio-status",
               "google-api-core",
               "google-auth",
+              "google-cloud-core",
               "proto-plus",
               "google-cloud-testutils",
               # dependencies of google-cloud-testutils"
@@ -1460,4 +1461,17 @@ replacements:
       [report]
       fail_under = 98
       show_missing = True
+    count: 1
+  - paths: [
+      packages/google-cloud-spanner/noxfile.py,
+    ]
+    before: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+    after: |
+      "googleapis-common-protos",
+              "google-api-core",
+              "google-auth",
+              "google-cloud-core",
     count: 1
