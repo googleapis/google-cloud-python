@@ -12,12 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 language: python
-version: v0.52.0
+version: v0.54.0
 repo: googleapis/google-cloud-python
 sources:
   googleapis:
-    commit: a74d0502444d12c07abc7ed95f90ebb52950e918
-    sha256: 9e619a21b96e142c3d017d9a492463419464677d80026a6bea1809d8217d6ec3
+    commit: 28d6413f1da26d21f8b445f2117fc8ac7c82133d
+    sha256: 31acbe2c2051616c95a91b7d6864cd8af1d174d8524dae6ff955917c0de3e992
 tools:
   pip:
     - name: black
@@ -92,7 +92,7 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: gapic-generator
-    version: 1.44.2
+    version: 1.44.3
     python:
       library_type: CORE
   - name: gcp-sphinx-docfx-yaml
@@ -152,7 +152,7 @@ libraries:
       metadata_name_override: analyticsdata
       default_version: v1beta
   - name: google-api-core
-    version: 2.44.0
+    version: 2.45.0
     python:
       library_type: CORE
   - name: google-apps-card
@@ -238,7 +238,7 @@ libraries:
       metadata_name_override: type
       default_version: apiVersion
   - name: google-auth
-    version: 2.63.1
+    version: 2.63.2
     python:
       library_type: AUTH
   - name: google-auth-httplib2
@@ -311,6 +311,9 @@ libraries:
       - path: google/cloud/agentregistry/v1
     copyright_year: "2026"
     python:
+      opt_args_by_api:
+        google/cloud/agentregistry/v1:
+          - proto-plus-deps=google.cloud.apphub.v1
       default_version: v1
   - name: google-cloud-alloydb
     version: 0.11.4
@@ -513,41 +516,6 @@ libraries:
       - path: google/cloud/batch/v1alpha
     python:
       metadata_name_override: batch
-      default_version: v1
-  - name: google-cloud-beyondcorp-appconnections
-    version: 0.8.2
-    apis:
-      - path: google/cloud/beyondcorp/appconnections/v1
-    python:
-      metadata_name_override: beyondcorpappconnections
-      default_version: v1
-  - name: google-cloud-beyondcorp-appconnectors
-    version: 0.8.2
-    apis:
-      - path: google/cloud/beyondcorp/appconnectors/v1
-    python:
-      metadata_name_override: beyondcorpappconnectors
-      default_version: v1
-  - name: google-cloud-beyondcorp-appgateways
-    version: 0.8.2
-    apis:
-      - path: google/cloud/beyondcorp/appgateways/v1
-    python:
-      metadata_name_override: beyondcorpappgateways
-      default_version: v1
-  - name: google-cloud-beyondcorp-clientconnectorservices
-    version: 0.8.1
-    apis:
-      - path: google/cloud/beyondcorp/clientconnectorservices/v1
-    python:
-      metadata_name_override: beyondcorpclientconnectorservices
-      default_version: v1
-  - name: google-cloud-beyondcorp-clientgateways
-    version: 0.8.1
-    apis:
-      - path: google/cloud/beyondcorp/clientgateways/v1
-    python:
-      metadata_name_override: beyondcorpclientgateways
       default_version: v1
   - name: google-cloud-biglake
     version: 0.5.2
@@ -1096,7 +1064,7 @@ libraries:
       metadata_name_override: documentai
       default_version: v1
   - name: google-cloud-documentai-toolbox
-    version: 0.17.5
+    version: 0.17.6
     python:
       library_type: OTHER
       metadata_name_override: documentai-toolbox
@@ -1428,7 +1396,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-logging
-    version: 3.17.1
+    version: 3.17.2
     apis:
       - path: google/logging/v2
     python:

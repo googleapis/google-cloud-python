@@ -48,6 +48,7 @@ from google.cloud.storage._helpers import (
     _PropertyMixin,
     _raise_if_more_than_one_set,
     _scalar_property,
+    _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
 )
 from google.cloud.storage._media.requests import (
@@ -597,6 +598,10 @@ class Blob(_PropertyMixin):
             arguments are used, or ``response_type``,
             ``response_disposition``, or ``generation`` is provided without
             ``version="v4"``.
+        :raises: :exc:`ValueError` when ``credentials`` sign the URL, report a
+                non-default universe domain that differs from the universe
+                domain of the client, and the URL uses the default endpoint of
+                the client's universe domain.
         :raises: :exc:`TypeError` when expiration is not a valid type.
         :raises: :exc:`AttributeError` if credentials is not an instance
                 of :class:`google.auth.credentials.Signing`.
@@ -621,6 +626,14 @@ class Blob(_PropertyMixin):
         if api_access_endpoint is None:
             client = self._require_client(client)
             api_access_endpoint = client.api_endpoint
+
+        # A bucket-bound hostname replaces the endpoint in the signed URL, and
+        # ``credentials`` do not sign the URL when an access token and a
+        # service account email are both passed.
+        if not bucket_bound_hostname and not (access_token and service_account_email):
+            _validate_signing_credentials_universe_domain(
+                self._require_client(client), credentials, api_access_endpoint
+            )
 
         quoted_name = _quote(self.name, safe=b"/~")
 
