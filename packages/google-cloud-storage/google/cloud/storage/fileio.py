@@ -418,9 +418,12 @@ class BlobWriter(io.BufferedIOBase):
             )
 
     def close(self):
-        if not self._buffer.closed:
-            self._upload_chunks_from_buffer(1)
-        self._buffer.close()
+        # Close the buffer even if the final upload fails, so close() is idempotent.
+        try:
+            if not self._buffer.closed:
+                self._upload_chunks_from_buffer(1)
+        finally:
+            self._buffer.close()
 
     def terminate(self):
         """Cancel the ResumableUpload."""
