@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import datetime
+import inspect
 import json
 import os
 from unittest import mock
@@ -22,6 +23,15 @@ import pytest
 from google.auth import external_account_authorized_user
 
 from google_auth_oauthlib import helpers
+
+_SUPPORTS_UNIVERSE_DOMAIN = (
+    "universe_domain"
+    in inspect.signature(
+        external_account_authorized_user.Credentials.__init__
+    ).parameters
+    and "universe_domain"
+    in inspect.signature(google.oauth2.credentials.Credentials.__init__).parameters
+)
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 CLIENT_SECRETS_FILE = os.path.join(DATA_DIR, "client_secrets.json")
@@ -154,3 +164,100 @@ def test_credentials_from_session_3pi(session):
 def test_bad_credentials(session):
     with pytest.raises(ValueError):
         helpers.credentials_from_session(session)
+
+
+@pytest.mark.skipif(
+    not _SUPPORTS_UNIVERSE_DOMAIN,
+    reason="Requires google-auth with universe_domain support",
+)
+def test_credentials_from_session_3pi_universe_domain(session):
+    session.token = {
+        "access_token": mock.sentinel.access_token,
+        "refresh_token": mock.sentinel.refresh_token,
+        "expires_at": 643969200.0,
+    }
+
+    client_secrets_info = CLIENT_SECRETS_INFO["web"].copy()
+    client_secrets_info["3pi"] = True
+    client_secrets_info["token_uri"] = "https://sts.example.com/v1/token"
+    client_secrets_info["token_info_url"] = "https://sts.example.com/v1/introspect"
+    client_secrets_info["universe_domain"] = " example.com "
+
+    credentials = helpers.credentials_from_session(session, client_secrets_info)
+
+    assert isinstance(credentials, external_account_authorized_user.Credentials)
+    assert credentials.universe_domain == "example.com"
+
+
+@pytest.mark.skipif(
+    not _SUPPORTS_UNIVERSE_DOMAIN,
+    reason="Requires google-auth with universe_domain support",
+)
+def test_credentials_from_session_universe_domain(session):
+    session.token = {
+        "access_token": mock.sentinel.access_token,
+        "refresh_token": mock.sentinel.refresh_token,
+        "id_token": mock.sentinel.id_token,
+        "expires_at": 643969200.0,
+    }
+
+    client_secrets_info = CLIENT_SECRETS_INFO["web"].copy()
+    client_secrets_info["universe_domain"] = "example.com"
+
+    credentials = helpers.credentials_from_session(session, client_secrets_info)
+
+    assert isinstance(credentials, google.oauth2.credentials.Credentials)
+    assert credentials.universe_domain == "example.com"
+
+
+@pytest.mark.parametrize("is_3pi", [True, False])
+def test_credentials_from_session_universe_domain_kwarg_forwarding(session, is_3pi):
+    session.token = {
+        "access_token": mock.sentinel.access_token,
+        "refresh_token": mock.sentinel.refresh_token,
+        "id_token": mock.sentinel.id_token,
+        "expires_at": 643969200.0,
+    }
+
+    target = (
+        "google.auth.external_account_authorized_user.Credentials"
+        if is_3pi
+        else "google.oauth2.credentials.Credentials"
+    )
+    base_config = CLIENT_SECRETS_INFO["web"].copy()
+    if is_3pi:
+        base_config["3pi"] = True
+
+    with mock.patch(target) as mock_creds:
+        config_with_universe = base_config.copy()
+        config_with_universe["universe_domain"] = " example.com "
+        helpers.credentials_from_session(session, config_with_universe)
+        assert mock_creds.call_args.kwargs["universe_domain"] == "example.com"
+
+    with mock.patch(target) as mock_creds:
+        helpers.credentials_from_session(session, base_config)
+        assert "universe_domain" not in mock_creds.call_args.kwargs
+
+    with mock.patch(target) as mock_creds:
+        config_none_universe = base_config.copy()
+        config_none_universe["universe_domain"] = None
+        helpers.credentials_from_session(session, config_none_universe)
+        assert "universe_domain" not in mock_creds.call_args.kwargs
+
+
+@pytest.mark.parametrize("bad_universe", ["", "   ", 123, ["example.com"]])
+def test_credentials_from_session_invalid_universe_domain(session, bad_universe):
+    session.token = {
+        "access_token": mock.sentinel.access_token,
+        "refresh_token": mock.sentinel.refresh_token,
+        "expires_at": 643969200.0,
+    }
+
+    client_secrets_info = CLIENT_SECRETS_INFO["web"].copy()
+    client_secrets_info["3pi"] = True
+    client_secrets_info["universe_domain"] = bad_universe
+
+    with pytest.raises(
+        ValueError, match="universe_domain in client_config must be a non-empty string"
+    ):
+        helpers.credentials_from_session(session, client_secrets_info)
