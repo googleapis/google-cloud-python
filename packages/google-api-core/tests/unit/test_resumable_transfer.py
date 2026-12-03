@@ -2110,3 +2110,99 @@ def test_sync_method_override_arguments() -> None:
         stream=b"data",
         transport=transport3,
     )
+
+
+@pytest.mark.parametrize(
+    ("chunk_size", "granularity", "exc_match"),
+    [
+        (common.DEFAULT_CHUNK_SIZE, "0", "must be between 1 and"),
+        (common.DEFAULT_CHUNK_SIZE, "-1", "must be between 1 and"),
+        (common.DEFAULT_CHUNK_SIZE, "-262144", "must be between 1 and"),
+        (
+            common.DEFAULT_CHUNK_SIZE,
+            "not-an-int",
+            "Invalid X-Goog-Upload-Chunk-Granularity",
+        ),
+        (common.DEFAULT_CHUNK_SIZE, "", "Invalid X-Goog-Upload-Chunk-Granularity"),
+        (
+            common.DEFAULT_CHUNK_SIZE,
+            str(common.MAX_CHUNK_SIZE + 1),
+            "must be between 1 and",
+        ),
+        (
+            200 * 1024 * 1024,
+            str(150 * 1024 * 1024),
+            "exceeds maximum allowed chunk size",
+        ),
+    ],
+)
+def test_protocol_state_rejects_invalid_chunk_granularity(
+    chunk_size, granularity, exc_match
+):
+    state = upload_state._ProtocolState(
+        upload_url="https://api.example.com/start", chunk_size=chunk_size
+    )
+    state._upload_url = None
+    headers = {
+        "X-Goog-Upload-Status": "active",
+        "X-Goog-Upload-URL": "https://upload.example.com/resumable-id",
+        "X-Goog-Upload-Chunk-Granularity": granularity,
+    }
+    with pytest.raises(ValueError, match=exc_match):
+        state.process_start_response(200, headers)
+    assert state.invalid is True
+    assert state.upload_url is None
+    assert state._chunk_granularity is None
+
+
+def test_protocol_state_chunk_size_rejects_non_positive_granularity():
+    for bad_granularity in (0, -256):
+        state = upload_state._ProtocolState(chunk_size=500)
+        state._chunk_granularity = bad_granularity
+        with pytest.raises(ValueError, match="Chunk granularity must be positive"):
+            _ = state.chunk_size
+
+
+@pytest.mark.parametrize(
+    ("total_bytes", "size_received", "exc_match"),
+    [
+        (None, "-1", "must be non-negative"),
+        (100, "-50", "must be non-negative"),
+        (100, "not-an-int", "Invalid X-Goog-Upload-Size-Received"),
+        (100, "101", "exceeds total payload size"),
+    ],
+)
+def test_protocol_state_rejects_invalid_size_received(
+    total_bytes, size_received, exc_match
+):
+    state = upload_state._ProtocolState(upload_url="https://upload.example.com/session")
+    state._total_bytes = total_bytes
+    state._bytes_uploaded = 10
+    headers = {
+        "X-Goog-Upload-Status": "active",
+        "X-Goog-Upload-Size-Received": size_received,
+    }
+    with pytest.raises(ValueError, match=exc_match):
+        state.process_query_response(200, headers)
+    assert state.invalid is True
+    assert state.bytes_uploaded == 10
+
+
+def test_protocol_state_accepts_valid_size_received_within_total_bytes():
+    state = upload_state._ProtocolState(upload_url="https://upload.example.com/session")
+    state._total_bytes = 100
+    assert (
+        state.process_query_response(
+            200,
+            {"X-Goog-Upload-Status": "active", "X-Goog-Upload-Size-Received": "0"},
+        )
+        == 0
+    )
+    assert (
+        state.process_query_response(
+            200,
+            {"X-Goog-Upload-Status": "active", "X-Goog-Upload-Size-Received": "100"},
+        )
+        == 100
+    )
+    assert state.invalid is False
