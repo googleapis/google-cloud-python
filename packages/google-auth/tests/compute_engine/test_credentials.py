@@ -472,6 +472,7 @@ class TestCredentials(object):
             creds.with_scopes(["scope"])._is_regional_access_boundary_lookup_required()
             is False
         )
+        mock_get_universe_domain.assert_called_once()
 
     @mock.patch(
         "google.auth.compute_engine._metadata._get_explicit_universe_domain",

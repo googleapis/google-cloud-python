@@ -1127,6 +1127,68 @@ class TestImpersonatedCredentials(object):
             explicit_impersonated._is_regional_access_boundary_lookup_required() is True
         )
 
+    @pytest.mark.parametrize(
+        "explicit_universe",
+        [DEFAULT_UNIVERSE_DOMAIN, DEFAULT_UNIVERSE_DOMAIN.upper()],
+    )
+    def test_explicit_universe_domain_over_omitted_source_enables_rab_and_dwd(
+        self, explicit_universe, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        with open(SERVICE_ACCOUNT_JSON_FILE, "r") as fh:
+            sa_info = json.load(fh)
+        sa_info.pop("universe_domain", None)
+        omitted_source = service_account.Credentials.from_service_account_info(sa_info)
+
+        creds = Credentials(
+            source_credentials=omitted_source,
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+            universe_domain=explicit_universe,
+        )
+        assert creds.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert creds._is_regional_access_boundary_lookup_required() is True
+        assert (
+            creds.with_scopes(
+                ["https://www.googleapis.com/auth/devstorage.read_only"]
+            )._is_regional_access_boundary_lookup_required()
+            is True
+        )
+
+        # Domain-wide delegation refresh also succeeds with canonical casing.
+        dwd_creds = Credentials(
+            source_credentials=omitted_source,
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+            subject="user@example.com",
+            universe_domain=explicit_universe,
+        )
+        assert dwd_creds.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        dwd_creds._source_credentials.token = "source-token"
+        dwd_creds._source_credentials.expiry = _helpers.utcnow() + datetime.timedelta(
+            seconds=500
+        )
+        request = self.make_request(
+            data=json.dumps({"signedJwt": "signed-jwt"}),
+            status=http_client.OK,
+        )
+        with mock.patch(
+            "google.oauth2._client.jwt_grant",
+            return_value=(
+                "dwd-token",
+                _helpers.utcnow() + datetime.timedelta(seconds=500),
+                {},
+            ),
+            autospec=True,
+        ) as mock_jwt_grant:
+            dwd_creds.refresh(request)
+
+        assert dwd_creds.token == "dwd-token"
+        mock_jwt_grant.assert_called_once()
+
     @mock.patch(
         "google.auth.compute_engine._metadata._get_explicit_universe_domain",
         autospec=True,
