@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/gapic-generator/#history
 
+## [1.44.4](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.3...gapic-generator-v1.44.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **gapic-generator:** add google-cloud-agentregistry PyPI dependency ([#19322](https://github.com/googleapis/google-cloud-python/issues/19322)) ([30706bd](https://github.com/googleapis/google-cloud-python/commit/30706bd8bcd4f0b62fb3efd24936719d63f98c10))
+
 ## [1.44.3](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.2...gapic-generator-v1.44.3) (2026-12-02)
 
 
