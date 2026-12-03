@@ -638,14 +638,14 @@ tests:
                     - ASCENDING
           fields:
             - AliasedExpression:
-                - WindowFunction.over:
+                - AggregateFunction.over:
                     - Count
                     - RangeWindowFrame:
                         preceding: 20
                         following: current
                 - "books_within_20_years"
             - AliasedExpression:
-                - WindowFunction.over:
+                - AggregateFunction.over:
                     - FunctionExpression.array_agg:
                         - Field: title
                     - DocumentWindowFrame:

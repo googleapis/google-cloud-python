@@ -2276,8 +2276,12 @@ class TestExpressionessionMethods:
 class TestWindowExpressions:
     def test_window_function_hierarchy(self):
         assert issubclass(WindowFunction, FunctionExpression)
+        assert issubclass(AggregateFunction, FunctionExpression)
         assert not issubclass(AggregateFunction, WindowFunction)
+        assert not issubclass(WindowFunction, AggregateFunction)
         assert not issubclass(Expression, WindowFunction)
+        assert hasattr(WindowFunction, "over")
+        assert hasattr(AggregateFunction, "over")
         assert not hasattr(Field.of("rating"), "over")
 
     def test_over_repr_and_equality(self):
@@ -2288,11 +2292,15 @@ class TestWindowExpressions:
         assert not isinstance(win_fn, AggregateFunction)
         assert (
             repr(win_fn)
-            == "Field.of('rating').sum().over(DocumentWindowFrame(preceding=1, following=<WindowBound.CURRENT: 'current'>))"
+            == "Field.of('rating').sum().over(DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT))"
         )
         assert (
             repr(expr.Count().over(frame))
-            == "Count().over(DocumentWindowFrame(preceding=1, following=<WindowBound.CURRENT: 'current'>))"
+            == "Count().over(DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT))"
+        )
+        assert (
+            repr(Rank().over(frame))
+            == "Rank().over(DocumentWindowFrame(preceding=1, following=WindowBound.CURRENT))"
         )
         assert win_fn == agg.over(DocumentWindowFrame(1, WindowBound.CURRENT))
         assert win_fn != agg.over(RangeWindowFrame(1, WindowBound.CURRENT))
@@ -2314,6 +2322,13 @@ class TestWindowExpressions:
         assert range_pb.function_value.name == "over"
         assert list(range_pb.function_value.args) == [
             agg._to_pb(),
+            Value(map_value={"fields": {"range": range_frame._to_pb()}}),
+        ]
+
+        rank_pb = Rank().over(range_frame)._to_pb()
+        assert rank_pb.function_value.name == "over"
+        assert list(rank_pb.function_value.args) == [
+            Rank()._to_pb(),
             Value(map_value={"fields": {"range": range_frame._to_pb()}}),
         ]
 
