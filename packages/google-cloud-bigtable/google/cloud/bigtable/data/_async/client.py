@@ -944,7 +944,10 @@ class BigtableDataClientAsync(ClientWithProject):
         self._accelerator_breaker.trip()
         # Accelerator teardown goes first, so that nothing that can raise runs
         # ahead of it and strands the daemon subprocess. Within it, the monitor
-        # stops before the channel it probes over goes away.
+        # stops before the channel it probes over goes away. Capture any
+        # BaseException (such as asyncio.CancelledError) so cancellation at one
+        # await cannot skip closing downstream resources, then re-raise it.
+        first_exc: BaseException | None = None
         try:
             if self._accelerator_health is not None:
                 try:
@@ -953,6 +956,9 @@ class BigtableDataClientAsync(ClientWithProject):
                     _LOGGER.warning(
                         "Failed to close accelerator health monitor: %s", exc
                     )
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
                 finally:
                     self._accelerator_health = None
             if self._accelerator_client is not None:
@@ -960,6 +966,9 @@ class BigtableDataClientAsync(ClientWithProject):
                     await self._accelerator_client.close()
                 except Exception as exc:
                     _LOGGER.warning("Failed to close accelerator client: %s", exc)
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
                 finally:
                     self._accelerator_client = None
         finally:
@@ -970,14 +979,25 @@ class BigtableDataClientAsync(ClientWithProject):
                     _LOGGER.warning("Failed to close accelerator daemon: %s", exc)
                 finally:
                     self._accelerator_daemon = None
-        if self._channel_refresh_task is not None:
-            self._channel_refresh_task.cancel()
-            await CrossSync.wait([self._channel_refresh_task], timeout=timeout)
-        await self.transport.close()
-        if self._executor:
-            self._executor.shutdown(wait=False)
-        self._channel_refresh_task = None
-        self._metrics.close()
+            if self._channel_refresh_task is not None:
+                self._channel_refresh_task.cancel()
+                try:
+                    await CrossSync.wait([self._channel_refresh_task], timeout=timeout)
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
+                finally:
+                    self._channel_refresh_task = None
+            try:
+                await self.transport.close()
+            except BaseException as exc:
+                if first_exc is None:
+                    first_exc = exc
+            if self._executor:
+                self._executor.shutdown(wait=False)
+            self._metrics.close()
+        if first_exc is not None:
+            raise first_exc
 
     @CrossSync.convert
     async def _ping_and_warm_instances(
