@@ -99,6 +99,24 @@ def test_create_bigquery_client_invalid_client_options_raises(anonymous_creds):
             )
 
 
+def test_create_bigquery_client_copies_client_options(anonymous_creds):
+    caller_opts = client_options_lib.ClientOptions(quota_project_id="qp-1")
+    with (
+        mock.patch.object(
+            _helpers.google.auth,
+            "default",
+            autospec=True,
+            return_value=(anonymous_creds, DEFAULT_PROJECT_ID),
+        ),
+        mock.patch.object(_helpers.bigquery, "Client", autospec=True) as mock_client,
+    ):
+        _helpers.create_bigquery_client(client_options=caller_opts)
+
+    forwarded = mock_client.call_args.kwargs["client_options"]
+    assert forwarded is not caller_opts
+    assert forwarded.quota_project_id == "qp-1"
+
+
 def test_dialect_forwards_client_options_to_create_bigquery_client():
     client_options = client_options_lib.ClientOptions(
         universe_domain=CUSTOM_UNIVERSE,
