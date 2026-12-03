@@ -604,12 +604,7 @@ class BigtableDataClient(ClientWithProject):
 
         On any failure the daemon is torn down before the error propagates."""
         flags = ["--project", self.project, *self._accelerator_flags]
-        gapic_client = getattr(self, "_gapic_client", None)
-        resolved_universe = (
-            getattr(gapic_client, "universe_domain", None)
-            if gapic_client is not None
-            else None
-        )
+        resolved_universe = getattr(self, "universe_domain", None)
         if isinstance(resolved_universe, str) and resolved_universe:
             flags += ["--universe-domain", resolved_universe]
         server = AcceleratorDaemon(cli_flags=flags, extra_env=self._accelerator_env)
