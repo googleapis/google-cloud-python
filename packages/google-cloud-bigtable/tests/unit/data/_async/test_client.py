@@ -909,7 +909,8 @@ class TestBigtableDataClientAsync:
         async with self._make_client(project="project-id") as client:
             async with client.get_table("instance_1", "table_1") as table_1:
                 assert table_1._register_instance_future is not None
-                await CrossSync.wait([table_1._register_instance_future], timeout=5)
+                await CrossSync.wait([table_1._register_instance_future])
+                table_1._register_instance_future.result()
                 instance_1_path = client._gapic_client.instance_path(
                     client.project, "instance_1"
                 )
@@ -1055,7 +1056,8 @@ class TestBigtableDataClientAsync:
         else:
             raise TypeError(f"unexpected method: {method}")
         assert surface._register_instance_future is not None
-        await CrossSync.wait([surface._register_instance_future], timeout=5)
+        await CrossSync.wait([surface._register_instance_future])
+        surface._register_instance_future.result()
         if method != "get_materialized_view":
             assert surface.table_id == expected_table_id
             assert (
@@ -1171,7 +1173,8 @@ class TestBigtableDataClientAsync:
                     raise TypeError(f"unexpected method: {method}")
                 async with fn() as table:
                     assert table._register_instance_future is not None
-                    await CrossSync.wait([table._register_instance_future], timeout=5)
+                    await CrossSync.wait([table._register_instance_future])
+                    table._register_instance_future.result()
                     assert isinstance(table, surface_type)
                     if method != "get_materialized_view":
                         assert table.table_id == expected_table_id
@@ -1429,7 +1432,8 @@ class TestTableAsync:
             default_mutate_rows_attempt_timeout=expected_mutate_rows_attempt_timeout,
         )
         assert table._register_instance_future is not None
-        await CrossSync.wait([table._register_instance_future], timeout=5)
+        await CrossSync.wait([table._register_instance_future])
+        table._register_instance_future.result()
         assert table.table_id == expected_table_id
         assert table.instance_id == expected_instance_id
         assert (
@@ -1877,7 +1881,8 @@ class TestAuthorizedViewsAsync(CrossSync.TestTable):
             default_mutate_rows_attempt_timeout=expected_mutate_rows_attempt_timeout,
         )
         assert view._register_instance_future is not None
-        await CrossSync.wait([view._register_instance_future], timeout=5)
+        await CrossSync.wait([view._register_instance_future])
+        view._register_instance_future.result()
         assert view.table_id == expected_table_id
         assert (
             view.table_name
@@ -2006,7 +2011,8 @@ class TestMaterializedViewsAsync(CrossSync.TestTable):
             default_mutate_rows_attempt_timeout=expected_mutate_rows_attempt_timeout,
         )
         assert view._register_instance_future is not None
-        await CrossSync.wait([view._register_instance_future], timeout=5)
+        await CrossSync.wait([view._register_instance_future])
+        view._register_instance_future.result()
         assert view.instance_id == expected_instance_id
         assert (
             view.instance_name
