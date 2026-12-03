@@ -129,7 +129,6 @@ from google.cloud.bigtable.data.row_filters import (
     RowFilterChain,
     StripValueTransformerFilter,
 )
-from google.cloud.bigtable_v2._compat import DEFAULT_UNIVERSE as _DEFAULT_UNIVERSE
 from google.cloud.bigtable_v2.services.bigtable import BigtableClient as GapicClient
 from google.cloud.bigtable_v2.services.bigtable.transports import (
     BigtableGrpcTransport as TransportType,
@@ -248,7 +247,7 @@ class BigtableDataClient(ClientWithProject):
         else:
             self.client_info = DEFAULT_CLIENT_INFO
             self.client_info.client_library_version = self._client_version()
-        if type(client_options) is dict:
+        if isinstance(client_options, dict):
             client_options = client_options_lib.from_dict(client_options)
         client_options = cast(
             Optional[client_options_lib.ClientOptions], client_options
@@ -428,9 +427,6 @@ class BigtableDataClient(ClientWithProject):
             if api_endpoint:
                 normalized = api_endpoint.split("://", 1)[-1]
                 self._accelerator_flags += ["--data-endpoint", normalized]
-            universe_domain = getattr(client_options, "universe_domain", None)
-            if universe_domain and universe_domain != _DEFAULT_UNIVERSE:
-                self._accelerator_flags += ["--universe-domain", universe_domain]
             credentials_file = getattr(client_options, "credentials_file", None)
             if credentials_file:
                 self._accelerator_env["GOOGLE_APPLICATION_CREDENTIALS"] = (
@@ -608,6 +604,14 @@ class BigtableDataClient(ClientWithProject):
 
         On any failure the daemon is torn down before the error propagates."""
         flags = ["--project", self.project, *self._accelerator_flags]
+        gapic_client = getattr(self, "_gapic_client", None)
+        resolved_universe = (
+            getattr(gapic_client, "universe_domain", None)
+            if gapic_client is not None
+            else None
+        )
+        if isinstance(resolved_universe, str) and resolved_universe:
+            flags += ["--universe-domain", resolved_universe]
         server = AcceleratorDaemon(cli_flags=flags, extra_env=self._accelerator_env)
         health: AcceleratorHealthMonitorType | None = None
         try:

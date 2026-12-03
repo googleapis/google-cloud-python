@@ -123,7 +123,6 @@ class TestInitAcceleratorConfig:
             scopes=["https://www.googleapis.com/auth/custom"],
             quota_project_id="quota-proj",
             api_endpoint="https://custom.example.com:443",
-            universe_domain="my-universe.example.com",
         )
         c._init_accelerator_config(explicit_credentials=False, client_options=opts)
         flags = c._accelerator_flags
@@ -133,16 +132,7 @@ class TestInitAcceleratorConfig:
         assert flags[flags.index("--quota-project") + 1] == "quota-proj"
         # api_endpoint is normalized to host:port (scheme stripped).
         assert flags[flags.index("--data-endpoint") + 1] == "custom.example.com:443"
-        assert flags[flags.index("--universe-domain") + 1] == "my-universe.example.com"
         assert c._accelerator_blocked_reason is None
-
-    def test_default_universe_not_forwarded(self):
-        c = _bare_client()
-        c._init_accelerator_config(
-            explicit_credentials=False,
-            client_options=ClientOptions(universe_domain="googleapis.com"),
-        )
-        assert "--universe-domain" not in c._accelerator_flags
 
     def test_credentials_file_forwarded_as_env_path(self):
         c = _bare_client()
@@ -566,6 +556,9 @@ class _ScopedFakeCredentials(
     def with_scopes(self, scopes, default_scopes=None):
         return self
 
+    def with_quota_project(self, quota_project_id):
+        return self
+
     def refresh(self, request):
         self.token = "fake-token"
 
@@ -795,3 +788,158 @@ class TestCredentialsFileProjectResolution:
                     use_accelerator=False,
                 )
             mock_adc.assert_not_called()
+
+    def test_sync_dict_subclass_client_options_honored(self, monkeypatch):
+        from collections import OrderedDict
+
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+        file_creds = _ScopedFakeCredentials()
+
+        with (
+            mock.patch.object(
+                google.auth,
+                "load_credentials_from_file",
+                return_value=(file_creds, "project-from-file"),
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.BigtableMetricsExporter"
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.GoogleCloudMetricsHandler"
+            ),
+            mock.patch.object(BigtableDataClient, "_start_background_channel_refresh"),
+        ):
+            opts = OrderedDict(
+                [
+                    ("credentials_file", "/fake/sa_key.json"),
+                    ("universe_domain", "googleapis.com"),
+                    ("quota_project_id", "quota-proj"),
+                    ("api_endpoint", "https://custom.example.com:443"),
+                ]
+            )
+            client = BigtableDataClient(
+                client_options=opts,
+                use_accelerator=False,
+            )
+            try:
+                assert client.project == "project-from-file"
+                assert client.universe_domain == "googleapis.com"
+                flags = client._accelerator_flags
+                assert flags[flags.index("--quota-project") + 1] == "quota-proj"
+                assert (
+                    flags[flags.index("--data-endpoint") + 1]
+                    == "custom.example.com:443"
+                )
+                assert (
+                    client._accelerator_env.get("GOOGLE_APPLICATION_CREDENTIALS")
+                    == "/fake/sa_key.json"
+                )
+            finally:
+                client.close()
+
+    @pytest.mark.asyncio
+    async def test_async_dict_subclass_mtls_blocks_accelerator(self, monkeypatch):
+        from collections import OrderedDict
+
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+        adc_creds = _ScopedFakeCredentials()
+
+        with (
+            mock.patch.object(
+                google.auth,
+                "default",
+                return_value=(adc_creds, "my-project"),
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.BigtableMetricsExporter"
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.GoogleCloudMetricsHandler"
+            ),
+            mock.patch.object(
+                BigtableDataClientAsync, "_start_background_channel_refresh"
+            ),
+        ):
+            opts = OrderedDict([("client_cert_source", lambda: (b"cert", b"key"))])
+            client = BigtableDataClientAsync(
+                project="my-project",
+                client_options=opts,
+                use_accelerator=False,
+            )
+            try:
+                assert client._accelerator_blocked_reason is not None
+                assert "client_cert_source" in client._accelerator_blocked_reason
+            finally:
+                await client.close()
+
+    @pytest.mark.parametrize(
+        "env_universe,opt_universe,expected_universe",
+        [
+            (None, None, "googleapis.com"),
+            ("custom.universe", None, "custom.universe"),
+            ("custom.universe", "googleapis.com", "googleapis.com"),
+            ("custom.universe", "other.universe", "other.universe"),
+        ],
+    )
+    def test_start_accelerator_forwards_resolved_universe_domain(
+        self, monkeypatch, env_universe, opt_universe, expected_universe
+    ):
+        if env_universe is None:
+            monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+        else:
+            monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+        adc_creds = _ScopedFakeCredentials()
+        adc_creds._universe_domain = expected_universe
+        captured_flags = []
+
+        def fake_daemon(*, cli_flags, extra_env):
+            captured_flags.extend(cli_flags)
+            daemon = mock.MagicMock()
+            daemon.uds_path = "/tmp/fake.sock"
+            daemon.auth_secret = "secret"
+            return daemon
+
+        client_options = (
+            ClientOptions(universe_domain=opt_universe)
+            if opt_universe is not None
+            else None
+        )
+        with (
+            mock.patch.object(
+                google.auth,
+                "default",
+                return_value=(adc_creds, "my-project"),
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.BigtableMetricsExporter"
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.GoogleCloudMetricsHandler"
+            ),
+            mock.patch.object(BigtableDataClient, "_start_background_channel_refresh"),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.AcceleratorDaemon",
+                side_effect=fake_daemon,
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.AcceleratorClientType"
+            ),
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.AcceleratorHealthMonitorType"
+            ),
+            mock.patch.object(BigtableDataClient, "_verify_daemon_identity"),
+        ):
+            client = BigtableDataClient(
+                project="my-project",
+                client_options=client_options,
+                use_accelerator=True,
+            )
+            try:
+                assert captured_flags.count("--universe-domain") == 1
+                assert (
+                    captured_flags[captured_flags.index("--universe-domain") + 1]
+                    == expected_universe
+                )
+            finally:
+                client.close()
