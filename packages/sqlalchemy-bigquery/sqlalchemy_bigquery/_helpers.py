@@ -5,11 +5,12 @@
 # https://opensource.org/licenses/MIT.
 
 import base64
+import copy
 import functools
 import json
 import re
 from collections.abc import Mapping
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 import google.auth
 import sqlalchemy
@@ -39,6 +40,22 @@ def google_client_info(
     return client_info.ClientInfo(user_agent=user_agent)
 
 
+def _normalize_client_options(
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None,
+) -> client_options_lib.ClientOptions | None:
+    """Normalize ``client_options`` to a fresh ``ClientOptions`` or ``None``."""
+    if client_options is None:
+        return None
+    if isinstance(client_options, Mapping):
+        return client_options_lib.from_dict(client_options)
+    if isinstance(client_options, client_options_lib.ClientOptions):
+        return copy.copy(client_options)
+    raise TypeError(
+        "client_options must be a ClientOptions instance, Mapping, or None; "
+        f"got {type(client_options).__name__}"
+    )
+
+
 def create_bigquery_client(
     credentials_info: Optional[dict] = None,
     credentials_path: Optional[str] = None,
@@ -47,9 +64,7 @@ def create_bigquery_client(
     location: Optional[str] = None,
     project_id: Optional[str] = None,
     user_agent: Optional[google.api_core.client_info.ClientInfo] = None,
-    client_options: Optional[
-        Union[client_options_lib.ClientOptions, Mapping[str, Any]]
-    ] = None,
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
 ) -> google.cloud.bigquery.Client:
     """Construct a BigQuery client object.
 
@@ -69,9 +84,10 @@ def create_bigquery_client(
             requests. If ``None``, then default info will be used. Generally,
             you only need to set this if you're developing your own library
             or partner tool.
-        client_options (Optional[Union[google.api_core.client_options.ClientOptions, Mapping[str, Any]]]):
+        client_options (client_options_lib.ClientOptions | Mapping[str, Any] | None):
             Client options (such as ``universe_domain`` or ``api_endpoint``)
-            forwarded to ``google.cloud.bigquery.Client``.
+            forwarded to ``google.cloud.bigquery.Client``. If ``None``, default
+            client options are used.
     """
 
     default_project = None
@@ -98,6 +114,7 @@ def create_bigquery_client(
         project_id = default_project
 
     client_info = google_client_info(user_agent=user_agent)
+    client_options = _normalize_client_options(client_options)
 
     return bigquery.Client(
         client_info=client_info,
