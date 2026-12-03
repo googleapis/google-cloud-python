@@ -44,11 +44,8 @@ try:
 except AttributeError:  # pragma: NO COVER
     OptionalRetry = Union[retries.AsyncRetry, object, None]  # type: ignore
 
-import google.cloud.agentregistry.v1.agent_pb2 as agent_pb2  # type: ignore
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
-import google.cloud.agentregistry.v1.properties_pb2 as properties_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+from google.cloud.agentregistry_v1.types import agent, endpoint, mcp_server, properties
 
 from google.cloud.agentregistryendpoint_v1.services.agent_registry_endpoint import (
     pagers,
@@ -331,7 +328,7 @@ class AgentRegistryEndpointAsyncClient:
         retry: OptionalRetry = gapic_v1.method.DEFAULT,
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> mcp_server_pb2.McpServer:
+    ) -> mcp_server.McpServer:
         r"""Gets an MCP server active within the localized
         dataplane of the AI Application.
 
@@ -383,7 +380,7 @@ class AgentRegistryEndpointAsyncClient:
                 be of type `bytes`.
 
         Returns:
-            google.cloud.agentregistry.v1.mcp_server_pb2.McpServer:
+            google.cloud.agentregistry_v1.types.McpServer:
                 Represents an MCP (Model Context
                 Protocol) Server.
 
@@ -451,7 +448,7 @@ class AgentRegistryEndpointAsyncClient:
         retry: OptionalRetry = gapic_v1.method.DEFAULT,
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-    ) -> endpoint_pb2.Endpoint:
+    ) -> endpoint.Endpoint:
         r"""Gets an endpoint active within the localized
         dataplane of the AI Application.
 
@@ -503,7 +500,7 @@ class AgentRegistryEndpointAsyncClient:
                 be of type `bytes`.
 
         Returns:
-            google.cloud.agentregistry.v1.endpoint_pb2.Endpoint:
+            google.cloud.agentregistry_v1.types.Endpoint:
                 Represents an Endpoint.
         """
         # Create or coerce a protobuf request object.

@@ -20,8 +20,6 @@ import pickle
 import warnings
 from typing import Awaitable, Callable, Dict, Optional, Sequence, Tuple, Union
 
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
 import google.protobuf.message
 import grpc  # type: ignore
 import proto  # type: ignore
@@ -30,6 +28,7 @@ from google.api_core import gapic_v1, grpc_helpers_async
 from google.api_core import retry_async as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
+from google.cloud.agentregistry_v1.types import endpoint, mcp_server
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
@@ -345,7 +344,7 @@ class AgentRegistryEndpointGrpcAsyncIOTransport(AgentRegistryEndpointTransport):
         self,
     ) -> Callable[
         [agentregistryendpoint_service.GetAiApplicationMcpServerRequest],
-        Awaitable[mcp_server_pb2.McpServer],
+        Awaitable[mcp_server.McpServer],
     ]:
         r"""Return a callable for the get ai application mcp server method over gRPC.
 
@@ -367,7 +366,7 @@ class AgentRegistryEndpointGrpcAsyncIOTransport(AgentRegistryEndpointTransport):
                 self._logged_channel.unary_unary(
                     "/google.cloud.agentregistryendpoint.v1.AgentRegistryEndpoint/GetAiApplicationMcpServer",
                     request_serializer=agentregistryendpoint_service.GetAiApplicationMcpServerRequest.serialize,
-                    response_deserializer=mcp_server_pb2.McpServer.FromString,
+                    response_deserializer=mcp_server.McpServer.deserialize,
                 )
             )
         return self._stubs["get_ai_application_mcp_server"]
@@ -377,7 +376,7 @@ class AgentRegistryEndpointGrpcAsyncIOTransport(AgentRegistryEndpointTransport):
         self,
     ) -> Callable[
         [agentregistryendpoint_service.GetAiApplicationEndpointRequest],
-        Awaitable[endpoint_pb2.Endpoint],
+        Awaitable[endpoint.Endpoint],
     ]:
         r"""Return a callable for the get ai application endpoint method over gRPC.
 
@@ -399,7 +398,7 @@ class AgentRegistryEndpointGrpcAsyncIOTransport(AgentRegistryEndpointTransport):
                 self._logged_channel.unary_unary(
                     "/google.cloud.agentregistryendpoint.v1.AgentRegistryEndpoint/GetAiApplicationEndpoint",
                     request_serializer=agentregistryendpoint_service.GetAiApplicationEndpointRequest.serialize,
-                    response_deserializer=endpoint_pb2.Endpoint.FromString,
+                    response_deserializer=endpoint.Endpoint.deserialize,
                 )
             )
         return self._stubs["get_ai_application_endpoint"]

@@ -38,9 +38,7 @@ except AttributeError:  # pragma: NO COVER
     OptionalRetry = Union[retries.Retry, object, None]  # type: ignore
     OptionalAsyncRetry = Union[retries_async.AsyncRetry, object, None]  # type: ignore
 
-import google.cloud.agentregistry.v1.agent_pb2 as agent_pb2  # type: ignore
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
+from google.cloud.agentregistry_v1.types import agent, endpoint, mcp_server
 
 from google.cloud.agentregistryendpoint_v1.types import agentregistryendpoint_service
 
@@ -119,7 +117,7 @@ class ListAiApplicationAgentsPager:
             )
             yield self._response
 
-    def __iter__(self) -> Iterator[agent_pb2.Agent]:
+    def __iter__(self) -> Iterator[agent.Agent]:
         for page in self.pages:
             yield from page.agents
 
@@ -202,7 +200,7 @@ class ListAiApplicationAgentsAsyncPager:
             )
             yield self._response
 
-    def __aiter__(self) -> AsyncIterator[agent_pb2.Agent]:
+    def __aiter__(self) -> AsyncIterator[agent.Agent]:
         async def async_generator():
             async for page in self.pages:
                 for response in page.agents:
@@ -288,7 +286,7 @@ class ListAiApplicationMcpServersPager:
             )
             yield self._response
 
-    def __iter__(self) -> Iterator[mcp_server_pb2.McpServer]:
+    def __iter__(self) -> Iterator[mcp_server.McpServer]:
         for page in self.pages:
             yield from page.mcp_servers
 
@@ -375,7 +373,7 @@ class ListAiApplicationMcpServersAsyncPager:
             )
             yield self._response
 
-    def __aiter__(self) -> AsyncIterator[mcp_server_pb2.McpServer]:
+    def __aiter__(self) -> AsyncIterator[mcp_server.McpServer]:
         async def async_generator():
             async for page in self.pages:
                 for response in page.mcp_servers:
@@ -461,7 +459,7 @@ class ListAiApplicationEndpointsPager:
             )
             yield self._response
 
-    def __iter__(self) -> Iterator[endpoint_pb2.Endpoint]:
+    def __iter__(self) -> Iterator[endpoint.Endpoint]:
         for page in self.pages:
             yield from page.endpoints
 
@@ -546,7 +544,7 @@ class ListAiApplicationEndpointsAsyncPager:
             )
             yield self._response
 
-    def __aiter__(self) -> AsyncIterator[endpoint_pb2.Endpoint]:
+    def __aiter__(self) -> AsyncIterator[endpoint.Endpoint]:
         async def async_generator():
             async for page in self.pages:
                 for response in page.endpoints:

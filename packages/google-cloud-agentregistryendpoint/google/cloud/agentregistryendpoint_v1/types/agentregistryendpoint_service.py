@@ -17,10 +17,8 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
-import google.cloud.agentregistry.v1.agent_pb2 as agent_pb2  # type: ignore
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
 import proto  # type: ignore
+from google.cloud.agentregistry_v1.types import agent, endpoint, mcp_server
 
 __protobuf__ = proto.module(
     package="google.cloud.agentregistryendpoint.v1",
@@ -111,7 +109,7 @@ class ListAiApplicationAgentsResponse(proto.Message):
     localized dataplane.
 
     Attributes:
-        agents (MutableSequence[google.cloud.agentregistry.v1.agent_pb2.Agent]):
+        agents (MutableSequence[google.cloud.agentregistry_v1.types.Agent]):
             The list of agents.
         next_page_token (str):
             A token, which can be sent as ``page_token`` to retrieve the
@@ -123,10 +121,10 @@ class ListAiApplicationAgentsResponse(proto.Message):
     def raw_page(self):
         return self
 
-    agents: MutableSequence[agent_pb2.Agent] = proto.RepeatedField(
+    agents: MutableSequence[agent.Agent] = proto.RepeatedField(
         proto.MESSAGE,
         number=1,
-        message=agent_pb2.Agent,
+        message=agent.Agent,
     )
     next_page_token: str = proto.Field(
         proto.STRING,
@@ -176,7 +174,7 @@ class ListAiApplicationMcpServersResponse(proto.Message):
     localized dataplane.
 
     Attributes:
-        mcp_servers (MutableSequence[google.cloud.agentregistry.v1.mcp_server_pb2.McpServer]):
+        mcp_servers (MutableSequence[google.cloud.agentregistry_v1.types.McpServer]):
             The list of MCP servers.
         next_page_token (str):
             A token, which can be sent as ``page_token`` to retrieve the
@@ -188,10 +186,10 @@ class ListAiApplicationMcpServersResponse(proto.Message):
     def raw_page(self):
         return self
 
-    mcp_servers: MutableSequence[mcp_server_pb2.McpServer] = proto.RepeatedField(
+    mcp_servers: MutableSequence[mcp_server.McpServer] = proto.RepeatedField(
         proto.MESSAGE,
         number=1,
-        message=mcp_server_pb2.McpServer,
+        message=mcp_server.McpServer,
     )
     next_page_token: str = proto.Field(
         proto.STRING,
@@ -241,7 +239,7 @@ class ListAiApplicationEndpointsResponse(proto.Message):
     localized dataplane.
 
     Attributes:
-        endpoints (MutableSequence[google.cloud.agentregistry.v1.endpoint_pb2.Endpoint]):
+        endpoints (MutableSequence[google.cloud.agentregistry_v1.types.Endpoint]):
             The list of endpoints.
         next_page_token (str):
             A token, which can be sent as ``page_token`` to retrieve the
@@ -253,10 +251,10 @@ class ListAiApplicationEndpointsResponse(proto.Message):
     def raw_page(self):
         return self
 
-    endpoints: MutableSequence[endpoint_pb2.Endpoint] = proto.RepeatedField(
+    endpoints: MutableSequence[endpoint.Endpoint] = proto.RepeatedField(
         proto.MESSAGE,
         number=1,
-        message=endpoint_pb2.Endpoint,
+        message=endpoint.Endpoint,
     )
     next_page_token: str = proto.Field(
         proto.STRING,

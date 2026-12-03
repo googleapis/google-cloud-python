@@ -39,10 +39,6 @@ except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_AIO = False
 
 import google.auth
-import google.cloud.agentregistry.v1.agent_pb2 as agent_pb2  # type: ignore
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
-import google.cloud.agentregistry.v1.properties_pb2 as properties_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.api_core import (
     client_options,
@@ -55,6 +51,7 @@ from google.api_core import exceptions as core_exceptions
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials
 from google.auth.exceptions import MutualTLSChannelError
+from google.cloud.agentregistry_v1.types import agent, endpoint, mcp_server, properties
 from google.oauth2 import service_account
 
 from google.cloud.agentregistryendpoint_v1.services.agent_registry_endpoint import (
@@ -1137,7 +1134,7 @@ def test_get_ai_application_mcp_server(request_type, transport: str = "grpc"):
         type(client.transport.get_ai_application_mcp_server), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = mcp_server_pb2.McpServer(
+        call.return_value = mcp_server.McpServer(
             name="name_value",
             mcp_server_id="mcp_server_id_value",
             display_name="display_name_value",
@@ -1152,7 +1149,7 @@ def test_get_ai_application_mcp_server(request_type, transport: str = "grpc"):
         assert args[0] == request
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, mcp_server_pb2.McpServer)
+    assert isinstance(response, mcp_server.McpServer)
     assert response.name == "name_value"
     assert response.mcp_server_id == "mcp_server_id_value"
     assert response.display_name == "display_name_value"
@@ -1298,7 +1295,7 @@ async def test_get_ai_application_mcp_server_async(
     ) as call:
         # Designate an appropriate return value for the call.
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            mcp_server_pb2.McpServer(
+            mcp_server.McpServer(
                 name="name_value",
                 mcp_server_id="mcp_server_id_value",
                 display_name="display_name_value",
@@ -1314,7 +1311,7 @@ async def test_get_ai_application_mcp_server_async(
         assert args[0] == request
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, mcp_server_pb2.McpServer)
+    assert isinstance(response, mcp_server.McpServer)
     assert response.name == "name_value"
     assert response.mcp_server_id == "mcp_server_id_value"
     assert response.display_name == "display_name_value"
@@ -1336,7 +1333,7 @@ def test_get_ai_application_mcp_server_field_headers():
     with mock.patch.object(
         type(client.transport.get_ai_application_mcp_server), "__call__"
     ) as call:
-        call.return_value = mcp_server_pb2.McpServer()
+        call.return_value = mcp_server.McpServer()
         client.get_ai_application_mcp_server(request)
 
         # Establish that the underlying gRPC stub method was called.
@@ -1369,7 +1366,7 @@ async def test_get_ai_application_mcp_server_field_headers_async():
         type(client.transport.get_ai_application_mcp_server), "__call__"
     ) as call:
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            mcp_server_pb2.McpServer()
+            mcp_server.McpServer()
         )
         await client.get_ai_application_mcp_server(request)
 
@@ -1396,7 +1393,7 @@ def test_get_ai_application_mcp_server_flattened():
         type(client.transport.get_ai_application_mcp_server), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = mcp_server_pb2.McpServer()
+        call.return_value = mcp_server.McpServer()
         # Call the method with a truthy value for each flattened field,
         # using the keyword arguments to the method.
         client.get_ai_application_mcp_server(
@@ -1437,10 +1434,10 @@ async def test_get_ai_application_mcp_server_flattened_async():
         type(client.transport.get_ai_application_mcp_server), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = mcp_server_pb2.McpServer()
+        call.return_value = mcp_server.McpServer()
 
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            mcp_server_pb2.McpServer()
+            mcp_server.McpServer()
         )
         # Call the method with a truthy value for each flattened field,
         # using the keyword arguments to the method.
@@ -1494,7 +1491,7 @@ def test_get_ai_application_endpoint(request_type, transport: str = "grpc"):
         type(client.transport.get_ai_application_endpoint), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = endpoint_pb2.Endpoint(
+        call.return_value = endpoint.Endpoint(
             name="name_value",
             endpoint_id="endpoint_id_value",
             display_name="display_name_value",
@@ -1509,7 +1506,7 @@ def test_get_ai_application_endpoint(request_type, transport: str = "grpc"):
         assert args[0] == request
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, endpoint_pb2.Endpoint)
+    assert isinstance(response, endpoint.Endpoint)
     assert response.name == "name_value"
     assert response.endpoint_id == "endpoint_id_value"
     assert response.display_name == "display_name_value"
@@ -1655,7 +1652,7 @@ async def test_get_ai_application_endpoint_async(
     ) as call:
         # Designate an appropriate return value for the call.
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            endpoint_pb2.Endpoint(
+            endpoint.Endpoint(
                 name="name_value",
                 endpoint_id="endpoint_id_value",
                 display_name="display_name_value",
@@ -1671,7 +1668,7 @@ async def test_get_ai_application_endpoint_async(
         assert args[0] == request
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, endpoint_pb2.Endpoint)
+    assert isinstance(response, endpoint.Endpoint)
     assert response.name == "name_value"
     assert response.endpoint_id == "endpoint_id_value"
     assert response.display_name == "display_name_value"
@@ -1693,7 +1690,7 @@ def test_get_ai_application_endpoint_field_headers():
     with mock.patch.object(
         type(client.transport.get_ai_application_endpoint), "__call__"
     ) as call:
-        call.return_value = endpoint_pb2.Endpoint()
+        call.return_value = endpoint.Endpoint()
         client.get_ai_application_endpoint(request)
 
         # Establish that the underlying gRPC stub method was called.
@@ -1725,9 +1722,7 @@ async def test_get_ai_application_endpoint_field_headers_async():
     with mock.patch.object(
         type(client.transport.get_ai_application_endpoint), "__call__"
     ) as call:
-        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            endpoint_pb2.Endpoint()
-        )
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(endpoint.Endpoint())
         await client.get_ai_application_endpoint(request)
 
         # Establish that the underlying gRPC stub method was called.
@@ -1753,7 +1748,7 @@ def test_get_ai_application_endpoint_flattened():
         type(client.transport.get_ai_application_endpoint), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = endpoint_pb2.Endpoint()
+        call.return_value = endpoint.Endpoint()
         # Call the method with a truthy value for each flattened field,
         # using the keyword arguments to the method.
         client.get_ai_application_endpoint(
@@ -1794,11 +1789,9 @@ async def test_get_ai_application_endpoint_flattened_async():
         type(client.transport.get_ai_application_endpoint), "__call__"
     ) as call:
         # Designate an appropriate return value for the call.
-        call.return_value = endpoint_pb2.Endpoint()
+        call.return_value = endpoint.Endpoint()
 
-        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            endpoint_pb2.Endpoint()
-        )
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(endpoint.Endpoint())
         # Call the method with a truthy value for each flattened field,
         # using the keyword arguments to the method.
         response = await client.get_ai_application_endpoint(
@@ -2198,9 +2191,9 @@ def test_list_ai_application_agents_pager(transport_name: str = "grpc"):
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="abc",
             ),
@@ -2210,14 +2203,14 @@ def test_list_ai_application_agents_pager(transport_name: str = "grpc"):
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
             ),
             RuntimeError,
@@ -2242,7 +2235,7 @@ def test_list_ai_application_agents_pager(transport_name: str = "grpc"):
 
         results = list(pager)
         assert len(results) == 6
-        assert all(isinstance(i, agent_pb2.Agent) for i in results)
+        assert all(isinstance(i, agent.Agent) for i in results)
 
 
 def test_list_ai_application_agents_pages(transport_name: str = "grpc"):
@@ -2259,9 +2252,9 @@ def test_list_ai_application_agents_pages(transport_name: str = "grpc"):
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="abc",
             ),
@@ -2271,14 +2264,14 @@ def test_list_ai_application_agents_pages(transport_name: str = "grpc"):
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
             ),
             RuntimeError,
@@ -2304,9 +2297,9 @@ async def test_list_ai_application_agents_async_pager():
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="abc",
             ),
@@ -2316,14 +2309,14 @@ async def test_list_ai_application_agents_async_pager():
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
             ),
             RuntimeError,
@@ -2339,7 +2332,7 @@ async def test_list_ai_application_agents_async_pager():
             responses.append(response)
 
         assert len(responses) == 6
-        assert all(isinstance(i, agent_pb2.Agent) for i in responses)
+        assert all(isinstance(i, agent.Agent) for i in responses)
 
 
 @pytest.mark.asyncio
@@ -2358,9 +2351,9 @@ async def test_list_ai_application_agents_async_pages():
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="abc",
             ),
@@ -2370,14 +2363,14 @@ async def test_list_ai_application_agents_async_pages():
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
             ),
             RuntimeError,
@@ -2758,9 +2751,9 @@ def test_list_ai_application_mcp_servers_pager(transport_name: str = "grpc"):
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="abc",
             ),
@@ -2770,14 +2763,14 @@ def test_list_ai_application_mcp_servers_pager(transport_name: str = "grpc"):
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
             ),
             RuntimeError,
@@ -2802,7 +2795,7 @@ def test_list_ai_application_mcp_servers_pager(transport_name: str = "grpc"):
 
         results = list(pager)
         assert len(results) == 6
-        assert all(isinstance(i, mcp_server_pb2.McpServer) for i in results)
+        assert all(isinstance(i, mcp_server.McpServer) for i in results)
 
 
 def test_list_ai_application_mcp_servers_pages(transport_name: str = "grpc"):
@@ -2819,9 +2812,9 @@ def test_list_ai_application_mcp_servers_pages(transport_name: str = "grpc"):
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="abc",
             ),
@@ -2831,14 +2824,14 @@ def test_list_ai_application_mcp_servers_pages(transport_name: str = "grpc"):
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
             ),
             RuntimeError,
@@ -2864,9 +2857,9 @@ async def test_list_ai_application_mcp_servers_async_pager():
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="abc",
             ),
@@ -2876,14 +2869,14 @@ async def test_list_ai_application_mcp_servers_async_pager():
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
             ),
             RuntimeError,
@@ -2899,7 +2892,7 @@ async def test_list_ai_application_mcp_servers_async_pager():
             responses.append(response)
 
         assert len(responses) == 6
-        assert all(isinstance(i, mcp_server_pb2.McpServer) for i in responses)
+        assert all(isinstance(i, mcp_server.McpServer) for i in responses)
 
 
 @pytest.mark.asyncio
@@ -2918,9 +2911,9 @@ async def test_list_ai_application_mcp_servers_async_pages():
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="abc",
             ),
@@ -2930,14 +2923,14 @@ async def test_list_ai_application_mcp_servers_async_pages():
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
             ),
             RuntimeError,
@@ -3320,9 +3313,9 @@ def test_list_ai_application_endpoints_pager(transport_name: str = "grpc"):
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="abc",
             ),
@@ -3332,14 +3325,14 @@ def test_list_ai_application_endpoints_pager(transport_name: str = "grpc"):
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
             ),
             RuntimeError,
@@ -3364,7 +3357,7 @@ def test_list_ai_application_endpoints_pager(transport_name: str = "grpc"):
 
         results = list(pager)
         assert len(results) == 6
-        assert all(isinstance(i, endpoint_pb2.Endpoint) for i in results)
+        assert all(isinstance(i, endpoint.Endpoint) for i in results)
 
 
 def test_list_ai_application_endpoints_pages(transport_name: str = "grpc"):
@@ -3381,9 +3374,9 @@ def test_list_ai_application_endpoints_pages(transport_name: str = "grpc"):
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="abc",
             ),
@@ -3393,14 +3386,14 @@ def test_list_ai_application_endpoints_pages(transport_name: str = "grpc"):
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
             ),
             RuntimeError,
@@ -3426,9 +3419,9 @@ async def test_list_ai_application_endpoints_async_pager():
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="abc",
             ),
@@ -3438,14 +3431,14 @@ async def test_list_ai_application_endpoints_async_pager():
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
             ),
             RuntimeError,
@@ -3461,7 +3454,7 @@ async def test_list_ai_application_endpoints_async_pager():
             responses.append(response)
 
         assert len(responses) == 6
-        assert all(isinstance(i, endpoint_pb2.Endpoint) for i in responses)
+        assert all(isinstance(i, endpoint.Endpoint) for i in responses)
 
 
 @pytest.mark.asyncio
@@ -3480,9 +3473,9 @@ async def test_list_ai_application_endpoints_async_pages():
         call.side_effect = (
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="abc",
             ),
@@ -3492,14 +3485,14 @@ async def test_list_ai_application_endpoints_async_pages():
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
             ),
             RuntimeError,
@@ -3594,7 +3587,7 @@ def test_get_ai_application_mcp_server_rest_required_fields(
     request = request_type(**request_init)
 
     # Designate an appropriate value for the returned response.
-    return_value = mcp_server_pb2.McpServer()
+    return_value = mcp_server.McpServer()
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(Session, "request") as req:
         # We need to mock transcode() because providing default values
@@ -3614,6 +3607,8 @@ def test_get_ai_application_mcp_server_rest_required_fields(
             response_value = Response()
             response_value.status_code = 200
 
+            # Convert return value to protobuf type
+            return_value = mcp_server.McpServer.pb(return_value)
             json_return_value = json_format.MessageToJson(return_value)
 
             response_value._content = json_return_value.encode("UTF-8")
@@ -3636,7 +3631,7 @@ def test_get_ai_application_mcp_server_rest_flattened():
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(type(client.transport._session), "request") as req:
         # Designate an appropriate value for the returned response.
-        return_value = mcp_server_pb2.McpServer()
+        return_value = mcp_server.McpServer()
 
         # get arguments that satisfy an http rule for this method
         sample_request = {
@@ -3652,6 +3647,8 @@ def test_get_ai_application_mcp_server_rest_flattened():
         # Wrap the value into a proper Response obj
         response_value = Response()
         response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = mcp_server.McpServer.pb(return_value)
         json_return_value = json_format.MessageToJson(return_value)
         response_value._content = json_return_value.encode("UTF-8")
         req.return_value = response_value
@@ -3766,7 +3763,7 @@ def test_get_ai_application_endpoint_rest_required_fields(
     request = request_type(**request_init)
 
     # Designate an appropriate value for the returned response.
-    return_value = endpoint_pb2.Endpoint()
+    return_value = endpoint.Endpoint()
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(Session, "request") as req:
         # We need to mock transcode() because providing default values
@@ -3786,6 +3783,8 @@ def test_get_ai_application_endpoint_rest_required_fields(
             response_value = Response()
             response_value.status_code = 200
 
+            # Convert return value to protobuf type
+            return_value = endpoint.Endpoint.pb(return_value)
             json_return_value = json_format.MessageToJson(return_value)
 
             response_value._content = json_return_value.encode("UTF-8")
@@ -3808,7 +3807,7 @@ def test_get_ai_application_endpoint_rest_flattened():
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(type(client.transport._session), "request") as req:
         # Designate an appropriate value for the returned response.
-        return_value = endpoint_pb2.Endpoint()
+        return_value = endpoint.Endpoint()
 
         # get arguments that satisfy an http rule for this method
         sample_request = {
@@ -3824,6 +3823,8 @@ def test_get_ai_application_endpoint_rest_flattened():
         # Wrap the value into a proper Response obj
         response_value = Response()
         response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = endpoint.Endpoint.pb(return_value)
         json_return_value = json_format.MessageToJson(return_value)
         response_value._content = json_return_value.encode("UTF-8")
         req.return_value = response_value
@@ -4061,9 +4062,9 @@ def test_list_ai_application_agents_rest_pager(transport: str = "rest"):
         response = (
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="abc",
             ),
@@ -4073,14 +4074,14 @@ def test_list_ai_application_agents_rest_pager(transport: str = "rest"):
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
+                    agent.Agent(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationAgentsResponse(
                 agents=[
-                    agent_pb2.Agent(),
-                    agent_pb2.Agent(),
+                    agent.Agent(),
+                    agent.Agent(),
                 ],
             ),
         )
@@ -4109,7 +4110,7 @@ def test_list_ai_application_agents_rest_pager(transport: str = "rest"):
 
         results = list(pager)
         assert len(results) == 6
-        assert all(isinstance(i, agent_pb2.Agent) for i in results)
+        assert all(isinstance(i, agent.Agent) for i in results)
 
         pages = list(client.list_ai_application_agents(request=sample_request).pages)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
@@ -4324,9 +4325,9 @@ def test_list_ai_application_mcp_servers_rest_pager(transport: str = "rest"):
         response = (
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="abc",
             ),
@@ -4336,14 +4337,14 @@ def test_list_ai_application_mcp_servers_rest_pager(transport: str = "rest"):
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationMcpServersResponse(
                 mcp_servers=[
-                    mcp_server_pb2.McpServer(),
-                    mcp_server_pb2.McpServer(),
+                    mcp_server.McpServer(),
+                    mcp_server.McpServer(),
                 ],
             ),
         )
@@ -4372,7 +4373,7 @@ def test_list_ai_application_mcp_servers_rest_pager(transport: str = "rest"):
 
         results = list(pager)
         assert len(results) == 6
-        assert all(isinstance(i, mcp_server_pb2.McpServer) for i in results)
+        assert all(isinstance(i, mcp_server.McpServer) for i in results)
 
         pages = list(
             client.list_ai_application_mcp_servers(request=sample_request).pages
@@ -4589,9 +4590,9 @@ def test_list_ai_application_endpoints_rest_pager(transport: str = "rest"):
         response = (
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="abc",
             ),
@@ -4601,14 +4602,14 @@ def test_list_ai_application_endpoints_rest_pager(transport: str = "rest"):
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
                 next_page_token="ghi",
             ),
             agentregistryendpoint_service.ListAiApplicationEndpointsResponse(
                 endpoints=[
-                    endpoint_pb2.Endpoint(),
-                    endpoint_pb2.Endpoint(),
+                    endpoint.Endpoint(),
+                    endpoint.Endpoint(),
                 ],
             ),
         )
@@ -4637,7 +4638,7 @@ def test_list_ai_application_endpoints_rest_pager(transport: str = "rest"):
 
         results = list(pager)
         assert len(results) == 6
-        assert all(isinstance(i, endpoint_pb2.Endpoint) for i in results)
+        assert all(isinstance(i, endpoint.Endpoint) for i in results)
 
         pages = list(client.list_ai_application_endpoints(request=sample_request).pages)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
@@ -4762,7 +4763,7 @@ def test_get_ai_application_mcp_server_empty_call_grpc():
     with mock.patch.object(
         type(client.transport.get_ai_application_mcp_server), "__call__"
     ) as call:
-        call.return_value = mcp_server_pb2.McpServer()
+        call.return_value = mcp_server.McpServer()
         client.get_ai_application_mcp_server(request=None)
 
         # Establish that the underlying stub method was called.
@@ -4784,7 +4785,7 @@ def test_get_ai_application_endpoint_empty_call_grpc():
     with mock.patch.object(
         type(client.transport.get_ai_application_endpoint), "__call__"
     ) as call:
-        call.return_value = endpoint_pb2.Endpoint()
+        call.return_value = endpoint.Endpoint()
         client.get_ai_application_endpoint(request=None)
 
         # Establish that the underlying stub method was called.
@@ -4895,7 +4896,7 @@ async def test_get_ai_application_mcp_server_empty_call_grpc_asyncio():
     ) as call:
         # Designate an appropriate return value for the call.
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            mcp_server_pb2.McpServer(
+            mcp_server.McpServer(
                 name="name_value",
                 mcp_server_id="mcp_server_id_value",
                 display_name="display_name_value",
@@ -4926,7 +4927,7 @@ async def test_get_ai_application_endpoint_empty_call_grpc_asyncio():
     ) as call:
         # Designate an appropriate return value for the call.
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
-            endpoint_pb2.Endpoint(
+            endpoint.Endpoint(
                 name="name_value",
                 endpoint_id="endpoint_id_value",
                 display_name="display_name_value",
@@ -5082,7 +5083,7 @@ def test_get_ai_application_mcp_server_rest_call_success(request_type):
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(type(client.transport._session), "request") as req:
         # Designate an appropriate value for the returned response.
-        return_value = mcp_server_pb2.McpServer(
+        return_value = mcp_server.McpServer(
             name="name_value",
             mcp_server_id="mcp_server_id_value",
             display_name="display_name_value",
@@ -5092,6 +5093,9 @@ def test_get_ai_application_mcp_server_rest_call_success(request_type):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
         response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = mcp_server.McpServer.pb(return_value)
         json_return_value = json_format.MessageToJson(return_value)
         response_value.content = json_return_value.encode("UTF-8")
         req.return_value = response_value
@@ -5099,7 +5103,7 @@ def test_get_ai_application_mcp_server_rest_call_success(request_type):
         response = client.get_ai_application_mcp_server(request)
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, mcp_server_pb2.McpServer)
+    assert isinstance(response, mcp_server.McpServer)
     assert response.name == "name_value"
     assert response.mcp_server_id == "mcp_server_id_value"
     assert response.display_name == "display_name_value"
@@ -5148,7 +5152,7 @@ def test_get_ai_application_mcp_server_rest_interceptors(null_interceptor):
         req.return_value = mock.Mock()
         req.return_value.status_code = 200
         req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        return_value = json_format.MessageToJson(mcp_server_pb2.McpServer())
+        return_value = mcp_server.McpServer.to_json(mcp_server.McpServer())
         req.return_value.content = return_value
 
         request = agentregistryendpoint_service.GetAiApplicationMcpServerRequest()
@@ -5157,8 +5161,8 @@ def test_get_ai_application_mcp_server_rest_interceptors(null_interceptor):
             ("cephalopod", "squid"),
         ]
         pre.return_value = request, metadata
-        post.return_value = mcp_server_pb2.McpServer()
-        post_with_metadata.return_value = mcp_server_pb2.McpServer(), metadata
+        post.return_value = mcp_server.McpServer()
+        post_with_metadata.return_value = mcp_server.McpServer(), metadata
 
         client.get_ai_application_mcp_server(
             request,
@@ -5222,7 +5226,7 @@ def test_get_ai_application_endpoint_rest_call_success(request_type):
     # Mock the http request call within the method and fake a response.
     with mock.patch.object(type(client.transport._session), "request") as req:
         # Designate an appropriate value for the returned response.
-        return_value = endpoint_pb2.Endpoint(
+        return_value = endpoint.Endpoint(
             name="name_value",
             endpoint_id="endpoint_id_value",
             display_name="display_name_value",
@@ -5232,6 +5236,9 @@ def test_get_ai_application_endpoint_rest_call_success(request_type):
         # Wrap the value into a proper Response obj
         response_value = mock.Mock()
         response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = endpoint.Endpoint.pb(return_value)
         json_return_value = json_format.MessageToJson(return_value)
         response_value.content = json_return_value.encode("UTF-8")
         req.return_value = response_value
@@ -5239,7 +5246,7 @@ def test_get_ai_application_endpoint_rest_call_success(request_type):
         response = client.get_ai_application_endpoint(request)
 
     # Establish that the response is the type that we expect.
-    assert isinstance(response, endpoint_pb2.Endpoint)
+    assert isinstance(response, endpoint.Endpoint)
     assert response.name == "name_value"
     assert response.endpoint_id == "endpoint_id_value"
     assert response.display_name == "display_name_value"
@@ -5288,7 +5295,7 @@ def test_get_ai_application_endpoint_rest_interceptors(null_interceptor):
         req.return_value = mock.Mock()
         req.return_value.status_code = 200
         req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        return_value = json_format.MessageToJson(endpoint_pb2.Endpoint())
+        return_value = endpoint.Endpoint.to_json(endpoint.Endpoint())
         req.return_value.content = return_value
 
         request = agentregistryendpoint_service.GetAiApplicationEndpointRequest()
@@ -5297,8 +5304,8 @@ def test_get_ai_application_endpoint_rest_interceptors(null_interceptor):
             ("cephalopod", "squid"),
         ]
         pre.return_value = request, metadata
-        post.return_value = endpoint_pb2.Endpoint()
-        post_with_metadata.return_value = endpoint_pb2.Endpoint(), metadata
+        post.return_value = endpoint.Endpoint()
+        post_with_metadata.return_value = endpoint.Endpoint(), metadata
 
         client.get_ai_application_endpoint(
             request,

@@ -19,14 +19,13 @@ import logging
 import warnings
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
 import google.protobuf
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, rest_helpers, rest_streaming
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.requests import AuthorizedSession  # type: ignore
+from google.cloud.agentregistry_v1.types import endpoint, mcp_server
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
@@ -136,8 +135,8 @@ class AgentRegistryEndpointRestInterceptor:
         return request, metadata
 
     def post_get_ai_application_endpoint(
-        self, response: endpoint_pb2.Endpoint
-    ) -> endpoint_pb2.Endpoint:
+        self, response: endpoint.Endpoint
+    ) -> endpoint.Endpoint:
         """Post-rpc interceptor for get_ai_application_endpoint
 
         DEPRECATED. Please use the `post_get_ai_application_endpoint_with_metadata`
@@ -152,9 +151,9 @@ class AgentRegistryEndpointRestInterceptor:
 
     def post_get_ai_application_endpoint_with_metadata(
         self,
-        response: endpoint_pb2.Endpoint,
+        response: endpoint.Endpoint,
         metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[endpoint_pb2.Endpoint, Sequence[Tuple[str, Union[str, bytes]]]]:
+    ) -> Tuple[endpoint.Endpoint, Sequence[Tuple[str, Union[str, bytes]]]]:
         """Post-rpc interceptor for get_ai_application_endpoint
 
         Override in a subclass to read or manipulate the response or metadata after it
@@ -185,8 +184,8 @@ class AgentRegistryEndpointRestInterceptor:
         return request, metadata
 
     def post_get_ai_application_mcp_server(
-        self, response: mcp_server_pb2.McpServer
-    ) -> mcp_server_pb2.McpServer:
+        self, response: mcp_server.McpServer
+    ) -> mcp_server.McpServer:
         """Post-rpc interceptor for get_ai_application_mcp_server
 
         DEPRECATED. Please use the `post_get_ai_application_mcp_server_with_metadata`
@@ -201,9 +200,9 @@ class AgentRegistryEndpointRestInterceptor:
 
     def post_get_ai_application_mcp_server_with_metadata(
         self,
-        response: mcp_server_pb2.McpServer,
+        response: mcp_server.McpServer,
         metadata: Sequence[Tuple[str, Union[str, bytes]]],
-    ) -> Tuple[mcp_server_pb2.McpServer, Sequence[Tuple[str, Union[str, bytes]]]]:
+    ) -> Tuple[mcp_server.McpServer, Sequence[Tuple[str, Union[str, bytes]]]]:
         """Post-rpc interceptor for get_ai_application_mcp_server
 
         Override in a subclass to read or manipulate the response or metadata after it
@@ -510,7 +509,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
             retry: OptionalRetry = gapic_v1.method.DEFAULT,
             timeout: Optional[float] = None,
             metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> endpoint_pb2.Endpoint:
+        ) -> endpoint.Endpoint:
             r"""Call the get ai application
             endpoint method over HTTP.
 
@@ -528,7 +527,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
                         be of type `bytes`.
 
                 Returns:
-                    ~.endpoint_pb2.Endpoint:
+                    ~.endpoint.Endpoint:
                         Represents an Endpoint.
             """
 
@@ -590,8 +589,8 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
                 raise core_exceptions.from_http_response(response)
 
             # Return the response
-            resp = endpoint_pb2.Endpoint()
-            pb_resp = resp
+            resp = endpoint.Endpoint()
+            pb_resp = endpoint.Endpoint.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
 
@@ -604,7 +603,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
                 logging.DEBUG
             ):  # pragma: NO COVER
                 try:
-                    response_payload = json_format.MessageToJson(resp)
+                    response_payload = endpoint.Endpoint.to_json(response)
                 except:
                     response_payload = None
                 http_response = {
@@ -659,7 +658,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
             retry: OptionalRetry = gapic_v1.method.DEFAULT,
             timeout: Optional[float] = None,
             metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
-        ) -> mcp_server_pb2.McpServer:
+        ) -> mcp_server.McpServer:
             r"""Call the get ai application mcp
             server method over HTTP.
 
@@ -677,7 +676,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
                         be of type `bytes`.
 
                 Returns:
-                    ~.mcp_server_pb2.McpServer:
+                    ~.mcp_server.McpServer:
                         Represents an MCP (Model Context
                     Protocol) Server.
 
@@ -741,8 +740,8 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
                 raise core_exceptions.from_http_response(response)
 
             # Return the response
-            resp = mcp_server_pb2.McpServer()
-            pb_resp = resp
+            resp = mcp_server.McpServer()
+            pb_resp = mcp_server.McpServer.pb(resp)
 
             json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
 
@@ -757,7 +756,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
                 logging.DEBUG
             ):  # pragma: NO COVER
                 try:
-                    response_payload = json_format.MessageToJson(resp)
+                    response_payload = mcp_server.McpServer.to_json(response)
                 except:
                     response_payload = None
                 http_response = {
@@ -1256,7 +1255,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
         self,
     ) -> Callable[
         [agentregistryendpoint_service.GetAiApplicationEndpointRequest],
-        endpoint_pb2.Endpoint,
+        endpoint.Endpoint,
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
@@ -1269,7 +1268,7 @@ class AgentRegistryEndpointRestTransport(_BaseAgentRegistryEndpointRestTransport
         self,
     ) -> Callable[
         [agentregistryendpoint_service.GetAiApplicationMcpServerRequest],
-        mcp_server_pb2.McpServer,
+        mcp_server.McpServer,
     ]:
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast

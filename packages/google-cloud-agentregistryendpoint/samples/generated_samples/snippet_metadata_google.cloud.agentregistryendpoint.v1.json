@@ -50,7 +50,7 @@
             "type": "Sequence[Tuple[str, Union[str, bytes]]]"
           }
         ],
-        "resultType": "google.cloud.agentregistry.v1.endpoint_pb2.Endpoint",
+        "resultType": "google.cloud.agentregistry_v1.types.Endpoint",
         "shortName": "get_ai_application_endpoint"
       },
       "description": "Sample for GetAiApplicationEndpoint",
@@ -130,7 +130,7 @@
             "type": "Sequence[Tuple[str, Union[str, bytes]]]"
           }
         ],
-        "resultType": "google.cloud.agentregistry.v1.endpoint_pb2.Endpoint",
+        "resultType": "google.cloud.agentregistry_v1.types.Endpoint",
         "shortName": "get_ai_application_endpoint"
       },
       "description": "Sample for GetAiApplicationEndpoint",
@@ -211,7 +211,7 @@
             "type": "Sequence[Tuple[str, Union[str, bytes]]]"
           }
         ],
-        "resultType": "google.cloud.agentregistry.v1.mcp_server_pb2.McpServer",
+        "resultType": "google.cloud.agentregistry_v1.types.McpServer",
         "shortName": "get_ai_application_mcp_server"
       },
       "description": "Sample for GetAiApplicationMcpServer",
@@ -291,7 +291,7 @@
             "type": "Sequence[Tuple[str, Union[str, bytes]]]"
           }
         ],
-        "resultType": "google.cloud.agentregistry.v1.mcp_server_pb2.McpServer",
+        "resultType": "google.cloud.agentregistry_v1.types.McpServer",
         "shortName": "get_ai_application_mcp_server"
       },
       "description": "Sample for GetAiApplicationMcpServer",

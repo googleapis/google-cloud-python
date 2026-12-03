@@ -18,13 +18,12 @@ from typing import Awaitable, Callable, Dict, Optional, Sequence, Union
 
 import google.api_core
 import google.auth  # type: ignore
-import google.cloud.agentregistry.v1.endpoint_pb2 as endpoint_pb2  # type: ignore
-import google.cloud.agentregistry.v1.mcp_server_pb2 as mcp_server_pb2  # type: ignore
 import google.protobuf
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
+from google.cloud.agentregistry_v1.types import endpoint, mcp_server
 from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.agentregistryendpoint_v1 import gapic_version as package_version
@@ -233,7 +232,7 @@ class AgentRegistryEndpointTransport(abc.ABC):
         self,
     ) -> Callable[
         [agentregistryendpoint_service.GetAiApplicationMcpServerRequest],
-        Union[mcp_server_pb2.McpServer, Awaitable[mcp_server_pb2.McpServer]],
+        Union[mcp_server.McpServer, Awaitable[mcp_server.McpServer]],
     ]:
         raise NotImplementedError()
 
@@ -242,7 +241,7 @@ class AgentRegistryEndpointTransport(abc.ABC):
         self,
     ) -> Callable[
         [agentregistryendpoint_service.GetAiApplicationEndpointRequest],
-        Union[endpoint_pb2.Endpoint, Awaitable[endpoint_pb2.Endpoint]],
+        Union[endpoint.Endpoint, Awaitable[endpoint.Endpoint]],
     ]:
         raise NotImplementedError()
 
