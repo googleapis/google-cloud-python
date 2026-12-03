@@ -1508,7 +1508,10 @@ class _DataApiTarget(abc.ABC):
             results = [a for a in row_merger.merge_rows(chunked_stream)]
         except Exception as exc:
             handle_accelerator_error(
-                exc, daemon=daemon, breaker=self._accelerator_breaker
+                exc,
+                daemon=daemon,
+                breaker=self._accelerator_breaker,
+                is_closed=self.client._is_closed.is_set(),
             )
             raise
         try:
@@ -1561,6 +1564,8 @@ class _DataApiTarget(abc.ABC):
             try:
                 return self._read_row_via_accelerator(query, operation_timeout)
             except _AcceleratorFallback:
+                if self.client._is_closed.is_set():
+                    raise Cancelled("Client is closed") from None
                 operation_timeout -= time.monotonic() - start_time
                 if operation_timeout <= 0:
                     raise DeadlineExceeded(
@@ -1851,6 +1856,7 @@ class _DataApiTarget(abc.ABC):
                 daemon=daemon,
                 breaker=self._accelerator_breaker,
                 is_idempotent=_is_mutate_row_idempotent(request),
+                is_closed=self.client._is_closed.is_set(),
             )
             raise
 
@@ -1910,6 +1916,8 @@ class _DataApiTarget(abc.ABC):
             try:
                 return self._mutate_row_via_accelerator(request, operation_timeout)
             except _AcceleratorFallback:
+                if self.client._is_closed.is_set():
+                    raise Cancelled("Client is closed") from None
                 operation_timeout -= time.monotonic() - start_time
                 if operation_timeout <= 0:
                     raise DeadlineExceeded(

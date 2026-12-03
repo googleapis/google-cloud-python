@@ -96,6 +96,7 @@ def _bare_target(
     c._accelerator_health = None
     c._accelerator_breaker = breaker if breaker is not None else AcceleratorBreaker()
     c._is_closed = mock.Mock()
+    c._is_closed.is_set.return_value = False
     c._channel_refresh_task = None
     c._executor = None
     c._active_instances = set()
@@ -1103,6 +1104,7 @@ class TestSharedAcceleratorPerClient:
         c._accelerator_health = None
         c._accelerator_breaker = AcceleratorBreaker()
         c._is_closed = mock.Mock()
+        c._is_closed.is_set.return_value = False
         c._metrics = BigtableClientSideMetricsController(handlers=[])
         c._gapic_client = gapic
         c._executor = None if is_async else mock.Mock()
@@ -1331,6 +1333,65 @@ class TestSharedAcceleratorPerClient:
         assert fake_client._accelerator_health is None
         assert fake_client._accelerator_client is None
         assert fake_client._accelerator_daemon is None
+
+    def test_in_flight_read_row_does_not_fall_back_when_client_closing(self):
+        """Regression test for b/578436292: an in-flight read_row interrupted by
+        concurrent client.close() must not fall back to the native GAPIC client."""
+        from google.api_core.exceptions import Cancelled
+
+        dead_daemon = mock.Mock()
+        dead_daemon.is_running = False
+        accel_client = mock.Mock()
+        t = _bare_target(accel_client=accel_client, accel_daemon=dead_daemon)
+
+        def fail_and_close(*args, **kwargs):
+            t.client._is_closed.is_set.return_value = True
+            raise _FakeRpcError(grpc.StatusCode.CANCELLED, "channel closed")
+
+        accel_client.read_rows.side_effect = fail_and_close
+
+        with pytest.raises(Cancelled):
+            self._run(t.read_row(b"row-1"))
+        t.client._gapic_client.read_rows.assert_not_called()
+
+    def test_in_flight_mutate_row_does_not_fall_back_when_client_closing(self):
+        """Regression test for b/578436292: an in-flight idempotent mutate_row
+        interrupted by concurrent client.close() must not fall back to native."""
+        from google.api_core.exceptions import Cancelled
+        from google.cloud.bigtable.data.mutations import SetCell
+
+        dead_daemon = mock.Mock()
+        dead_daemon.is_running = False
+        accel_client = mock.Mock()
+        t = _bare_target(accel_client=accel_client, accel_daemon=dead_daemon)
+
+        async def fail_and_close(*args, **kwargs):
+            t.client._is_closed.is_set.return_value = True
+            raise _FakeRpcError(grpc.StatusCode.CANCELLED, "channel closed")
+
+        accel_client.mutate_row = fail_and_close
+
+        with pytest.raises(Cancelled):
+            self._run(t.mutate_row(b"row-1", SetCell("cf", b"q", b"v", timestamp_micros=1000)))
+        t.client._gapic_client.mutate_row.assert_not_called()
+
+    def test_pre_rpc_client_none_does_not_fall_back_when_client_closed(self):
+        """Regression test for b/578436292: if close() clears _accelerator_client
+        between _use_accelerator() and _read_row_via_accelerator() /
+        _mutate_row_via_accelerator(), raise Cancelled instead of falling back."""
+        from google.api_core.exceptions import Cancelled
+        from google.cloud.bigtable.data.mutations import SetCell
+
+        t = _bare_target(accel_client=None)
+        t.client._is_closed.is_set.return_value = True
+
+        with mock.patch.object(t, "_use_accelerator", return_value=True):
+            with pytest.raises(Cancelled, match="Client is closed"):
+                self._run(t.read_row(b"k"))
+            with pytest.raises(Cancelled, match="Client is closed"):
+                self._run(t.mutate_row(b"k", SetCell("cf", b"q", b"v", timestamp_micros=1000)))
+        t.client._gapic_client.read_rows.assert_not_called()
+        t.client._gapic_client.mutate_row.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
