@@ -1916,6 +1916,7 @@ class _DataApiTargetAsync(abc.ABC):
                 exc,
                 daemon=daemon,
                 breaker=self._accelerator_breaker,
+                is_closed=self.client._is_closed.is_set(),
             )
             raise  # unreachable: handle_accelerator_error always raises
         try:
@@ -1973,6 +1974,8 @@ class _DataApiTargetAsync(abc.ABC):
             try:
                 return await self._read_row_via_accelerator(query, operation_timeout)
             except _AcceleratorFallback:
+                if self.client._is_closed.is_set():
+                    raise Cancelled("Client is closed") from None
                 # Daemon can't serve this call; fall through to the native path.
                 operation_timeout -= time.monotonic() - start_time
                 if operation_timeout <= 0:
@@ -2296,6 +2299,7 @@ class _DataApiTargetAsync(abc.ABC):
                 daemon=daemon,
                 breaker=self._accelerator_breaker,
                 is_idempotent=_is_mutate_row_idempotent(request),
+                is_closed=self.client._is_closed.is_set(),
             )
             raise  # unreachable: handle_accelerator_error always raises
 
@@ -2363,6 +2367,8 @@ class _DataApiTargetAsync(abc.ABC):
                     request, operation_timeout
                 )
             except _AcceleratorFallback:
+                if self.client._is_closed.is_set():
+                    raise Cancelled("Client is closed") from None
                 # Daemon can't serve this call; fall through to the native path.
                 operation_timeout -= time.monotonic() - start_time
                 if operation_timeout <= 0:

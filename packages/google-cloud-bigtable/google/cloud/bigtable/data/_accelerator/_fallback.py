@@ -150,6 +150,7 @@ def handle_accelerator_error(
     daemon: "AcceleratorDaemon | None",
     breaker: AcceleratorBreaker,
     is_idempotent: bool = True,
+    is_closed: bool = False,
 ) -> None:
     """Classify an exception raised by an accelerator-routed RPC.
 
@@ -157,8 +158,10 @@ def handle_accelerator_error(
     to retry on the native path, or raises the translated ``google.api_core``
     exception for the caller to propagate:
 
-    * daemon subprocess dead -> trip the breaker; fall back if idempotent, else
-      translate and raise (a mid-flight crash may have already committed)
+    * daemon subprocess dead -> if ``is_closed`` is True, translate and raise
+      without falling back (shutdown, not a crash); otherwise trip the breaker
+      and fall back if idempotent, else translate and raise (a mid-flight crash
+      may have already committed)
     * any gRPC error -> translate and raise (the daemon handles ``UNIMPLEMENTED``
       and session load fallback internally)
     * a non-gRPC exception -> re-raise unchanged (never masked as a fallback)
@@ -167,6 +170,10 @@ def handle_accelerator_error(
     # check liveness first: the "daemon died mid-flight" case always wins and is
     # never recoverable.
     if daemon is not None and not daemon.is_running:
+        if is_closed:
+            if isinstance(exc, RpcError):
+                raise core_exceptions.from_grpc_error(exc) from exc
+            raise exc
         if breaker.trip():
             _LOGGER.warning(
                 "Accelerator daemon is no longer running; permanently falling back "
