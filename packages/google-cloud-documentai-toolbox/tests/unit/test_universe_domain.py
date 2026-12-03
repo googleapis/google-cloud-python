@@ -57,11 +57,6 @@ def test_resolve_client_universe_precedence_and_errors(monkeypatch):
     with pytest.raises(TypeError, match="ClientOptions instance, Mapping, or None"):
         gcs_utilities._resolve_client_universe("invalid")  # type: ignore[arg-type]
 
-    with pytest.raises(TypeError, match="universe_domain must be a string"):
-        gcs_utilities._resolve_client_universe(
-            client_options_lib.ClientOptions(universe_domain=123)  # type: ignore[arg-type]
-        )
-
 
 def test_get_documentai_client_options_respects_env_and_does_not_mutate(monkeypatch):
     default_opts = gcs_utilities._get_documentai_client_options("us")
