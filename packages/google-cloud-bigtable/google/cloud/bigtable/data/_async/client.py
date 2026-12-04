@@ -67,7 +67,10 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 from grpc import Channel
 
-from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
+from google.cloud.bigtable.data._accelerator._daemon import (
+    AcceleratorDaemon,
+    _resolve_startup_timeout,
+)
 from google.cloud.bigtable.data._accelerator._fallback import (
     AcceleratorBreaker,
     _AcceleratorFallback,
@@ -139,6 +142,7 @@ from google.cloud.bigtable_v2.types.bigtable import (
 )
 
 if CrossSync.is_async:
+    import asyncio
     from grpc.aio import insecure_channel
 
     from google.cloud.bigtable.data._async._accelerator_client import (
@@ -449,42 +453,55 @@ class BigtableDataClientAsync(ClientWithProject):
         # own health check is bypassed until it recovers. See
         # ``_accelerator/_fallback.py`` and ``_async/_accelerator_health.py``.
         self._accelerator_breaker = AcceleratorBreaker()
-        has_event_loop = True
-        if self._emulator_host is None:
-            # attempt to start background channel refresh tasks
-            try:
-                self._start_background_channel_refresh()
-            except RuntimeError:
-                has_event_loop = False
-                warnings.warn(
-                    f"{self.__class__.__name__} should be started in an "
-                    "asyncio event loop. Channel refresh will not be started",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-        if self._use_accelerator is not False:
-            if CrossSync.is_async:
+        try:
+            has_event_loop = True
+            if self._emulator_host is None:
+                # attempt to start background channel refresh tasks
                 try:
-                    CrossSync.verify_async_event_loop()
+                    self._start_background_channel_refresh()
                 except RuntimeError:
                     has_event_loop = False
-            if not has_event_loop:
-                if self._use_accelerator is True:
-                    raise RuntimeError(
-                        "use_accelerator=True is not supported when "
-                        "there is no active asyncio event loop."
+                    warnings.warn(
+                        f"{self.__class__.__name__} should be started in an "
+                        "asyncio event loop. Channel refresh will not be started",
+                        RuntimeWarning,
+                        stacklevel=2,
                     )
-                warnings.warn(
-                    "Accelerator disabled because no asyncio event loop is active; "
-                    "using the native client.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
+            if self._use_accelerator is not False:
+                if CrossSync.is_async:
+                    try:
+                        CrossSync.verify_async_event_loop()
+                    except RuntimeError:
+                        has_event_loop = False
+                if not has_event_loop:
+                    if self._use_accelerator is True:
+                        raise RuntimeError(
+                            "use_accelerator=True is not supported when "
+                            "there is no active asyncio event loop."
+                        )
+                    warnings.warn(
+                        "Accelerator disabled because no asyncio event loop is active; "
+                        "using the native client.",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                else:
+                    # None (default) or True: attempt to start. ``True`` is an
+                    # explicit request, so a conflict with the emulator or startup
+                    # failure is a hard error.
+                    self._maybe_start_accelerator(
+                        explicit=self._use_accelerator is True
+                    )
+        except BaseException:
+            if CrossSync.is_async:
+                try:
+                    asyncio.get_running_loop().create_task(self.close())
+                except RuntimeError:
+                    self._is_closed.set()
+                    self._metrics.close()
             else:
-                # None (default) or True: attempt to start. ``True`` is an
-                # explicit request, so a conflict with the emulator or startup
-                # failure is a hard error.
-                self._maybe_start_accelerator(explicit=self._use_accelerator is True)
+                self.close()
+            raise
 
     def _init_accelerator_config(
         self,
@@ -771,6 +788,10 @@ class BigtableDataClientAsync(ClientWithProject):
                 stacklevel=2,
             )
             return
+        # Validate startup timeout config before entering the fallback handler:
+        # a malformed BIGTABLE_ACCELERATOR_STARTUP_TIMEOUT is a deployment
+        # misconfiguration and must raise loudly even in default mode.
+        _resolve_startup_timeout()
         try:
             self._start_accelerator()
         except _AcceleratorIdentityError as exc:
