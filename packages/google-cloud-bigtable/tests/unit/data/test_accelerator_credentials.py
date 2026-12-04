@@ -117,6 +117,47 @@ class TestInitAcceleratorConfig:
         )
         assert "client_cert_source" in c._accelerator_blocked_reason
 
+    def test_blocks_api_audience(self):
+        c = _bare_client()
+        c._init_accelerator_config(
+            explicit_credentials=False,
+            client_options=ClientOptions(
+                api_audience="https://custom-audience.example.com"
+            ),
+        )
+        assert "api_audience" in c._accelerator_blocked_reason
+        assert c._accelerator_scopes == []
+
+    @pytest.mark.parametrize(
+        "raw_endpoint,expected",
+        [
+            ("custom.example.com", "custom.example.com:443"),
+            ("https://custom.example.com", "custom.example.com:443"),
+            ("https://custom.example.com/", "custom.example.com:443"),
+            ("https://custom.example.com:443/", "custom.example.com:443"),
+            ("custom.example.com:8443", "custom.example.com:8443"),
+            ("[::1]", "[::1]:443"),
+            ("[::1]:8443", "[::1]:8443"),
+        ],
+    )
+    def test_normalizes_api_endpoint_default_port_and_trailing_slash(
+        self, raw_endpoint, expected
+    ):
+        c = _bare_client()
+        c._init_accelerator_config(
+            explicit_credentials=False,
+            client_options=ClientOptions(api_endpoint=raw_endpoint),
+        )
+        flags = c._accelerator_flags
+        assert flags[flags.index("--data-endpoint") + 1] == expected
+
+    def test_normalize_scopes_splits_whitespace_in_list(self):
+        from google.cloud.bigtable.data._async.client import _normalize_scopes
+
+        assert _normalize_scopes(["scope.a scope.b", "scope.c,scope.d"]) == frozenset(
+            {"scope.a", "scope.b", "scope.c", "scope.d"}
+        )
+
     def test_forwards_non_secret_knobs(self):
         c = _bare_client()
         opts = ClientOptions(
