@@ -15,6 +15,8 @@
 """Database cursor for Google Cloud Spanner DB API."""
 
 from collections import namedtuple
+from dataclasses import replace
+from typing import Any, List, Optional
 
 import sqlparse
 from google.api_core.exceptions import (
@@ -58,6 +60,22 @@ from google.cloud.spanner_v1 import RequestOptions
 from google.cloud.spanner_v1.merged_result_set import MergedResultSet
 
 ColumnDetails = namedtuple("column_details", ["null_ok", "spanner_type"])
+
+
+def _ensure_where_clause(parsed_statement: ParsedStatement) -> ParsedStatement:
+    """Ensure a dummy WHERE clause is present on UPDATE/DELETE statements.
+
+    TODO: Remove this once we no longer automatically add a dummy WHERE clause
+          to DML statements.
+    """
+    if parsed_statement.statement_type == StatementType.UPDATE:
+        sql = parse_utils.ensure_where_clause(parsed_statement.statement.sql)
+        if sql != parsed_statement.statement.sql:
+            return replace(
+                parsed_statement,
+                statement=replace(parsed_statement.statement, sql=sql),
+            )
+    return parsed_statement
 
 
 def check_not_closed(function):
@@ -304,6 +322,7 @@ class Cursor(object):
         self._result_set = None
         self._row_count = None
         self._batch_dml_rows_count = None
+        self._parsed_statement = None
 
     @check_not_closed
     def execute(self, sql, args=None):
@@ -337,6 +356,7 @@ class Cursor(object):
                     else:
                         self._itr = PeekIterator(self._result_set)
             elif self.connection._batch_mode == BatchMode.DML:
+                self._parsed_statement = _ensure_where_clause(self._parsed_statement)
                 self.connection.execute_batch_dml_statement(self._parsed_statement)
             elif (
                 self._parsed_statement.statement_type == StatementType.QUERY
@@ -353,12 +373,13 @@ class Cursor(object):
                 if not self.connection._client_transaction_started:
                     self.connection.run_prior_DDL_statements()
             elif (
-                self.connection.autocommit_dml_mode
+                not self.connection._client_transaction_started
+                and self.connection.autocommit_dml_mode
                 is AutocommitDmlMode.PARTITIONED_NON_ATOMIC
             ):
                 self._row_count = self.connection.database.execute_partitioned_dml(
-                    sql,
-                    params=args,
+                    self._parsed_statement.statement.sql,
+                    params=self._parsed_statement.statement.params,
                     param_types=self._parsed_statement.statement.param_types,
                     request_options=self.request_options,
                 )
@@ -383,13 +404,8 @@ class Cursor(object):
             raise
 
         finally:
-            if (
-                not self._in_retry_mode
-                and not call_from_execute_many
-                and not (
-                    self._parsed_statement is not None
-                    and self._parsed_statement.statement_type == StatementType.DDL
-                )
+            if not call_from_execute_many and self._should_record_execute_for_retry(
+                exception
             ):
                 self.transaction_helper.add_execute_statement_for_retry(
                     self, sql, args, exception, False
@@ -397,10 +413,32 @@ class Cursor(object):
             if self.connection._client_transaction_started is False:
                 self.connection._spanner_transaction_started = False
 
+    def _should_record_execute_for_retry(self, exception: Optional[Exception]) -> bool:
+        """Return whether the current execute() call should be recorded for retry."""
+        if self._in_retry_mode:
+            return False
+        if self._parsed_statement is None:
+            return True
+        if self._parsed_statement.statement_type == StatementType.DDL:
+            return False
+        if (
+            self._parsed_statement.statement_type == StatementType.CLIENT_SIDE
+            and self._parsed_statement.client_side_statement_type is not None
+        ):
+            # Transaction boundary statements (such as BEGIN, COMMIT, ROLLBACK)
+            # alter client-side transaction lifecycle state rather than a single
+            # Spanner attempt; COMMIT/ROLLBACK also reset retry state on failure.
+            statement_type = self._parsed_statement.client_side_statement_type
+            if exception is None:
+                return statement_type.should_record_success_for_retry
+            return statement_type.should_record_failure_for_retry
+        return True
+
     def _execute_in_rw_transaction(self):
         # For every other operation, we've got to ensure that
         # any prior DDL statements were run.
         self.connection.run_prior_DDL_statements()
+        self._parsed_statement = _ensure_where_clause(self._parsed_statement)
         statement = self._parsed_statement.statement
         if self.connection._client_transaction_started:
             while True:
@@ -461,6 +499,9 @@ class Cursor(object):
                     + ", with executemany() method is not allowed."
                 )
 
+            self._parsed_statement = _ensure_where_clause(self._parsed_statement)
+            sql = self._parsed_statement.statement.sql
+
             # For every operation, we've got to ensure that any prior DDL
             # statements were run.
             self.connection.run_prior_DDL_statements()
@@ -473,10 +514,12 @@ class Cursor(object):
             ):
                 statements = []
                 for params in seq_of_params:
-                    sql, params = parse_utils.sql_pyformat_args_to_spanner(
-                        operation, params
+                    statement_sql, params = parse_utils.sql_pyformat_args_to_spanner(
+                        sql, params
                     )
-                    statements.append(Statement(sql, params, get_param_types(params)))
+                    statements.append(
+                        Statement(statement_sql, params, get_param_types(params))
+                    )
                 many_result_set = batch_dml_executor.run_batch_dml(self, statements)
             else:
                 many_result_set = StreamedManyResultSets()
@@ -517,7 +560,7 @@ class Cursor(object):
     def fetchone(self):
         """Fetch the next row of a query result set, returning a single
         sequence, or None when no more data is available."""
-        rows = self._fetch(CursorStatementType.FETCH_ONE)
+        rows = self._fetch_with_retry(CursorStatementType.FETCH_ONE)
         if not rows:
             return
         return rows[0]
@@ -527,7 +570,7 @@ class Cursor(object):
         """Fetch all (remaining) rows of a query result, returning them as
         a sequence of sequences.
         """
-        return self._fetch(CursorStatementType.FETCH_ALL)
+        return self._fetch_with_retry(CursorStatementType.FETCH_ALL)
 
     @check_not_closed
     def fetchmany(self, size=None):
@@ -543,49 +586,95 @@ class Cursor(object):
         """
         if size is None:
             size = self.arraysize
-        return self._fetch(CursorStatementType.FETCH_MANY, size)
+        return self._fetch_with_retry(CursorStatementType.FETCH_MANY, size)
 
-    def _fetch(self, cursor_statement_type, size=None):
+    def _is_in_rw_transaction(self) -> bool:
+        """Return whether the cursor is in a retryable read-write transaction."""
+        # TODO(#19111): Check an explicit transaction mode/type property on
+        # Connection instead of inferring it from connection.read_only and
+        # _client_transaction_started.
+        return (
+            not self.connection.read_only
+            and self.connection._client_transaction_started
+            and not self._in_retry_mode
+        )
+
+    def _close_result_set(self) -> None:
+        """Close any open response iterator on the current result set."""
+        if self._result_set is None:
+            return
+        for target in (
+            self._result_set,
+            getattr(self._result_set, "_response_iterator", None),
+        ):
+            close_method = getattr(target, "close", None)
+            if callable(close_method):
+                try:
+                    close_method()
+                except Exception:
+                    pass
+
+    def _fetch(
+        self,
+        cursor_statement_type: CursorStatementType,
+        size: int = 0,
+        rows: Optional[List[Any]] = None,
+    ) -> List[Any]:
+        if rows is None:
+            rows = []
+        if cursor_statement_type == CursorStatementType.FETCH_ALL:
+            for row in self:
+                rows.append(row)
+        elif cursor_statement_type == CursorStatementType.FETCH_MANY:
+            for _ in range(size):
+                try:
+                    row = next(self)
+                    rows.append(row)
+                except StopIteration:
+                    break
+        elif cursor_statement_type == CursorStatementType.FETCH_ONE:
+            try:
+                row = next(self)
+                rows.append(row)
+            except StopIteration:
+                pass
+        else:
+            raise ValueError(
+                f"Unsupported cursor statement type: {cursor_statement_type}"
+            )
+        return rows
+
+    def _fetch_with_retry(
+        self,
+        cursor_statement_type: CursorStatementType,
+        size: int = 0,
+    ) -> List[Any]:
+        if not self._is_in_rw_transaction():
+            return self._fetch(cursor_statement_type, size)
+
         exception = None
         rows = []
-        is_fetch_all = False
+        is_fetch_all = cursor_statement_type == CursorStatementType.FETCH_ALL
         try:
             while True:
-                rows = []
+                rows.clear()
                 try:
-                    if cursor_statement_type == CursorStatementType.FETCH_ALL:
-                        is_fetch_all = True
-                        for row in self:
-                            rows.append(row)
-                    elif cursor_statement_type == CursorStatementType.FETCH_MANY:
-                        for _ in range(size):
-                            try:
-                                row = next(self)
-                                rows.append(row)
-                            except StopIteration:
-                                break
-                    elif cursor_statement_type == CursorStatementType.FETCH_ONE:
-                        try:
-                            row = next(self)
-                            rows.append(row)
-                        except StopIteration:
-                            return
-                    break
+                    return self._fetch(cursor_statement_type, size, rows)
                 except Aborted:
-                    if not self.connection.read_only:
-                        if self._in_retry_mode:
-                            raise
-                        else:
-                            self.transaction_helper.retry_transaction()
-        except Exception as e:
-            exception = e
-
+                    self.transaction_helper.retry_transaction()
+                    retried_cursor = self.transaction_helper._cursor_map.get(self)
+                    if retried_cursor is None:
+                        raise
+                    self._close_result_set()
+                    self._result_set = retried_cursor._result_set
+                    self._itr = retried_cursor._itr
+        except Exception as error:
+            exception = error
+            raise
         finally:
-            if not self._in_retry_mode:
-                self.transaction_helper.add_fetch_statement_for_retry(
-                    self, rows, exception, is_fetch_all
-                )
-        return rows
+            self.transaction_helper.add_fetch_statement_for_retry(
+                self, rows, exception, is_fetch_all
+            )
 
     def _handle_DQL_with_snapshot(self, snapshot, sql, params):
         kwargs = {"request_options": self.request_options}

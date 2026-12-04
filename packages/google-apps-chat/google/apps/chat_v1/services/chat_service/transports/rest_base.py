@@ -47,6 +47,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 
@@ -780,6 +781,23 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
             ]
             return http_options
 
+    class _BaseReplaceMessageCards:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=spaces/*/messages/*}:replaceCards",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
     class _BaseSearchMessages:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -966,6 +984,25 @@ class _BaseChatServiceRestTransport(ChatServiceTransport):
                     "method": "patch",
                     "uri": "/v1/{space_read_state.name=users/*/spaces/*/spaceReadState}",
                     "body": "space_read_state",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateThreadReadState:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {
+            "updateMask": {},
+        }
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{thread_read_state.name=users/*/spaces/*/threads/*/threadReadState}",
+                    "body": "thread_read_state",
                 },
             ]
             return http_options

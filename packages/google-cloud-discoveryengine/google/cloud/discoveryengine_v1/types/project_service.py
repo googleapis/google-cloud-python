@@ -19,6 +19,8 @@ from typing import MutableMapping, MutableSequence
 
 import proto  # type: ignore
 
+from google.cloud.discoveryengine_v1.types import common
+
 __protobuf__ = proto.module(
     package="google.cloud.discoveryengine.v1",
     manifest={
@@ -49,7 +51,74 @@ class ProvisionProjectRequest(proto.Message):
 
             Acceptable version is ``2022-11-23``, and this may change
             over time.
+        saas_params (google.cloud.discoveryengine_v1.types.ProvisionProjectRequest.SaasParams):
+            Optional. Parameters for Agentspace.
+        provision_intent (google.cloud.discoveryengine_v1.types.ProvisionProjectRequest.ProvisionIntent):
+            Optional. The caller states whether the
+            provisioning is for the new or the classic
+            Gemini Enterprise experience.
+        idp_config (google.cloud.discoveryengine_v1.types.IdpConfig):
+            Optional. The identity provider for this location. When
+            provided, the location's
+            [AclConfig][google.cloud.discoveryengine.v1.AclConfig] is
+            set from it as part of provisioning.
+        pre_provision_mode (bool):
+            Optional. Runs only the common project-level
+            pre-provisioning steps (service agents, agent identity
+            pools, project-scoped extension bindings, App Hub registry,
+            Sobi agent default identity, and Sobi default Model Armor
+            template) without reading or writing the Customer,
+            Collection, or UserStore tables, CapabilityConfig, tenant
+            project, default engine, or trial licenses when ``true``.
+
+            Assumes no customer exists yet. Customer-level or non-SOBI
+            fields (``accept_data_use_terms``,
+            ``data_use_terms_version``, ``saas_params``, ``idp_config``,
+            and ``PROVISION_INTENT_LEGACY``) are rejected with
+            ``INVALID_ARGUMENT``, and the returned completed
+            ``Operation`` has an empty response.
     """
+
+    class ProvisionIntent(proto.Enum):
+        r"""Which experience the caller is provisioning.
+
+        Values:
+            PROVISION_INTENT_UNSPECIFIED (0):
+                Unspecified.
+            PROVISION_INTENT_SOBI (1):
+                The caller is provisioning for the new Gemini
+                Enterprise experience.
+            PROVISION_INTENT_LEGACY (2):
+                The caller is provisioning for the classic
+                Gemini Enterprise experience.
+        """
+
+        PROVISION_INTENT_UNSPECIFIED = 0
+        PROVISION_INTENT_SOBI = 1
+        PROVISION_INTENT_LEGACY = 2
+
+    class SaasParams(proto.Message):
+        r"""Parameters for Agentspace.
+
+        Attributes:
+            accept_biz_qos (bool):
+                Optional. Set to ``true`` to specify that caller has read
+                and would like to give consent to the [Terms for Agent Space
+                quality of service].
+            is_biz (bool):
+                Optional. Indicates if the current request is
+                for Biz edition (= true) or not
+                (= false).
+        """
+
+        accept_biz_qos: bool = proto.Field(
+            proto.BOOL,
+            number=1,
+        )
+        is_biz: bool = proto.Field(
+            proto.BOOL,
+            number=2,
+        )
 
     name: str = proto.Field(
         proto.STRING,
@@ -62,6 +131,25 @@ class ProvisionProjectRequest(proto.Message):
     data_use_terms_version: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+    saas_params: SaasParams = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=SaasParams,
+    )
+    provision_intent: ProvisionIntent = proto.Field(
+        proto.ENUM,
+        number=5,
+        enum=ProvisionIntent,
+    )
+    idp_config: common.IdpConfig = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message=common.IdpConfig,
+    )
+    pre_provision_mode: bool = proto.Field(
+        proto.BOOL,
+        number=8,
     )
 
 

@@ -31,10 +31,9 @@ from google.protobuf.struct_pb2 import Struct
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1._helpers import (
-    AtomicCounter,
     _augment_error_with_request_id,
-    _check_rst_stream_error,
     _drain_stream,
+    _is_retryable_internal_error,
     _make_execute_sql_request,
     _make_value_pb,
     _merge_client_context,
@@ -70,11 +69,8 @@ from google.cloud.spanner_v1.types.transaction import (
     TransactionSelector,
 )
 
-_STREAM_RESUMPTION_INTERNAL_ERROR_MESSAGES = (
-    "RST_STREAM",
-    "Received unexpected EOS on DATA frame from server",
-)
 _TRANSACTION_BEGIN_TIMEOUT_SECONDS = 30.0
+_MAX_BUFFERED_CHUNKS = 512
 
 
 def _restart_on_unavailable(
@@ -89,6 +85,7 @@ def _restart_on_unavailable(
     observability_options=None,
     request_id_manager=None,
     resource_info=None,
+    max_buffer_size: Optional[int] = None,
 ):
     """Restart iteration after :exc:`.ServiceUnavailable`.
 
@@ -103,9 +100,20 @@ def _restart_on_unavailable(
 
     :type transaction_selector: :class:`transaction_pb2.TransactionSelector`
     :param transaction_selector: Transaction selector object to be used in request if transaction is not passed,
-    if both transaction_selector and transaction are passed, then transaction is given priority."""
+    if both transaction_selector and transaction are passed, then transaction is given priority.
+
+    :type max_buffer_size: int
+    :param max_buffer_size:
+        (Optional) Maximum number of ``PartialResultSet`` items to buffer
+        while waiting for a ``resume_token``. Defaults to
+        ``_MAX_BUFFERED_CHUNKS``."""
+    if max_buffer_size is None:
+        max_buffer_size = _MAX_BUFFERED_CHUNKS
+    elif max_buffer_size < 0:
+        raise ValueError("max_buffer_size must be non-negative")
     resume_token: bytes = b""
     item_buffer: List[PartialResultSet] = []
+    safe_to_retry: bool = True
     if transaction is not None:
         transaction_selector = transaction._build_transaction_selector_pb()
     elif transaction_selector is None:
@@ -177,33 +185,27 @@ def _restart_on_unavailable(
                         _drain_stream(iterator)
                         iterator = None
                         break
-                    if item.resume_token:
+                    if item.resume_token and item.resume_token != resume_token:
                         resume_token = item.resume_token
+                        safe_to_retry = True
                         break
-            except ServiceUnavailable:
-                del item_buffer[:]
-                request.resume_token = resume_token
-                if transaction is not None:
-                    transaction_selector = transaction._build_transaction_selector_pb()
-                request.transaction = transaction_selector
-                attempt += 1
-                iterator = None
-                continue
-            except InternalServerError as exc:
-                resumable_error = any(
-                    (
-                        resumable_message in exc.message
-                        for resumable_message in _STREAM_RESUMPTION_INTERNAL_ERROR_MESSAGES
-                    )
-                )
-                if not resumable_error:
+                    if not safe_to_retry or len(item_buffer) > max_buffer_size:
+                        safe_to_retry = False
+                        break
+                else:
+                    stream_finished = True
+            except (ServiceUnavailable, InternalServerError) as exc:
+                if not safe_to_retry or (
+                    isinstance(exc, InternalServerError)
+                    and (not _is_retryable_internal_error(exc))
+                ):
                     raise _augment_error_with_request_id(exc, current_request_id)
                 del item_buffer[:]
                 request.resume_token = resume_token
                 if transaction is not None:
                     transaction_selector = transaction._build_transaction_selector_pb()
-                attempt += 1
                 request.transaction = transaction_selector
+                attempt += 1
                 iterator = None
                 continue
             except Exception as exc:
@@ -211,10 +213,18 @@ def _restart_on_unavailable(
             if len(item_buffer) == 0:
                 iterator = None
                 break
+            if stream_finished and metrics_tracer is not None:
+                try:
+                    metrics_tracer.record_operation_completion()
+                except Exception:
+                    pass
+                finally:
+                    metrics_tracer = None
             for item in item_buffer:
                 yield item
             del item_buffer[:]
             if stream_finished:
+                iterator = None
                 break
     finally:
         try:
@@ -740,24 +750,24 @@ class _SnapshotBase(_SessionWrapper):
             MetricsCapture(self._resource_info),
         ):
             nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = AtomicCounter()
+            attempt = 0
 
             def attempt_tracking_method():
+                nonlocal attempt
+                attempt += 1
                 all_metadata = database.metadata_with_request_id(
-                    nth_request, attempt.increment(), metadata, span
+                    nth_request, attempt, metadata, span
                 )
-                partition_read_method = functools.partial(
-                    api.partition_read,
+                return api.partition_read(
                     request=partition_read_request,
                     metadata=all_metadata,
                     retry=retry,
                     timeout=timeout,
                 )
-                return partition_read_method()
 
             response = _retry(
                 attempt_tracking_method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -815,24 +825,24 @@ class _SnapshotBase(_SessionWrapper):
             MetricsCapture(self._resource_info),
         ):
             nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = AtomicCounter()
+            attempt = 0
 
             def attempt_tracking_method():
+                nonlocal attempt
+                attempt += 1
                 all_metadata = database.metadata_with_request_id(
-                    nth_request, attempt.increment(), metadata, span
+                    nth_request, attempt, metadata, span
                 )
-                partition_query_method = functools.partial(
-                    api.partition_query,
+                return api.partition_query(
                     request=partition_query_request,
                     metadata=all_metadata,
                     retry=retry,
                     timeout=timeout,
                 )
-                return partition_query_method()
 
             response = _retry(
                 attempt_tracking_method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             )
         return [partition.partition_token for partition in response.partitions]
 
@@ -880,22 +890,21 @@ class _SnapshotBase(_SessionWrapper):
             MetricsCapture(self._resource_info),
         ):
             nth_request = getattr(database, "_next_nth_request", 0)
-            attempt = AtomicCounter()
+            attempt = 0
 
             def wrapped_method():
+                nonlocal attempt
+                attempt += 1
                 begin_transaction_request = BeginTransactionRequest(
                     **begin_request_kwargs
                 )
                 call_metadata, error_augmenter = database.with_error_augmentation(
-                    nth_request, attempt.increment(), metadata, span
-                )
-                begin_transaction_method = functools.partial(
-                    api.begin_transaction,
-                    request=begin_transaction_request,
-                    metadata=call_metadata,
+                    nth_request, attempt, metadata, span
                 )
                 with error_augmenter:
-                    return begin_transaction_method()
+                    return api.begin_transaction(
+                        request=begin_transaction_request, metadata=call_metadata
+                    )
 
             def before_next_retry(nth_retry, delay_in_seconds):
                 add_span_event(
@@ -911,7 +920,7 @@ class _SnapshotBase(_SessionWrapper):
                 wrapped_method,
                 before_next_retry=before_next_retry,
                 allowed_exceptions={
-                    InternalServerError: _check_rst_stream_error,
+                    InternalServerError: _is_retryable_internal_error,
                     Aborted: None,
                 },
             )

@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-devicesandservices-health/#history
 
+## [0.1.6](https://github.com/googleapis/google-cloud-python/compare/google-devicesandservices-health-v0.1.5...google-devicesandservices-health-v0.1.6) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.1.5](https://github.com/googleapis/google-cloud-python/compare/google-devicesandservices-health-v0.1.4...google-devicesandservices-health-v0.1.5) (2026-10-22)
+
+
+### Features
+
+* update API sources and regenerate ([#18797](https://github.com/googleapis/google-cloud-python/issues/18797)) ([be4d954](https://github.com/googleapis/google-cloud-python/commit/be4d954baf9a27cad04637183047b156afa4784a))
+
 ## [0.1.4](https://github.com/googleapis/google-cloud-python/compare/google-devicesandservices-health-v0.1.3...google-devicesandservices-health-v0.1.4) (2026-10-08)
 
 

@@ -55,6 +55,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 
@@ -2137,6 +2138,45 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
         return self._stubs["update_space_read_state"]
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        gc_thread_read_state.ThreadReadState,
+    ]:
+        r"""Return a callable for the update thread read state method over gRPC.
+
+        Updates a user's read state within a thread, used to identify
+        read and unread messages. For an example, see `Update a user's
+        thread read
+        state <https://developers.google.com/workspace/chat/update-thread-read-state>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+        Returns:
+            Callable[[~.UpdateThreadReadStateRequest],
+                    ~.ThreadReadState]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_thread_read_state" not in self._stubs:
+            self._stubs["update_thread_read_state"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateThreadReadState",
+                request_serializer=gc_thread_read_state.UpdateThreadReadStateRequest.serialize,
+                response_deserializer=gc_thread_read_state.ThreadReadState.deserialize,
+            )
+        return self._stubs["update_thread_read_state"]
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -2855,6 +2895,49 @@ class ChatServiceGrpcTransport(ChatServiceTransport):
                 response_deserializer=section.MoveSectionItemResponse.deserialize,
             )
         return self._stubs["move_section_item"]
+
+    @property
+    def replace_message_cards(
+        self,
+    ) -> Callable[
+        [message.ReplaceMessageCardsRequest], message.ReplaceMessageCardsResponse
+    ]:
+        r"""Return a callable for the replace message cards method over gRPC.
+
+        Replaces the cards included in a message.
+
+        A Chat app can only replace cards on a human-created message if
+        the message already contains cards, and the cards were created
+        by the app.
+
+        If the app replaces the cards with an empty list, the cards are
+        removed. After removing the cards, the app cannot add cards back
+        to the message.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.ReplaceMessageCardsRequest],
+                    ~.ReplaceMessageCardsResponse]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "replace_message_cards" not in self._stubs:
+            self._stubs["replace_message_cards"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/ReplaceMessageCards",
+                request_serializer=message.ReplaceMessageCardsRequest.serialize,
+                response_deserializer=message.ReplaceMessageCardsResponse.deserialize,
+            )
+        return self._stubs["replace_message_cards"]
 
     def close(self):
         self._logged_channel.close()

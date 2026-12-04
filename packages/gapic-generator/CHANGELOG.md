@@ -4,6 +4,43 @@
 
 [1]: https://pypi.org/project/gapic-generator/#history
 
+## [1.44.4](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.3...gapic-generator-v1.44.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **gapic-generator:** add google-cloud-agentregistry PyPI dependency ([#19322](https://github.com/googleapis/google-cloud-python/issues/19322)) ([30706bd](https://github.com/googleapis/google-cloud-python/commit/30706bd8bcd4f0b62fb3efd24936719d63f98c10))
+
+## [1.44.3](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.2...gapic-generator-v1.44.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **gapic-generator:** forward client_options to Extended Operations sub-clients ([#19293](https://github.com/googleapis/google-cloud-python/issues/19293)) ([6dafcd3](https://github.com/googleapis/google-cloud-python/commit/6dafcd36b175883cd9be059c6e2c96e1bfdf5d2b))
+* include version headers in long running operations ([#19059](https://github.com/googleapis/google-cloud-python/issues/19059)) ([b91fab9](https://github.com/googleapis/google-cloud-python/commit/b91fab9bb7b407933f873f03a3efe29f148571a0))
+
+## [1.44.2](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.1...gapic-generator-v1.44.2) (2026-11-05)
+
+
+### Bug Fixes
+
+* **gapic-generator:** default client_options.api_endpoint to transport host for OpenTelemetry spans ([#18869](https://github.com/googleapis/google-cloud-python/issues/18869)) ([10cdc90](https://github.com/googleapis/google-cloud-python/commit/10cdc908c0fbd146ebdb7c170ad5df474344529e))
+
+## [1.44.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.0...gapic-generator-v1.44.1) (2026-10-29)
+
+
+### Bug Fixes
+
+* **google-api-core:** align HTTP T3 and T4 OpenTelemetry span status and attributes ([#18868](https://github.com/googleapis/google-cloud-python/issues/18868)) ([deb2194](https://github.com/googleapis/google-cloud-python/commit/deb2194d3fd615e2054b165a2493cc9ddb36ee9b))
+* **google-api-core:** align OpenTelemetry span names, kinds, and T3 endpoint attributes with spec ([#18866](https://github.com/googleapis/google-cloud-python/issues/18866)) ([2a10196](https://github.com/googleapis/google-cloud-python/commit/2a1019643da54baae33e1737ee1506de178aa857))
+
+## [1.44.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.43.1...gapic-generator-v1.44.0) (2026-10-22)
+
+
+### Features
+
+* **observability:** suppress redundant gRPC auto-instrumentation spans ([#18592](https://github.com/googleapis/google-cloud-python/issues/18592)) ([a597007](https://github.com/googleapis/google-cloud-python/commit/a5970072a0218060bc34857797c3008e0f30becf))
+
 ## [1.43.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.43.0...gapic-generator-v1.43.1) (2026-10-15)
 
 

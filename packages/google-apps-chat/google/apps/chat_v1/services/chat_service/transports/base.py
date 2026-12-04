@@ -53,6 +53,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
@@ -671,6 +672,20 @@ class ChatServiceTransport(abc.ABC):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.update_thread_read_state: gapic_v1.method.wrap_method(
+                self.update_thread_read_state,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
             self.get_thread_read_state: gapic_v1.method.wrap_method(
                 self.get_thread_read_state,
                 default_retry=retries.Retry(
@@ -897,6 +912,20 @@ class ChatServiceTransport(abc.ABC):
             ),
             self.move_section_item: gapic_v1.method.wrap_method(
                 self.move_section_item,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.replace_message_cards: gapic_v1.method.wrap_method(
+                self.replace_message_cards,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -1251,6 +1280,18 @@ class ChatServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        Union[
+            gc_thread_read_state.ThreadReadState,
+            Awaitable[gc_thread_read_state.ThreadReadState],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -1418,6 +1459,18 @@ class ChatServiceTransport(abc.ABC):
         [section.MoveSectionItemRequest],
         Union[
             section.MoveSectionItemResponse, Awaitable[section.MoveSectionItemResponse]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def replace_message_cards(
+        self,
+    ) -> Callable[
+        [message.ReplaceMessageCardsRequest],
+        Union[
+            message.ReplaceMessageCardsResponse,
+            Awaitable[message.ReplaceMessageCardsResponse],
         ],
     ]:
         raise NotImplementedError()

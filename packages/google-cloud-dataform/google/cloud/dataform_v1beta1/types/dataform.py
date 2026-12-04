@@ -60,6 +60,7 @@ __protobuf__ = proto.module(
         "ListWorkspacesResponse",
         "GetWorkspaceRequest",
         "CreateWorkspaceRequest",
+        "CreateWorkspaceMetadata",
         "DeleteWorkspaceRequest",
         "CommitAuthor",
         "PullGitCommitsRequest",
@@ -75,6 +76,8 @@ __protobuf__ = proto.module(
         "FetchFileGitStatusesResponse",
         "FetchGitAheadBehindRequest",
         "FetchGitAheadBehindResponse",
+        "FetchWorkspaceHistoryRequest",
+        "FetchWorkspaceHistoryResponse",
         "CommitWorkspaceChangesRequest",
         "CommitWorkspaceChangesResponse",
         "ResetWorkspaceChangesRequest",
@@ -127,6 +130,7 @@ __protobuf__ = proto.module(
         "ListCompilationResultsResponse",
         "GetCompilationResultRequest",
         "CreateCompilationResultRequest",
+        "CreateCompilationResultMetadata",
         "Target",
         "RelationDescriptor",
         "CompilationResultAction",
@@ -330,6 +334,12 @@ class Repository(proto.Message):
             ssh_authentication_config (google.cloud.dataform_v1beta1.types.Repository.GitRemoteSettings.SshAuthenticationConfig):
                 Optional. Authentication fields for remote
                 uris using SSH protocol.
+            account_connector (str):
+                Optional. Resource name for the Account Connector used for
+                personal authentication. Must be in the format
+                ``projects/*/locations/*/accountConnectors/*``
+
+                This field is a member of `oneof`_ ``_account_connector``.
             git_repository_link (str):
                 Optional. Resource name for the ``GitRepositoryLink`` used
                 for machine credentials. Must be in the format
@@ -408,6 +418,11 @@ class Repository(proto.Message):
             proto.MESSAGE,
             number=5,
             message="Repository.GitRemoteSettings.SshAuthenticationConfig",
+        )
+        account_connector: str = proto.Field(
+            proto.STRING,
+            number=6,
+            optional=True,
         )
         git_repository_link: str = proto.Field(
             proto.STRING,
@@ -1306,7 +1321,7 @@ class Workspace(proto.Message):
             Git repository will be created as a shallow
             clone with the given depth, otherwise a full
             clone will be performed. This field is available
-            only for GitHub, Gitlab and 1p repositories with
+            only for GitHub, GitLab and 1p repositories with
             enabled branch management.
         shallow (bool):
             Output only. If set to true, the workspace
@@ -1494,6 +1509,73 @@ class CreateWorkspaceRequest(proto.Message):
     workspace_id: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+
+
+class CreateWorkspaceMetadata(proto.Message):
+    r"""Represents the metadata of the ``CreateWorkspaceLongRunning``
+    operation.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        create_workspace_request (google.cloud.dataform_v1beta1.types.CreateWorkspaceRequest):
+            Output only. The CreateWorkspace requested.
+
+            This field is a member of `oneof`_ ``request``.
+        id (str):
+            Output only. The ID of the LRO.
+        target (str):
+            Output only. Server-defined resource path for
+            the target of the operation.
+        state (google.cloud.dataform_v1beta1.types.CreateWorkspaceMetadata.State):
+            Output only. The state of the LRO.
+    """
+
+    class State(proto.Enum):
+        r"""State of the LRO.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            CREATED (1):
+                The LRO has been created.
+            RUNNING (2):
+                The LRO is in progress.
+            FINISHED (3):
+                The RPC call has finished.
+            SUCCEEDED (4):
+                The LRO has succeeded.
+            FAILED (5):
+                The LRO has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        CREATED = 1
+        RUNNING = 2
+        FINISHED = 3
+        SUCCEEDED = 4
+        FAILED = 5
+
+    create_workspace_request: "CreateWorkspaceRequest" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="request",
+        message="CreateWorkspaceRequest",
+    )
+    id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=State,
     )
 
 
@@ -1833,6 +1915,77 @@ class FetchGitAheadBehindResponse(proto.Message):
     commits_behind: int = proto.Field(
         proto.INT32,
         number=2,
+    )
+
+
+class FetchWorkspaceHistoryRequest(proto.Message):
+    r"""``FetchWorkspaceHistory`` request message.
+
+    Attributes:
+        name (str):
+            Required. The workspace's name.
+        page_size (int):
+            Optional. Maximum number of commits to
+            return. The server may return fewer items than
+            requested. If unspecified, the server will pick
+            an appropriate default.
+        page_token (str):
+            Optional. Page token received from a previous
+            ``FetchWorkspaceHistory`` call. Provide this to retrieve the
+            subsequent page.
+
+            When paginating, all other parameters provided to
+            ``FetchWorkspaceHistory``, with the exception of
+            ``page_size``, must match the call that provided the page
+            token.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+
+
+class FetchWorkspaceHistoryResponse(proto.Message):
+    r"""``FetchWorkspaceHistory`` response message.
+
+    Attributes:
+        commits (MutableSequence[google.cloud.dataform_v1beta1.types.CommitLogEntry]):
+            A list of commit logs, ordered by 'git log'
+            default order.
+        next_page_token (str):
+            Optional. A token, which can be sent as ``page_token`` to
+            retrieve the next page. If this field is omitted, there are
+            no subsequent pages.
+        reaches_shallow_boundary (bool):
+            Whether this response reaches the shallow
+            boundary of the repository.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    commits: MutableSequence["CommitLogEntry"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="CommitLogEntry",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    reaches_shallow_boundary: bool = proto.Field(
+        proto.BOOL,
+        number=3,
     )
 
 
@@ -2204,7 +2357,7 @@ class FileSearchResult(proto.Message):
 
     Attributes:
         path (str):
-            File system path relative to the workspace
+            File system path relative to the file tree
             root.
     """
 
@@ -3457,6 +3610,68 @@ class CreateCompilationResultRequest(proto.Message):
     )
 
 
+class CreateCompilationResultMetadata(proto.Message):
+    r"""Represents the metadata of the
+    ``CreateCompilationResultLongRunning`` operation.
+
+    Attributes:
+        id (str):
+            Output only. The ID of the LRO.
+        target (str):
+            Output only. Server-defined resource path for
+            the target of the operation.
+        state (google.cloud.dataform_v1beta1.types.CreateCompilationResultMetadata.State):
+            Output only. The state of the LRO.
+        create_compilation_result_request (google.cloud.dataform_v1beta1.types.CreateCompilationResultRequest):
+            Output only. The CreateCompilationResult
+            requested.
+    """
+
+    class State(proto.Enum):
+        r"""State of the LRO.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            CREATED (1):
+                The LRO has been created.
+            RUNNING (2):
+                The LRO is in progress.
+            FINISHED (3):
+                The RPC call has finished.
+            SUCCEEDED (4):
+                The LRO has succeeded.
+            FAILED (5):
+                The LRO has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        CREATED = 1
+        RUNNING = 2
+        FINISHED = 3
+        SUCCEEDED = 4
+        FAILED = 5
+
+    id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=State,
+    )
+    create_compilation_result_request: "CreateCompilationResultRequest" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message="CreateCompilationResultRequest",
+    )
+
+
 class Target(proto.Message):
     r"""Represents an action identifier. If the action writes output,
     the output will be written to the referenced database object.
@@ -3579,6 +3794,14 @@ class CompilationResultAction(proto.Message):
             This field is a member of `oneof`_ ``compiled_object``.
         data_preparation (google.cloud.dataform_v1beta1.types.CompilationResultAction.DataPreparation):
             The data preparation executed by this action.
+
+            This field is a member of `oneof`_ ``compiled_object``.
+        bigquery_unit_test (google.cloud.dataform_v1beta1.types.CompilationResultAction.BigQueryUnitTest):
+            The unit test executed by this action.
+
+            This field is a member of `oneof`_ ``compiled_object``.
+        property_graph (google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph):
+            The property graph created by this action.
 
             This field is a member of `oneof`_ ``compiled_object``.
         target (google.cloud.dataform_v1beta1.types.Target):
@@ -4115,6 +4338,305 @@ class CompilationResultAction(proto.Message):
             number=4,
         )
 
+    class BigQueryUnitTest(proto.Message):
+        r"""Represents a BigQuery unit test.
+
+        Attributes:
+            dependency_targets (MutableSequence[google.cloud.dataform_v1beta1.types.Target]):
+                A list of actions that this action depends
+                on.
+            disabled (bool):
+                Whether this action is disabled (i.e. should
+                not be run).
+            tags (MutableSequence[str]):
+                Arbitrary, user-defined tags on this action.
+            display_name (str):
+                The name of the unit test.
+            test_query (str):
+                Test query to execute.
+            expected_output_query (str):
+                Expected output query to compare against the
+                test query.
+        """
+
+        dependency_targets: MutableSequence["Target"] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="Target",
+        )
+        disabled: bool = proto.Field(
+            proto.BOOL,
+            number=2,
+        )
+        tags: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=3,
+        )
+        display_name: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+        test_query: str = proto.Field(
+            proto.STRING,
+            number=5,
+        )
+        expected_output_query: str = proto.Field(
+            proto.STRING,
+            number=6,
+        )
+
+    class PropertyGraph(proto.Message):
+        r"""Represents a BigQuery property graph action. Defines a graph
+        schema over one or more source tables (node tables) joined by
+        relationship tables (edge tables), rendered as a CREATE PROPERTY
+        GRAPH DDL statement.
+
+        Attributes:
+            dependency_targets (MutableSequence[google.cloud.dataform_v1beta1.types.Target]):
+                A list of actions that this action depends
+                on.
+            description (str):
+                Human-readable description of the property
+                graph.
+            nodes (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphNodeTable]):
+                Node tables in the property graph.
+            edges (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphEdgeTable]):
+                Edge tables in the property graph.
+            graph_body (str):
+                Rendered CREATE PROPERTY GRAPH DDL body.
+            disabled (bool):
+                Whether this action is disabled (i.e. should
+                not be run).
+        """
+
+        class GraphNodeTable(proto.Message):
+            r"""A node table entry in the property graph schema.
+
+            Attributes:
+                node_name (str):
+                    Node table name.
+                data_source (google.cloud.dataform_v1beta1.types.Target):
+                    Backing table.
+                keys (MutableSequence[str]):
+                    Key columns.
+                labels (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphLabel]):
+                    Attached labels.
+            """
+
+            node_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            data_source: "Target" = proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="Target",
+            )
+            keys: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+            labels: MutableSequence[
+                "CompilationResultAction.PropertyGraph.GraphLabel"
+            ] = proto.RepeatedField(
+                proto.MESSAGE,
+                number=4,
+                message="CompilationResultAction.PropertyGraph.GraphLabel",
+            )
+
+        class GraphEdgeTable(proto.Message):
+            r"""An edge table entry in the property graph schema.
+
+            Attributes:
+                edge_name (str):
+                    Edge table name.
+                data_source (google.cloud.dataform_v1beta1.types.Target):
+                    Backing table.
+                keys (MutableSequence[str]):
+                    Key columns.
+                source (google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphEndpoint):
+                    Source endpoint.
+                destination (google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphEndpoint):
+                    Destination endpoint.
+                labels (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphLabel]):
+                    Attached labels.
+            """
+
+            edge_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            data_source: "Target" = proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="Target",
+            )
+            keys: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+            source: "CompilationResultAction.PropertyGraph.GraphEndpoint" = proto.Field(
+                proto.MESSAGE,
+                number=4,
+                message="CompilationResultAction.PropertyGraph.GraphEndpoint",
+            )
+            destination: "CompilationResultAction.PropertyGraph.GraphEndpoint" = (
+                proto.Field(
+                    proto.MESSAGE,
+                    number=5,
+                    message="CompilationResultAction.PropertyGraph.GraphEndpoint",
+                )
+            )
+            labels: MutableSequence[
+                "CompilationResultAction.PropertyGraph.GraphLabel"
+            ] = proto.RepeatedField(
+                proto.MESSAGE,
+                number=6,
+                message="CompilationResultAction.PropertyGraph.GraphLabel",
+            )
+
+        class GraphLabel(proto.Message):
+            r"""A label attached to a node table or edge table.
+
+            Attributes:
+                label_name (str):
+                    Label name.
+                description (str):
+                    Human-readable description of the label.
+                synonyms (MutableSequence[str]):
+                    Alternative names for the label.
+                fields (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphField]):
+                    Fields exposed by this label.
+                all_columns (bool):
+                    If true, expose all source columns as fields.
+                excluded_columns (MutableSequence[str]):
+                    Columns to exclude when all_columns is true.
+                is_default (bool):
+                    Whether this is the default label for its
+                    container.
+            """
+
+            label_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            description: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
+            synonyms: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+            fields: MutableSequence[
+                "CompilationResultAction.PropertyGraph.GraphField"
+            ] = proto.RepeatedField(
+                proto.MESSAGE,
+                number=4,
+                message="CompilationResultAction.PropertyGraph.GraphField",
+            )
+            all_columns: bool = proto.Field(
+                proto.BOOL,
+                number=5,
+            )
+            excluded_columns: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=6,
+            )
+            is_default: bool = proto.Field(
+                proto.BOOL,
+                number=7,
+            )
+
+        class GraphField(proto.Message):
+            r"""A field exposed by a label.
+
+            Attributes:
+                field_name (str):
+                    Field name.
+                expression (str):
+                    Optional SQL expression. If empty, maps to a
+                    source column.
+                description (str):
+                    Human-readable description of the field.
+                synonyms (MutableSequence[str]):
+                    Alternative names for the field.
+            """
+
+            field_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            expression: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
+            description: str = proto.Field(
+                proto.STRING,
+                number=3,
+            )
+            synonyms: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=4,
+            )
+
+        class GraphEndpoint(proto.Message):
+            r"""Join specification linking an edge table to a node table.
+
+            Attributes:
+                node (str):
+                    Referenced node table name.
+                edge_columns (MutableSequence[str]):
+                    Join columns on the edge table.
+                node_columns (MutableSequence[str]):
+                    Join columns on the node table.
+            """
+
+            node: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            edge_columns: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=2,
+            )
+            node_columns: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+
+        dependency_targets: MutableSequence["Target"] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="Target",
+        )
+        description: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        nodes: MutableSequence[
+            "CompilationResultAction.PropertyGraph.GraphNodeTable"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=3,
+            message="CompilationResultAction.PropertyGraph.GraphNodeTable",
+        )
+        edges: MutableSequence[
+            "CompilationResultAction.PropertyGraph.GraphEdgeTable"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=4,
+            message="CompilationResultAction.PropertyGraph.GraphEdgeTable",
+        )
+        graph_body: str = proto.Field(
+            proto.STRING,
+            number=5,
+        )
+        disabled: bool = proto.Field(
+            proto.BOOL,
+            number=6,
+        )
+
     class LoadConfig(proto.Message):
         r"""Simplified load configuration for actions
 
@@ -4223,6 +4745,18 @@ class CompilationResultAction(proto.Message):
         number=9,
         oneof="compiled_object",
         message=DataPreparation,
+    )
+    bigquery_unit_test: BigQueryUnitTest = proto.Field(
+        proto.MESSAGE,
+        number=11,
+        oneof="compiled_object",
+        message=BigQueryUnitTest,
+    )
+    property_graph: PropertyGraph = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        oneof="compiled_object",
+        message=PropertyGraph,
     )
     target: "Target" = proto.Field(
         proto.MESSAGE,
@@ -4497,9 +5031,8 @@ class InvocationConfig(proto.Message):
             Optional. The service account to run workflow
             invocations under.
         end_user_auth_config (google.cloud.dataform_v1beta1.types.InvocationConfig.EndUserAuthenticationConfig):
-            Optional. Configuration for end user authentication. Note
-            that this should not be set when ``service_account`` is
-            used.
+            Optional. Configuration for end user authentication. Do not
+            set if ``service_account`` is used.
         query_priority (google.cloud.dataform_v1beta1.types.InvocationConfig.QueryPriority):
             Optional. Specifies the priority for query
             execution in BigQuery. More information can be
@@ -4507,6 +5040,24 @@ class InvocationConfig(proto.Message):
             https://cloud.google.com/bigquery/docs/running-queries#queries.
 
             This field is a member of `oneof`_ ``_query_priority``.
+        concurrent_actions_limit (int):
+            Optional. Maximum number of actions that can
+            be executed concurrently.
+
+            This field is a member of `oneof`_ ``_concurrent_actions_limit``.
+        lineage_emission_mode (google.cloud.dataform_v1beta1.types.InvocationConfig.LineageEmissionMode):
+            Optional. Override for OpenLineage emission
+            (set on an invocation or a WorkflowConfig).
+
+            This field is a member of `oneof`_ ``_lineage_emission_mode``.
+        effective_lineage_emission_mode (google.cloud.dataform_v1beta1.types.InvocationConfig.LineageEmissionMode):
+            Output only. Indicates whether OpenLineage events are
+            emitted for actions in this workflow invocation. Reflects
+            the resolved emission state (from ``workflow_settings.yaml``
+            and ``lineage_emission_mode``).
+        execution_mode (google.cloud.dataform_v1beta1.types.InvocationConfig.ExecutionMode):
+            Optional. Specifies the execution mode for
+            the workflow invocation.
     """
 
     class QueryPriority(proto.Enum):
@@ -4529,6 +5080,45 @@ class InvocationConfig(proto.Message):
         QUERY_PRIORITY_UNSPECIFIED = 0
         INTERACTIVE = 1
         BATCH = 2
+
+    class LineageEmissionMode(proto.Enum):
+        r"""Override for OpenLineage emission. When unset, the
+        ``lineage.enabled`` value from ``workflow_settings.yaml`` is used.
+
+        Values:
+            LINEAGE_EMISSION_MODE_UNSPECIFIED (0):
+                Default. Yaml value from ``workflow_settings.yaml`` is used.
+            ENABLED (1):
+                Emit OpenLineage events for this invocation.
+            DISABLED (2):
+                Suppress OpenLineage events for this
+                invocation.
+        """
+
+        LINEAGE_EMISSION_MODE_UNSPECIFIED = 0
+        ENABLED = 1
+        DISABLED = 2
+
+    class ExecutionMode(proto.Enum):
+        r"""Execution mode for the workflow invocation.
+        Determines whether to run actions or unit tests.
+
+        Values:
+            EXECUTION_MODE_UNSPECIFIED (0):
+                Default value.
+            DEFAULT (1):
+                Default execution mode, which runs all actions except unit
+                tests. Same as ALL_EXCEPT_UNIT_TESTS.
+            ALL_EXCEPT_UNIT_TESTS (2):
+                Run all actions except unit tests.
+            UNIT_TESTS_ONLY (3):
+                Run unit tests only.
+        """
+
+        EXECUTION_MODE_UNSPECIFIED = 0
+        DEFAULT = 1
+        ALL_EXCEPT_UNIT_TESTS = 2
+        UNIT_TESTS_ONLY = 3
 
     class EndUserAuthenticationConfig(proto.Message):
         r"""Includes configuration options for end user authentication.
@@ -4587,6 +5177,27 @@ class InvocationConfig(proto.Message):
         number=9,
         optional=True,
         enum=QueryPriority,
+    )
+    concurrent_actions_limit: int = proto.Field(
+        proto.INT32,
+        number=10,
+        optional=True,
+    )
+    lineage_emission_mode: LineageEmissionMode = proto.Field(
+        proto.ENUM,
+        number=11,
+        optional=True,
+        enum=LineageEmissionMode,
+    )
+    effective_lineage_emission_mode: LineageEmissionMode = proto.Field(
+        proto.ENUM,
+        number=12,
+        enum=LineageEmissionMode,
+    )
+    execution_mode: ExecutionMode = proto.Field(
+        proto.ENUM,
+        number=16,
+        enum=ExecutionMode,
     )
 
 
@@ -5072,6 +5683,11 @@ class WorkflowInvocationAction(proto.Message):
             preparation action details.
 
             This field is a member of `oneof`_ ``action``.
+        bigquery_unit_test_action (google.cloud.dataform_v1beta1.types.WorkflowInvocationAction.BigQueryUnitTestAction):
+            Output only. The workflow action's unit test
+            details.
+
+            This field is a member of `oneof`_ ``action``.
         target (google.cloud.dataform_v1beta1.types.Target):
             Output only. This action's identifier. Unique
             within the workflow invocation.
@@ -5122,6 +5738,9 @@ class WorkflowInvocationAction(proto.Message):
                 The action was cancelled. A terminal state.
             FAILED (6):
                 The action failed. A terminal state.
+            QUEUED (7):
+                Execution of the action was queued waiting
+                for an available concurrency slot.
         """
 
         PENDING = 0
@@ -5131,6 +5750,7 @@ class WorkflowInvocationAction(proto.Message):
         SUCCEEDED = 4
         CANCELLED = 5
         FAILED = 6
+        QUEUED = 7
 
     class BigQueryAction(proto.Message):
         r"""Represents a workflow action that will run against BigQuery.
@@ -5362,6 +5982,56 @@ class WorkflowInvocationAction(proto.Message):
             number=4,
         )
 
+    class BigQueryUnitTestAction(proto.Message):
+        r"""Represents a workflow action that will run a BigQuery unit
+        test.
+
+        Attributes:
+            actual_results_job_id (str):
+                Output only. Job ID for the actual results.
+            actual_results_sql_script (str):
+                Output only. SQL script for the actual
+                results.
+            expected_results_job_id (str):
+                Output only. Job ID for the expected results.
+            expected_results_sql_script (str):
+                Output only. SQL script for the expected
+                results.
+            total_processed_bytes (int):
+                Output only. Total bytes processed for this
+                action. Combined total for actual and expected
+                jobs.
+            total_billed_bytes (int):
+                Output only. Total bytes billed for this
+                action. Combined total for actual and expected
+                jobs.
+        """
+
+        actual_results_job_id: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        actual_results_sql_script: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        expected_results_job_id: str = proto.Field(
+            proto.STRING,
+            number=3,
+        )
+        expected_results_sql_script: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+        total_processed_bytes: int = proto.Field(
+            proto.INT64,
+            number=5,
+        )
+        total_billed_bytes: int = proto.Field(
+            proto.INT64,
+            number=6,
+        )
+
     bigquery_action: BigQueryAction = proto.Field(
         proto.MESSAGE,
         number=6,
@@ -5379,6 +6049,12 @@ class WorkflowInvocationAction(proto.Message):
         number=9,
         oneof="action",
         message=DataPreparationAction,
+    )
+    bigquery_unit_test_action: BigQueryUnitTestAction = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        oneof="action",
+        message=BigQueryUnitTestAction,
     )
     target: "Target" = proto.Field(
         proto.MESSAGE,

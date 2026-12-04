@@ -215,6 +215,11 @@
                 "position_section"
               ]
             },
+            "ReplaceMessageCards": {
+              "methods": [
+                "replace_message_cards"
+              ]
+            },
             "SearchMessages": {
               "methods": [
                 "search_messages"
@@ -263,6 +268,11 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {
@@ -480,6 +490,11 @@
                 "position_section"
               ]
             },
+            "ReplaceMessageCards": {
+              "methods": [
+                "replace_message_cards"
+              ]
+            },
             "SearchMessages": {
               "methods": [
                 "search_messages"
@@ -528,6 +543,11 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {
@@ -745,6 +765,11 @@
                 "position_section"
               ]
             },
+            "ReplaceMessageCards": {
+              "methods": [
+                "replace_message_cards"
+              ]
+            },
             "SearchMessages": {
               "methods": [
                 "search_messages"
@@ -793,6 +818,11 @@
             "UpdateSpaceReadState": {
               "methods": [
                 "update_space_read_state"
+              ]
+            },
+            "UpdateThreadReadState": {
+              "methods": [
+                "update_thread_read_state"
               ]
             },
             "UploadAttachment": {

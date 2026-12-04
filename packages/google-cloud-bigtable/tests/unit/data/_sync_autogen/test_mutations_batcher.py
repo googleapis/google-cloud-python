@@ -353,7 +353,7 @@ class TestMutationsBatcher:
                     instance._retryable_errors
                     == table.default_mutate_rows_retryable_errors
                 )
-                CrossSync._Sync_Impl.yield_to_event_loop()
+                CrossSync._Sync_Impl.wait([instance._flush_timer])
                 assert flush_timer_mock.call_count == 1
                 assert flush_timer_mock.call_args[0][0] == 5
                 assert isinstance(instance._flush_timer, CrossSync._Sync_Impl.Future)
@@ -406,7 +406,7 @@ class TestMutationsBatcher:
                 assert instance._operation_timeout == operation_timeout
                 assert instance._attempt_timeout == attempt_timeout
                 assert instance._retryable_errors == retryable_errors
-                CrossSync._Sync_Impl.yield_to_event_loop()
+                CrossSync._Sync_Impl.wait([instance._flush_timer])
                 assert flush_timer_mock.call_count == 1
                 assert flush_timer_mock.call_args[0][0] == flush_interval
                 assert isinstance(instance._flush_timer, CrossSync._Sync_Impl.Future)
@@ -441,7 +441,7 @@ class TestMutationsBatcher:
                 assert instance._flow_control._in_flight_mutation_count == 0
                 assert instance._flow_control._in_flight_mutation_bytes == 0
                 assert instance._entries_processed_since_last_raise == 0
-                CrossSync._Sync_Impl.yield_to_event_loop()
+                CrossSync._Sync_Impl.wait([instance._flush_timer])
                 assert flush_timer_mock.call_count == 1
                 assert flush_timer_mock.call_args[0][0] is None
                 assert isinstance(instance._flush_timer, CrossSync._Sync_Impl.Future)
@@ -1056,6 +1056,54 @@ class TestMutationsBatcher:
                 assert result == []
                 assert called_with == []
 
+    def test__execute_mutate_rows_batch_completed_callback_unexpected_error(self):
+        from google.rpc import code_pb2, status_pb2
+
+        with mock.patch.object(
+            CrossSync._Sync_Impl._MutateRowsOperation, "start"
+        ) as mutate_rows:
+            mutate_rows.side_effect = RuntimeError("unexpected error")
+            table = mock.Mock()
+            table.default_mutate_rows_operation_timeout = 17
+            table.default_mutate_rows_attempt_timeout = 13
+            table.default_mutate_rows_retryable_errors = ()
+            callback = mock.Mock()
+            with self._make_one(table) as instance:
+                instance._user_batch_completed_callback = callback
+                batch = [self._make_mutation(), self._make_mutation()]
+                with pytest.raises(RuntimeError, match="unexpected error"):
+                    instance._execute_mutate_rows(batch, mock.Mock())
+                callback.assert_called_once_with(
+                    [
+                        status_pb2.Status(code=code_pb2.UNKNOWN),
+                        status_pb2.Status(code=code_pb2.UNKNOWN),
+                    ]
+                )
+
+    def test__wait_for_batch_results_unexpected_task_exception(self):
+        """Unexpected exceptions raised by batch tasks should be wrapped in FailedMutationEntryError."""
+        batch = [self._make_mutation(), self._make_mutation()]
+        expected_err = RuntimeError("task failed")
+        with self._make_one() as instance:
+            with mock.patch.object(
+                instance, "_execute_mutate_rows", side_effect=expected_err
+            ):
+                with mock.patch.object(
+                    instance._flow_control, "add_to_flow"
+                ) as flow_mock:
+
+                    def gen(x):
+                        yield x
+
+                    flow_mock.side_effect = lambda x: gen(x)
+                    instance._flush_internal(batch)
+                    assert len(instance._oldest_exceptions) == 2
+                    for failed_entry in instance._oldest_exceptions:
+                        assert failed_entry.index is None
+                        assert failed_entry.__cause__ is expected_err
+                    instance._oldest_exceptions.clear()
+                    instance._newest_exceptions.clear()
+
     def test__raise_exceptions(self):
         """Raise exceptions and reset error state"""
         from google.cloud.bigtable.data import exceptions
@@ -1114,6 +1162,83 @@ class TestMutationsBatcher:
                     instance.close()
                     assert exec_mock.call_count == 1
                     assert instance._staged_entries == []
+
+    def test_schedule_flush_runtime_error_restores_staged_entries(self):
+        """If create_task raises RuntimeError in _schedule_flush, staged entries are preserved"""
+        with self._make_one() as instance:
+            mutation = self._make_mutation(count=2, size=5)
+            instance.append(mutation)
+            with mock.patch.object(
+                CrossSync._Sync_Impl,
+                "create_task",
+                side_effect=RuntimeError("shutdown"),
+            ):
+                with pytest.raises(RuntimeError, match="shutdown"):
+                    instance._schedule_flush()
+            assert instance._staged_entries == [mutation]
+            assert instance._staged_count == 2
+            assert instance._staged_bytes == 5
+            instance._staged_entries = []
+
+    def test_sync_concurrent_schedule_flush_and_close_thread_safety(self):
+        """Verify that in sync mode:
+        1. Concurrent _schedule_flush() calls from user and timer threads never dispatch
+           duplicate batches (b/574637091).
+        2. Concurrent timer flush and close() never shut down _sync_flush_executor mid-flush
+           or silently lose a batch (b/574637465)."""
+        import threading
+
+        with self._make_one(flush_interval=None) as instance:
+            flushed_batches = []
+            flush_lock = threading.Lock()
+            barrier = threading.Barrier(4)
+
+            def record_flush(entries):
+                with flush_lock:
+                    flushed_batches.append(list(entries))
+
+            with mock.patch.object(
+                instance, "_flush_internal", side_effect=record_flush
+            ):
+                mutation = self._make_mutation(count=1, size=1)
+                instance._staged_entries = [mutation]
+                instance._staged_count = 1
+                instance._staged_bytes = 1
+
+                def worker():
+                    barrier.wait()
+                    instance._schedule_flush()
+
+                threads = [threading.Thread(target=worker) for _ in range(4)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+                instance.close()
+                assert len(flushed_batches) == 1
+                assert flushed_batches[0] == [mutation]
+        for _ in range(25):
+            flushed_entries = []
+            flush_lock = threading.Lock()
+            instance = self._make_one(
+                flush_interval=0.001, flush_limit_mutation_count=100
+            )
+            with mock.patch.object(
+                instance,
+                "_execute_mutate_rows",
+                side_effect=lambda batch, metric: (
+                    flush_lock.acquire(),
+                    flushed_entries.extend(batch),
+                    flush_lock.release(),
+                    [],
+                )[-1],
+            ):
+                mutation = self._make_mutation(count=1, size=1)
+                instance.append(mutation)
+                time.sleep(0.001)
+                instance.close()
+                assert instance._flush_timer.exception() is None
+                assert flushed_entries == [mutation]
 
     def test_close_w_exceptions(self):
         """Raise exceptions on close"""

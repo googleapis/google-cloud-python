@@ -90,6 +90,7 @@ from google.cloud.bigquery._helpers import (
     _get_bigquery_host,
     _get_client_universe,
     _get_sub_prop,
+    _inherit_universe_in_client_options,
     _record_field_to_json,
     _str_or_none,
     _validate_universe,
@@ -115,6 +116,7 @@ from google.cloud.bigquery.opentelemetry_tracing import create_span
 from google.cloud.bigquery.query import _QueryResults
 from google.cloud.bigquery.retry import (
     DEFAULT_GET_JOB_TIMEOUT,
+    DEFAULT_INSERT_ROWS_RETRY,
     DEFAULT_JOB_RETRY,
     DEFAULT_RETRY,
     DEFAULT_TIMEOUT,
@@ -132,9 +134,9 @@ from google.cloud.bigquery.table import (
 )
 
 pyarrow = _versions_helpers.PYARROW_VERSIONS.try_import()
-pandas = (
-    _versions_helpers.PANDAS_VERSIONS.try_import()
-)  # mypy check fails because pandas import is outside module, there are type: ignore comments related to this
+# mypy check fails because pandas import is outside module; related
+# `type: ignore` comments appear below.
+pandas = _versions_helpers.PANDAS_VERSIONS.try_import()
 
 
 ResumableTimeoutType = Union[
@@ -142,7 +144,9 @@ ResumableTimeoutType = Union[
 ]  # for resumable media methods
 
 if typing.TYPE_CHECKING:  # pragma: NO COVER
-    # os.PathLike is only subscriptable in Python 3.9+, thus shielding with a condition.
+    import google.api_core.gapic_v1.client_info
+    import google.cloud.bigquery_storage
+
     PathType = Union[str, bytes, os.PathLike[str], os.PathLike[bytes], io.IOBase]
 _DEFAULT_CHUNKSIZE = 100 * 1024 * 1024  # 100 MB
 _MAX_MULTIPART_SIZE = 5 * 1024 * 1024
@@ -241,7 +245,9 @@ class Client(ClientWithProject):
         default_job_creation_mode (Optional[str]):
             Sets the default job creation mode used by query methods such as
             query_and_wait().  For lightweight queries, JOB_CREATION_OPTIONAL is
-            generally recommended.
+            generally recommended. If unset, query_and_wait() uses
+            JOB_CREATION_OPTIONAL for ``ARROW`` results and creates a job
+            otherwise.
 
     Raises:
         google.auth.exceptions.DefaultCredentialsError:
@@ -262,13 +268,13 @@ class Client(ClientWithProject):
         default_load_job_config: Optional[LoadJobConfig] = None,
         client_info: Optional[google.api_core.client_info.ClientInfo] = None,
         client_options: Optional[
-            Union[google.api_core.client_options.ClientOptions, Dict[str, Any]]
+            Union[google.api_core.client_options.ClientOptions, Mapping[str, Any]]
         ] = None,
         default_job_creation_mode: Optional[str] = None,
     ) -> None:
         if client_options is None:
             client_options = {}
-        if isinstance(client_options, dict):
+        if isinstance(client_options, Mapping):
             client_options = google.api_core.client_options.from_dict(client_options)
         # assert isinstance(client_options, google.api_core.client_options.ClientOptions)
 
@@ -281,23 +287,28 @@ class Client(ClientWithProject):
 
         kw_args: Dict[str, Any] = {"client_info": client_info}
         bq_host = _get_bigquery_host()
-        kw_args["api_endpoint"] = bq_host if bq_host != _DEFAULT_HOST else None
-        client_universe = None
+        has_emulator_endpoint = (
+            bool(bq_host) and bq_host.rstrip("/").lower() != _DEFAULT_HOST.lower()
+        )
+        kw_args["api_endpoint"] = bq_host if has_emulator_endpoint else None
+        client_universe = _get_client_universe(client_options)
+        default_universe_endpoint = _DEFAULT_HOST_TEMPLATE.replace(
+            "{UNIVERSE_DOMAIN}", client_universe
+        )
         if client_options.api_endpoint:
-            api_endpoint = client_options.api_endpoint
-            kw_args["api_endpoint"] = api_endpoint
-        else:
-            client_universe = _get_client_universe(client_options)
-            if client_universe != _DEFAULT_UNIVERSE:
-                kw_args["api_endpoint"] = _DEFAULT_HOST_TEMPLATE.replace(
-                    "{UNIVERSE_DOMAIN}", client_universe
-                )
-        # Ensure credentials and universe are not in conflict.
-        if hasattr(self, "_credentials") and client_universe is not None:
-            _validate_universe(client_universe, self._credentials)
+            kw_args["api_endpoint"] = client_options.api_endpoint
+        elif not has_emulator_endpoint and client_universe != _DEFAULT_UNIVERSE:
+            kw_args["api_endpoint"] = default_universe_endpoint
+        # Ensure credentials and universe are not in conflict, even when
+        # client_options.api_endpoint is set.
+        _validate_universe(client_universe, getattr(self, "_credentials", None))
 
         self._connection = Connection(self, **kw_args)
-        self._universe_domain = _get_client_universe(client_options)
+        self._universe_domain = client_universe
+        effective_base_url = self._connection.API_BASE_URL or _DEFAULT_HOST
+        self._has_custom_api_endpoint = (
+            effective_base_url.rstrip("/").lower() != default_universe_endpoint.lower()
+        )
         self._location = location
         self._default_load_job_config = copy.deepcopy(default_load_job_config)
         self.default_job_creation_mode = default_job_creation_mode
@@ -316,6 +327,11 @@ class Client(ClientWithProject):
     def location(self):
         """Default location for jobs / datasets / tables."""
         return self._location
+
+    @property
+    def universe_domain(self) -> str:
+        """The universe domain used by the client instance."""
+        return self._universe_domain
 
     @property
     def default_job_creation_mode(self):
@@ -610,14 +626,14 @@ class Client(ClientWithProject):
 
     def _ensure_bqstorage_client(
         self,
-        bqstorage_client: Optional[
-            "google.cloud.bigquery_storage.BigQueryReadClient"
-        ] = None,
-        client_options: Optional[google.api_core.client_options.ClientOptions] = None,
-        client_info: Optional[
-            "google.api_core.gapic_v1.client_info.ClientInfo"
-        ] = DEFAULT_BQSTORAGE_CLIENT_INFO,
-    ) -> Optional["google.cloud.bigquery_storage.BigQueryReadClient"]:
+        bqstorage_client: google.cloud.bigquery_storage.BigQueryReadClient
+        | None = None,
+        client_options: google.api_core.client_options.ClientOptions
+        | Mapping[str, Any]
+        | None = None,
+        client_info: google.api_core.gapic_v1.client_info.ClientInfo
+        | None = DEFAULT_BQSTORAGE_CLIENT_INFO,
+    ) -> google.cloud.bigquery_storage.BigQueryReadClient | None:
         """Create a BigQuery Storage API client using this client's credentials.
 
         Args:
@@ -626,14 +642,22 @@ class Client(ClientWithProject):
                 instance is created and returned.
             client_options:
                 Custom options used with a new BigQuery Storage client instance
-                if one is created. If ``None``, the new client uses this
-                client's universe domain.
+                if one is created. If ``None`` or its ``universe_domain`` is
+                unset, the new client inherits this client's universe domain.
             client_info:
                 The client info used with a new BigQuery Storage client
                 instance if one is created.
 
         Returns:
-            A BigQuery Storage API client.
+            A BigQuery Storage API client, or ``None`` if
+            ``google-cloud-bigquery-storage`` is missing/outdated or if a
+            custom BigQuery endpoint is configured without an explicit
+            BigQuery Storage ``api_endpoint``.
+
+        Raises:
+            google.api_core.universe.UniverseMismatchError: If ``client_options``
+                specifies a ``universe_domain`` that conflicts with this
+                client's credentials.
         """
 
         try:
@@ -694,10 +718,26 @@ class Client(ClientWithProject):
             )
 
         if bqstorage_client is None:
-            if client_options is None and self._universe_domain != _DEFAULT_UNIVERSE:
-                # Without this, the BigQuery Storage client uses googleapis.com.
-                client_options = google.api_core.client_options.ClientOptions(
-                    universe_domain=self._universe_domain
+            client_options = _inherit_universe_in_client_options(
+                self._universe_domain,
+                client_options,
+                clear_credentials=True,
+            )
+            if self._has_custom_api_endpoint and not getattr(
+                client_options, "api_endpoint", None
+            ):
+                warnings.warn(
+                    "Cannot create a BigQuery Storage client when a custom BigQuery "
+                    "api_endpoint or BIGQUERY_EMULATOR_HOST is configured without an "
+                    "explicit BigQuery Storage api_endpoint (or matching "
+                    "universe_domain on Client); falling back to REST.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                return None
+            if isinstance(client_options, google.api_core.client_options.ClientOptions):
+                _validate_universe(
+                    _get_client_universe(client_options), self._credentials
                 )
             bqstorage_client = bigquery_storage.BigQueryReadClient(
                 credentials=self._credentials,
@@ -720,7 +760,8 @@ class Client(ClientWithProject):
 
         Returns:
             A BigQuery Storage API client, or ``None`` if
-            google-cloud-bigquery-storage is missing or outdated.
+            ``google-cloud-bigquery-storage`` is missing/outdated or cannot be
+            configured for a custom BigQuery endpoint.
         """
         with self._shared_bqstorage_client_lock:
             if self._shared_bqstorage_client is None:
@@ -818,7 +859,7 @@ class Client(ClientWithProject):
         except core_exceptions.Conflict:
             if not exists_ok:
                 raise
-            return self.get_dataset(dataset.reference, retry=retry)
+            return self.get_dataset(dataset.reference, retry=retry, timeout=timeout)
 
     def create_routine(
         self,
@@ -873,7 +914,7 @@ class Client(ClientWithProject):
         except core_exceptions.Conflict:
             if not exists_ok:
                 raise
-            return self.get_routine(routine.reference, retry=retry)
+            return self.get_routine(routine.reference, retry=retry, timeout=timeout)
 
     def create_table(
         self,
@@ -934,7 +975,7 @@ class Client(ClientWithProject):
         except core_exceptions.Conflict:
             if not exists_ok:
                 raise
-            return self.get_table(table.reference, retry=retry)
+            return self.get_table(table.reference, retry=retry, timeout=timeout)
 
     def _call_api(
         self,
@@ -3011,13 +3052,8 @@ class Client(ClientWithProject):
                     )
 
             else:
-                dataframe.to_csv(
-                    tmppath,
-                    index=False,
-                    header=False,
-                    encoding="utf-8",
-                    float_format="%.17g",
-                    date_format="%Y-%m-%d %H:%M:%S.%f",
+                _pandas_helpers.dataframe_to_csv(
+                    dataframe, new_job_config.schema, tmppath
                 )
 
             with open(tmppath, "rb") as tmpfile:
@@ -3770,6 +3806,13 @@ class Client(ClientWithProject):
                 The maximum total number of rows from this request.
             query_results_format (Optional[Union[str, google.cloud.bigquery.enums.QueryResultsFormat]]):
                 [Beta] The format for query results (e.g. "ARROW" or :class:`~google.cloud.bigquery.enums.QueryResultsFormat.ARROW`).
+
+                With ``ARROW``, the query uses ``JOB_CREATION_OPTIONAL``
+                unless :attr:`default_job_creation_mode` is set. Results that
+                fit in one page then have no job, so the returned iterator's
+                ``job_id`` is ``None``. To always create a job, set
+                ``default_job_creation_mode`` to ``JOB_CREATION_REQUIRED`` or
+                use :meth:`query`.
             compression_codec (Optional[Union[str, google.cloud.bigquery.enums.QueryResultsCompressionCodec]]):
                 [Beta] Compression codec for Arrow serialization (e.g. "LZ4_FRAME" or :class:`~google.cloud.bigquery.enums.QueryResultsCompressionCodec.LZ4_FRAME`).
             timestamp_precision (Optional[enums.TimestampPrecision]):
@@ -4024,7 +4067,7 @@ class Client(ClientWithProject):
         skip_invalid_rows: Optional[bool] = None,
         ignore_unknown_values: Optional[bool] = None,
         template_suffix: Optional[str] = None,
-        retry: retries.Retry = DEFAULT_RETRY,
+        retry: retries.Retry = DEFAULT_INSERT_ROWS_RETRY,
         timeout: TimeoutType = DEFAULT_TIMEOUT,
     ) -> Sequence[dict]:
         """Insert rows into a table without applying local type conversions.
@@ -4078,7 +4121,12 @@ class Client(ClientWithProject):
                 based on the schema of the template table. See
                 https://cloud.google.com/bigquery/streaming-data-into-bigquery#template-tables
             retry (Optional[google.api_core.retry.Retry]):
-                How to retry the RPC.
+                How to retry the RPC. Defaults to
+                :data:`~google.cloud.bigquery.retry.DEFAULT_INSERT_ROWS_RETRY`,
+                which, unlike :data:`~google.cloud.bigquery.retry.DEFAULT_RETRY`,
+                does not retry :class:`requests.exceptions.SSLError`, since
+                for streaming inserts that usually indicates an invalid request
+                (e.g. a schema mismatch) rather than a transient failure.
             timeout (Optional[float]):
                 The number of seconds to wait for the underlying HTTP transport
                 before using ``retry``.
@@ -4148,6 +4196,7 @@ class Client(ClientWithProject):
         path = "%s/insertAll" % table.path
         # We can always retry, because every row has an insert ID.
         span_attributes = {"path": path}
+
         try:
             response = self._call_api(
                 retry,
@@ -4158,12 +4207,15 @@ class Client(ClientWithProject):
                 data=data,
                 timeout=timeout,
             )
-        except requests.exceptions.SSLError as exc:
-            msg = (
-                "An SSL/Connection error occurred while streaming rows. This "
-                "could be due to an invalid request (e.g., invalid table schema)."
-            )
-            raise requests.exceptions.SSLError(msg) from exc
+        except (requests.exceptions.SSLError, core_exceptions.RetryError) as exc:
+            cause = exc.cause if isinstance(exc, core_exceptions.RetryError) else exc
+            if isinstance(cause, requests.exceptions.SSLError):
+                msg = (
+                    "An SSL/Connection error occurred while streaming rows. This "
+                    "could be due to an invalid request (e.g., invalid table schema)."
+                )
+                raise requests.exceptions.SSLError(msg) from exc
+            raise
         errors = []
 
         for error in response.get("insertErrors", ()):

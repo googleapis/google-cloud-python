@@ -232,7 +232,11 @@ class TestQueryResultsFormatOption1(unittest.TestCase):
         with mock.patch("google.cloud.bigquery._arrow_query.pyarrow") as mock_pyarrow:
             mock_pyarrow.py_buffer = lambda x: x
             batches = list(iterator._download_arrow_from_job_id(timeout=5.0))
-            self.assertEqual(batches, [])
+            # No rows and no schema: one empty batch without columns.
+            self.assertEqual(
+                batches, [mock_pyarrow.RecordBatch.from_arrays.return_value]
+            )
+            mock_pyarrow.schema.assert_called_once_with([])
 
             expected_stream_name = (
                 "projects/test-proj/locations/US/jobs/test-job-456/streams/_default"
@@ -1082,13 +1086,9 @@ def _arrow_query_response(**fields):
 @pytest.mark.parametrize(
     "response",
     [
-        _arrow_query_response(pageRowCount="10", totalRows="25", pageToken="next"),
         _arrow_query_response(jobComplete=False),
-        # A cache hit too large to return inline has no pageRowCount and
-        # totalRows is 0, but it still has a pageToken.
-        _arrow_query_response(totalRows="0", pageToken="next"),
     ],
-    ids=["some_rows_inline", "no_rows_inline", "cache_hit_no_rows_inline"],
+    ids=["no_rows_inline"],
 )
 def test_query_and_wait_arrow_waits_without_fetching_rows(response):
     client = mock.MagicMock(spec=Client)
@@ -1105,6 +1105,31 @@ def test_query_and_wait_arrow_waits_without_fetching_rows(response):
     assert wait_or_cancel.call_args.kwargs["page_size"] == 0
     # page_size still sets the size of the first page from jobs.query.
     assert client._call_api.call_args.kwargs["data"]["maxResults"] == 10
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _arrow_query_response(pageRowCount="10", totalRows="25", pageToken="next"),
+        # A cache hit too large to return inline has no rows, but it still has
+        # a pageToken. Older BigQuery versions send totalRows "0" and newer
+        # ones leave it out.
+        _arrow_query_response(totalRows="0", pageToken="next"),
+        _arrow_query_response(pageToken="next"),
+    ],
+    ids=["some_rows_inline", "cache_hit_total_rows_0", "cache_hit_no_total_rows"],
+)
+def test_query_and_wait_arrow_complete_with_page_token_doesnt_wait(response):
+    client = mock.MagicMock(spec=Client)
+    client._call_api.return_value = response
+
+    with mock.patch.object(_job_helpers, "_wait_or_cancel") as wait_or_cancel:
+        rows = _query_and_wait(client, query_results_format="ARROW")
+
+    wait_or_cancel.assert_not_called()
+    # Not an _EmptyRowIterator: the RowIterator reads the rest of the rows
+    # from the job's ReadRows stream.
+    assert type(rows) is RowIterator
 
 
 def test_query_and_wait_arrow_all_rows_inline_doesnt_wait():
@@ -1471,11 +1496,114 @@ def test_download_arrow_explicit_destination_reads_a_read_session():
     )
 
 
-def test_download_arrow_explicit_destination_without_streams_reads_nothing():
-    iterator, bqstorage_client = _destination_iterator([], serialized_schema=b"")
+@pytest.mark.parametrize(
+    ("serialized_schema", "expected_names"),
+    [(None, ["x"]), (b"", [])],
+    ids=["with_schema", "without_schema"],
+)
+def test_download_arrow_explicit_destination_without_rows(
+    serialized_schema, expected_names
+):
+    iterator, bqstorage_client = _destination_iterator(
+        [], serialized_schema=serialized_schema
+    )
 
-    assert list(iterator._download_arrow_from_job_id(bqstorage_client)) == []
+    (batch,) = iterator._download_arrow_from_job_id(bqstorage_client)
+
+    assert batch.num_rows == 0
+    assert batch.schema.names == expected_names
     bqstorage_client.read_rows.assert_not_called()
+
+
+def _zero_row_iterator():
+    """A RowIterator whose jobs.query response has a schema and no rows."""
+    schema, _ = _arrow_pages()
+    return RowIterator(
+        client=mock.MagicMock(),
+        api_request=mock.MagicMock(),
+        path=None,
+        schema=(),
+        project="p",
+        location="US",
+        job_id="j",
+        query_results_format="ARROW",
+        first_page_response={
+            "jobComplete": True,
+            "totalRows": "0",
+            "arrowSchema": {"serializedSchema": base64.b64encode(schema).decode()},
+            # A response without rows carries no serialized batch.
+            "arrowRecordBatch": {},
+        },
+    )
+
+
+def test_download_arrow_zero_rows_inline_keep_the_schema():
+    iterator = _zero_row_iterator()
+
+    (batch,) = iterator._download_arrow_from_job_id()
+
+    assert batch.num_rows == 0
+    assert batch.schema.names == ["x"]
+    iterator.client._get_shared_bqstorage_client.assert_not_called()
+
+
+def test_to_arrow_zero_rows_keep_the_schema():
+    table = _zero_row_iterator().to_arrow()
+
+    assert table.num_rows == 0
+    assert table.schema.names == ["x"]
+
+
+def test_download_arrow_zero_rows_streamed_use_the_query_results_schema():
+    pyarrow = pytest.importorskip("pyarrow")
+    from google.cloud.bigquery.schema import SchemaField
+
+    bqstorage_client = mock.MagicMock()
+    # The default job stream sends no responses for zero rows.
+    bqstorage_client.read_rows.return_value = []
+    iterator = RowIterator(
+        client=mock.MagicMock(),
+        api_request=mock.MagicMock(),
+        path=None,
+        schema=[SchemaField("x", "INTEGER")],
+        project="p",
+        location="US",
+        job_id="j",
+        query_results_format="ARROW",
+        first_page_response={"jobComplete": False},
+    )
+
+    (batch,) = iterator._download_arrow_from_job_id(bqstorage_client)
+
+    assert batch.num_rows == 0
+    assert batch.schema.names == ["x"]
+    assert batch.schema.field("x").type == pyarrow.int64()
+
+
+def test_download_arrow_rows_yield_no_extra_empty_batch():
+    schema, batches = _arrow_pages(3)
+    iterator = RowIterator(
+        client=mock.MagicMock(),
+        api_request=mock.MagicMock(),
+        path=None,
+        schema=(),
+        project="p",
+        location="US",
+        job_id="j",
+        query_results_format="ARROW",
+        first_page_response={
+            "jobComplete": True,
+            "totalRows": "3",
+            "arrowSchema": {"serializedSchema": base64.b64encode(schema).decode()},
+            "arrowRecordBatch": {
+                "serializedRecordBatch": base64.b64encode(batches[0]).decode()
+            },
+        },
+    )
+
+    (batch,) = iterator._download_arrow_from_job_id()
+
+    assert batch.num_rows == 3
 
 
 def test_to_arrow_iterable_reads_inline_result_twice():

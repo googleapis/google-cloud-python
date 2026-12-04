@@ -66,7 +66,7 @@ from google.cloud.auditmanager_v1.services.audit_manager import (
     pagers,
     transports,
 )
-from google.cloud.auditmanager_v1.types import auditmanager
+from google.cloud.auditmanager_v1.types import auditmanager, parameters
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -1089,6 +1089,9 @@ def test_create_audit_schedule(request_type, transport: str = "grpc"):
             report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
             state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
             error_message="error_message_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
         response = client.create_audit_schedule(request)
 
@@ -1110,6 +1113,9 @@ def test_create_audit_schedule(request_type, transport: str = "grpc"):
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_create_audit_schedule_non_empty_request_with_auto_populated_field():
@@ -1261,6 +1267,9 @@ async def test_create_audit_schedule_async(
                 report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
                 state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
                 error_message="error_message_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         response = await client.create_audit_schedule(request)
@@ -1283,6 +1292,9 @@ async def test_create_audit_schedule_async(
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_create_audit_schedule_field_headers():
@@ -1486,6 +1498,9 @@ def test_update_audit_schedule(request_type, transport: str = "grpc"):
             report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
             state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
             error_message="error_message_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
         response = client.update_audit_schedule(request)
 
@@ -1507,6 +1522,9 @@ def test_update_audit_schedule(request_type, transport: str = "grpc"):
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_update_audit_schedule_non_empty_request_with_auto_populated_field():
@@ -1652,6 +1670,9 @@ async def test_update_audit_schedule_async(
                 report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
                 state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
                 error_message="error_message_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         response = await client.update_audit_schedule(request)
@@ -1674,6 +1695,9 @@ async def test_update_audit_schedule_async(
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_update_audit_schedule_field_headers():
@@ -1867,6 +1891,9 @@ def test_get_audit_schedule(request_type, transport: str = "grpc"):
             report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
             state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
             error_message="error_message_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
         response = client.get_audit_schedule(request)
 
@@ -1888,6 +1915,9 @@ def test_get_audit_schedule(request_type, transport: str = "grpc"):
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_get_audit_schedule_non_empty_request_with_auto_populated_field():
@@ -2034,6 +2064,9 @@ async def test_get_audit_schedule_async(request_type, transport: str = "grpc_asy
                 report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
                 state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
                 error_message="error_message_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         response = await client.get_audit_schedule(request)
@@ -2056,6 +2089,9 @@ async def test_get_audit_schedule_async(request_type, transport: str = "grpc_asy
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_get_audit_schedule_field_headers():
@@ -4446,6 +4482,9 @@ def test_get_audit_report(request_type, transport: str = "grpc"):
             report_generation_state=auditmanager.AuditReport.ReportGenerationState.IN_PROGRESS,
             compliance_framework="compliance_framework_value",
             scope_id="scope_id_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
         response = client.get_audit_report(request)
 
@@ -4467,6 +4506,9 @@ def test_get_audit_report(request_type, transport: str = "grpc"):
     )
     assert response.compliance_framework == "compliance_framework_value"
     assert response.scope_id == "scope_id_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_get_audit_report_non_empty_request_with_auto_populated_field():
@@ -4607,6 +4649,9 @@ async def test_get_audit_report_async(request_type, transport: str = "grpc_async
                 report_generation_state=auditmanager.AuditReport.ReportGenerationState.IN_PROGRESS,
                 compliance_framework="compliance_framework_value",
                 scope_id="scope_id_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         response = await client.get_audit_report(request)
@@ -4629,6 +4674,9 @@ async def test_get_audit_report_async(request_type, transport: str = "grpc_async
     )
     assert response.compliance_framework == "compliance_framework_value"
     assert response.scope_id == "scope_id_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 def test_get_audit_report_field_headers():
@@ -9069,6 +9117,9 @@ async def test_create_audit_schedule_empty_call_grpc_asyncio():
                 report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
                 state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
                 error_message="error_message_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         await client.create_audit_schedule(request=None)
@@ -9103,6 +9154,9 @@ async def test_update_audit_schedule_empty_call_grpc_asyncio():
                 report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
                 state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
                 error_message="error_message_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         await client.update_audit_schedule(request=None)
@@ -9137,6 +9191,9 @@ async def test_get_audit_schedule_empty_call_grpc_asyncio():
                 report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
                 state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
                 error_message="error_message_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         await client.get_audit_schedule(request=None)
@@ -9306,6 +9363,9 @@ async def test_get_audit_report_empty_call_grpc_asyncio():
                 report_generation_state=auditmanager.AuditReport.ReportGenerationState.IN_PROGRESS,
                 compliance_framework="compliance_framework_value",
                 scope_id="scope_id_value",
+                report_export_formats=[
+                    auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+                ],
             )
         )
         await client.get_audit_report(request=None)
@@ -9467,6 +9527,8 @@ def test_create_audit_schedule_rest_call_success(request_type):
         "next_run_time": {},
         "last_trigger_time": {},
         "error_message": "error_message_value",
+        "parameter_overrides": {},
+        "report_export_formats": [1],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -9548,6 +9610,9 @@ def test_create_audit_schedule_rest_call_success(request_type):
             report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
             state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
             error_message="error_message_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
 
         # Wrap the value into a proper Response obj
@@ -9574,6 +9639,9 @@ def test_create_audit_schedule_rest_call_success(request_type):
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -9707,6 +9775,8 @@ def test_update_audit_schedule_rest_call_success(request_type):
         "next_run_time": {},
         "last_trigger_time": {},
         "error_message": "error_message_value",
+        "parameter_overrides": {},
+        "report_export_formats": [1],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -9788,6 +9858,9 @@ def test_update_audit_schedule_rest_call_success(request_type):
             report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
             state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
             error_message="error_message_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
 
         # Wrap the value into a proper Response obj
@@ -9814,6 +9887,9 @@ def test_update_audit_schedule_rest_call_success(request_type):
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -9934,6 +10010,9 @@ def test_get_audit_schedule_rest_call_success(request_type):
             report_format=auditmanager.AuditSchedule.AuditReportFormat.AUDIT_REPORT_FORMAT_ODF,
             state=auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE,
             error_message="error_message_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
 
         # Wrap the value into a proper Response obj
@@ -9960,6 +10039,9 @@ def test_get_audit_schedule_rest_call_success(request_type):
     )
     assert response.state == auditmanager.ScheduleState.SCHEDULE_STATE_ACTIVE
     assert response.error_message == "error_message_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -10744,6 +10826,9 @@ def test_get_audit_report_rest_call_success(request_type):
             report_generation_state=auditmanager.AuditReport.ReportGenerationState.IN_PROGRESS,
             compliance_framework="compliance_framework_value",
             scope_id="scope_id_value",
+            report_export_formats=[
+                auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+            ],
         )
 
         # Wrap the value into a proper Response obj
@@ -10770,6 +10855,9 @@ def test_get_audit_report_rest_call_success(request_type):
     )
     assert response.compliance_framework == "compliance_framework_value"
     assert response.scope_id == "scope_id_value"
+    assert response.report_export_formats == [
+        auditmanager.ReportExportFormat.REPORT_EXPORT_FORMAT_PDF
+    ]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
