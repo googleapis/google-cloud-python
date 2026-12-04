@@ -14,9 +14,10 @@
 
 """Universe domain helpers with fallbacks for older ``google-api-core`` versions.
 
-This module is not part of the public API surface. It is imported lazily via
-PEP 810 ``__lazy_modules__`` so top-level ``try/except`` imports of
-``google.api_core.universe`` do not force eager imports on Python 3.15+.
+This module is not part of the public API surface.
+TODO(universe-domain): Delete this module and import directly from
+``google.api_core.universe`` once ``google-api-core >= 2.45.0`` is the
+minimum supported version.
 """
 
 from collections.abc import Mapping
@@ -40,7 +41,6 @@ try:
         validate_credentials_universe,
     )
 except ImportError:  # pragma: NO COVER
-    # TODO(universe-domain): Remove fallbacks once google-api-core >= 2.45.0.
     try:
         # google.auth.aio was added in google-auth 2.28.0; older supported versions
         # (down to 2.14.1) only provide synchronous AnonymousCredentials.
