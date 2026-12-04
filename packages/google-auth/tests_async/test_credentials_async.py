@@ -82,6 +82,33 @@ async def test_before_request():
     assert credentials.token == "token"
 
 
+@pytest.mark.asyncio
+async def test_before_request_metric_header():
+    class MetricCredentialsImpl(CredentialsImpl):
+        def _metric_header_for_usage(self):
+            return "cred-type/custom"
+
+    creds_none = CredentialsImpl()
+    creds_none.token = "token"
+    headers_none = {}
+    await creds_none.before_request("req", "GET", "http://example.com", headers_none)
+    assert "x-goog-api-client" not in headers_none
+
+    creds_metric = MetricCredentialsImpl()
+    creds_metric.token = "token"
+    headers_metric = {}
+    await creds_metric.before_request(
+        "req", "GET", "http://example.com", headers_metric
+    )
+    assert headers_metric["x-goog-api-client"] == "cred-type/custom"
+
+    headers_existing = {"x-goog-api-client": "gl-python/3.11"}
+    await creds_metric.before_request(
+        "req", "GET", "http://example.com", headers_existing
+    )
+    assert headers_existing["x-goog-api-client"] == "gl-python/3.11 cred-type/custom"
+
+
 def test_anonymous_credentials_ctor():
     anon = credentials.AnonymousCredentials()
 

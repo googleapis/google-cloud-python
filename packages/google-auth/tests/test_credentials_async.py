@@ -134,3 +134,37 @@ async def test_anonymous_credentials_before_request():
     headers = {}
     await anon.before_request(request, method, url, headers)
     assert headers == {}
+
+
+@pytest.mark.asyncio
+async def test_before_request_metric_header():
+    class MetricCredentialsImpl(credentials.Credentials):
+        def _metric_header_for_usage(self):
+            return "cred-type/aio"
+
+    class MetricStaticCredentials(credentials.StaticCredentials):
+        def _metric_header_for_usage(self):
+            return "cred-type/static"
+
+    creds_none = CredentialsImpl()
+    creds_none.token = "orchid"
+    headers_none = {}
+    await creds_none.before_request("req", "GET", "https://example.com", headers_none)
+    assert "x-goog-api-client" not in headers_none
+
+    creds_metric = MetricCredentialsImpl()
+    creds_metric.token = "orchid"
+    headers_metric = {}
+    await creds_metric.before_request(
+        "req", "GET", "https://example.com", headers_metric
+    )
+    assert headers_metric["authorization"] == "Bearer orchid"
+    assert headers_metric["x-goog-api-client"] == "cred-type/aio"
+
+    static_metric = MetricStaticCredentials(token="orchid")
+    headers_static = {"x-goog-api-client": "gl-python/3.11"}
+    await static_metric.before_request(
+        "req", "GET", "https://example.com", headers_static
+    )
+    assert headers_static["authorization"] == "Bearer orchid"
+    assert headers_static["x-goog-api-client"] == "gl-python/3.11 cred-type/static"

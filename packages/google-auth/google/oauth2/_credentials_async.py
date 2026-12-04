@@ -32,7 +32,7 @@ Authorization Code grant flow.
 """
 
 from google.auth import _credentials_async as credentials
-from google.auth import _helpers, exceptions
+from google.auth import _helpers, exceptions, metrics
 from google.oauth2 import _reauth_async as reauth
 from google.oauth2 import credentials as oauth2_credentials
 
@@ -99,6 +99,7 @@ class Credentials(oauth2_credentials.Credentials):
     async def before_request(self, request, method, url, headers):
         if not self.valid:
             await self.refresh(request)
+        metrics.add_metric_header(headers, self._metric_header_for_usage())
         self.apply(headers)
 
 
