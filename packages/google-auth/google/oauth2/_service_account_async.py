@@ -157,7 +157,7 @@ class IDTokenCredentials(
         1. Create a self-signed JWT with ``https://www.googleapis.com/auth/iam``
            as the scope (signed locally; performs no network I/O).
         2. Use that JWT as the bearer access token to POST to the IAM
-           ``generateIdToken`` endpoint for ``self._universe_domain`` and
+           ``generateIdToken`` endpoint for ``self.universe_domain`` and
            extract the ID token and expiry from the response.
         """
         jwt_credentials = jwt.Credentials.from_signing_credentials(
@@ -168,7 +168,7 @@ class IDTokenCredentials(
         jwt_credentials.refresh(request)
 
         endpoint = iam._build_iam_endpoint(
-            "{}", self._universe_domain, None, "generateIdToken"
+            "{}", self.universe_domain, None, "generateIdToken"
         )
         (
             self.token,
@@ -179,7 +179,7 @@ class IDTokenCredentials(
             self.signer_email,
             self._target_audience,
             jwt_credentials.token.decode(),
-            self._universe_domain,
+            self.universe_domain,
         )
 
     @_helpers.copy_docstring(credentials_async.Credentials)
