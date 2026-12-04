@@ -15,7 +15,7 @@
 
 """Interfaces for asynchronous credentials."""
 
-from google.auth import _helpers, exceptions
+from google.auth import _helpers, exceptions, metrics
 from google.auth._credentials_base import _BaseCredentials
 
 
@@ -64,6 +64,19 @@ class Credentials(_BaseCredentials):
         """
         raise NotImplementedError("Refresh must be implemented")
 
+    def _metric_header_for_usage(self):
+        """The x-goog-api-client header for token usage metric.
+
+        This header will be added to the API service requests in
+        before_request method. Children credentials classes need to override
+        this method to provide the header value, if the token usage metric is
+        needed.
+
+        Returns:
+            Optional[str]: The x-goog-api-client header value.
+        """
+        return None
+
     async def before_request(self, request, method, url, headers):
         """Performs credential-specific before request logic.
 
@@ -78,6 +91,7 @@ class Credentials(_BaseCredentials):
             url (str): The request's URI or the RPC service's URI.
             headers (Mapping): The request's headers.
         """
+        metrics.add_metric_header(headers, self._metric_header_for_usage())
         await self.apply(headers)
 
 
@@ -110,6 +124,7 @@ class StaticCredentials(Credentials):
     # StaticCredentials intentionally does not support it.
     @_helpers.copy_docstring(Credentials)
     async def before_request(self, request, method, url, headers):
+        metrics.add_metric_header(headers, self._metric_header_for_usage())
         await self.apply(headers)
 
 
