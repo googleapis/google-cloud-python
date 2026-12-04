@@ -24,6 +24,7 @@ class Singer(models.Model):
 class Event(models.Model):
     name = models.CharField(max_length=200)
     start_time = models.DateTimeField()
+    start_date = models.DateField(null=True)
     start_time_of_day = models.TimeField(null=True)
 
 

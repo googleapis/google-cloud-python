@@ -4,10 +4,12 @@
 # license that can be found in the LICENSE file or at
 # https://developers.google.com/open-source/licenses/bsd
 
+import re
 import zoneinfo
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 
 from django.db import DatabaseError, OperationalError, connection
+from django.db.models import TimeField
 from django.db.models.functions import (
     Extract,
     ExtractDay,
@@ -22,6 +24,7 @@ from django.db.models.functions import (
     TruncHour,
     TruncMonth,
     TruncTime,
+    TruncWeek,
     TruncYear,
 )
 from django.test import TransactionTestCase, override_settings
@@ -106,6 +109,15 @@ class TestDatetimeExpressions(TransactionTestCase):
             .count()
         )
         self.assertEqual(ny_day_match_count, 1)
+
+        # 6. TruncWeek in America/New_York matches Monday 2025-12-29 00:00 NY
+        ny_week_match_count = (
+            Event.objects.filter(pk=event.pk)
+            .annotate(week_trunc=TruncWeek("start_date", tzinfo=new_york_timezone))
+            .filter(week_trunc=datetime(2025, 12, 29, 0, 0, tzinfo=new_york_timezone))
+            .count()
+        )
+        self.assertEqual(ny_week_match_count, 1)
 
     def test_extract_and_trunc_without_timezone(self):
         event = Event.objects.create(
@@ -217,12 +229,15 @@ class TestDatetimeExpressions(TransactionTestCase):
         truncated = (
             Event.objects.filter(pk=event.pk)
             .annotate(
+                week=TruncWeek("event_date"),
                 month=TruncMonth("event_date"),
                 year=TruncYear("event_date"),
             )
-            .values("month", "year")
+            .values("week", "month", "year")
             .get()
         )
+        # 2026-05-15 is Friday; Monday of that week is 2026-05-11.
+        self.assertEqual(truncated["week"], date(2026, 5, 11))
         self.assertEqual(truncated["month"], date(2026, 5, 1))
         self.assertEqual(truncated["year"], date(2026, 1, 1))
 
@@ -274,40 +289,84 @@ class TestDatetimeExpressions(TransactionTestCase):
         event = Event.objects.create(
             start_date=datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc),
             end_date=datetime(2026, 1, 1, 15, 0, tzinfo=timezone.utc),
+            event_date=date(2026, 1, 1),
+            event_time=time(12, 0, 0),
         )
 
-        # Malicious lookup_type values must be rejected before SQL execution.
-        with self.assertRaisesRegex(ValueError, r"^Invalid lookup type: "):
-            list(
-                Event.objects.annotate(
-                    injected=Extract(
-                        "start_date", "hour'; DROP TABLE django_spanner_event; --"
-                    )
-                ).values_list("injected", flat=True)
-            )
-        with self.assertRaisesRegex(OperationalError, r"^Invalid lookup type: "):
-            list(
-                Event.objects.annotate(
-                    injected=Trunc(
-                        "start_date", "day'; DROP TABLE django_spanner_event; --"
-                    )
-                ).values_list("injected", flat=True)
-            )
+        # Malicious lookup_type values must be rejected before SQL execution
+        # across DateTimeField, DateField, and TimeField expressions.
+        extract_payload = "hour'; DROP TABLE django_spanner_event; --"
+        extract_message = rf"^Invalid lookup type: {re.escape(repr(extract_payload))}$"
+        trunc_payload = "day'; DROP TABLE django_spanner_event; --"
+        trunc_message = rf"^Invalid lookup type: {re.escape(repr(trunc_payload))}$"
+        for field_name in ("start_date", "event_date", "event_time"):
+            with (
+                self.subTest(operation="extract", field_name=field_name),
+                self.assertRaisesRegex(ValueError, extract_message),
+            ):
+                list(
+                    Event.objects.annotate(
+                        injected=Extract(field_name, extract_payload)
+                    ).values_list("injected", flat=True)
+                )
+            with (
+                self.subTest(operation="trunc", field_name=field_name),
+                self.assertRaisesRegex(OperationalError, trunc_message),
+            ):
+                list(
+                    Event.objects.annotate(
+                        injected=Trunc(field_name, trunc_payload)
+                    ).values_list("injected", flat=True)
+                )
 
         # Malicious tzname values are bound as parameters; Spanner rejects the unknown
         # timezone string cleanly without executing injected SQL.
         for payload in (
             "UTC'; DROP TABLE django_spanner_event; --",
             'UTC"; DROP TABLE django_spanner_event; --',
+            "UTC%s%(foo)s%%",
         ):
             malicious_timezone = MaliciousTimezone(payload)
-            with self.assertRaises(DatabaseError) as context:
-                list(
-                    Event.objects.filter(pk=event.pk)
-                    .annotate(hour=ExtractHour("start_date", tzinfo=malicious_timezone))
-                    .values_list("hour", flat=True)
-                )
-            self.assertNotIn("syntax error", str(context.exception).lower())
+            for label, expression in (
+                (
+                    "extract_hour",
+                    ExtractHour("start_date", tzinfo=malicious_timezone),
+                ),
+                (
+                    "trunc_day",
+                    TruncDay("start_date", tzinfo=malicious_timezone),
+                ),
+                (
+                    "trunc_week",
+                    TruncWeek("start_date", tzinfo=malicious_timezone),
+                ),
+                (
+                    "trunc_hour_time",
+                    TruncHour(
+                        "start_date",
+                        output_field=TimeField(),
+                        tzinfo=malicious_timezone,
+                    ),
+                ),
+                (
+                    "trunc_date",
+                    TruncDate("start_date", tzinfo=malicious_timezone),
+                ),
+                (
+                    "trunc_time",
+                    TruncTime("start_date", tzinfo=malicious_timezone),
+                ),
+            ):
+                with (
+                    self.subTest(expression=label, payload=payload),
+                    self.assertRaises(DatabaseError) as context,
+                ):
+                    list(
+                        Event.objects.filter(pk=event.pk)
+                        .annotate(result=expression)
+                        .values_list("result", flat=True)
+                    )
+                self.assertNotIn("syntax error", str(context.exception).lower())
         self.assertEqual(Event.objects.filter(pk=event.pk).count(), 1)
 
         # Stringifying a TruncTime queryset must not crash on '%' specifiers.

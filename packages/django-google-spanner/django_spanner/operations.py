@@ -9,7 +9,9 @@ import os
 import re
 import string
 from base64 import b64decode
+from collections.abc import Iterable
 from datetime import datetime, time
+from typing import Any, Optional
 from uuid import UUID
 
 from django.conf import settings
@@ -538,11 +540,12 @@ class DatabaseOperations(BaseDatabaseOperations):
         if not lookup_type or not self._ALLOWED_LOOKUP_CHARS.issuperset(lookup_type):
             raise error_class(f"Invalid lookup type: {lookup_type!r}")
 
-    def _append_timezone_param(self, params, tzname):
+    def _append_timezone_param(
+        self, params: Optional[Iterable[Any]], tzname: Optional[str]
+    ) -> tuple[Any, ...]:
         """Append the resolved timezone name to query parameters."""
-        params = () if params is None else tuple(params)
         tzname = tzname if settings.USE_TZ and tzname else "UTC"
-        return (*params, tzname)
+        return (tzname,) if params is None else (*params, tzname)
 
     def date_extract_sql(self, lookup_type, field_name, params=None):
         """Extract date from the lookup.
@@ -573,8 +576,8 @@ class DatabaseOperations(BaseDatabaseOperations):
         :type field_name: str
         :param field_name: The name of the field.
 
-        :type params: list(str)
-        :param params: list of query params.
+        :type params: Iterable or None
+        :param params: Existing query parameters, or ``None``.
 
         :type tzname: str
         :param tzname: The time zone name. If using of time zone is not
