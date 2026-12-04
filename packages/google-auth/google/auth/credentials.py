@@ -38,6 +38,23 @@ if TYPE_CHECKING:  # pragma: NO COVER
 
 DEFAULT_UNIVERSE_DOMAIN = _helpers.DEFAULT_UNIVERSE_DOMAIN
 
+
+def _get_explicit_universe_domain(creds):
+    """Returns the explicitly configured universe domain from creds, or None."""
+    # Unlike _universe_domain (which is None when omitted), the public
+    # universe_domain property always falls back to DEFAULT_UNIVERSE_DOMAIN.
+    # Read universe_domain first so lazy credentials (such as Compute Engine)
+    # resolve metadata and any non-default universe is returned directly; then
+    # check _universe_domain to distinguish an explicit default universe from
+    # an omitted one.
+    universe_domain = getattr(creds, "universe_domain", DEFAULT_UNIVERSE_DOMAIN)
+    if universe_domain != DEFAULT_UNIVERSE_DOMAIN:
+        return universe_domain or None
+    if isinstance(creds, Credentials):
+        return getattr(creds, "_universe_domain", None) or None
+    return None
+
+
 # These constants are deprecated and no longer used.
 # They are kept solely for backward compatibility with older implementations.
 NO_OP_TRUST_BOUNDARY_LOCATIONS: List[str] = []
@@ -77,8 +94,9 @@ class Credentials(_BaseCredentials):
         """Optional[dict]: Cache of a trust boundary response which has a list
         of allowed regions and an encoded string representation of credentials
         trust boundary."""
-        self._universe_domain = DEFAULT_UNIVERSE_DOMAIN
-        """Optional[str]: The universe domain value, default is googleapis.com
+        self._universe_domain = None
+        """Optional[str]: The explicitly configured universe domain, or None
+        if omitted.
         """
 
         self._use_non_blocking_refresh = False
@@ -144,7 +162,11 @@ class Credentials(_BaseCredentials):
     @property
     def universe_domain(self):
         """The universe domain value."""
-        return self._universe_domain
+        # Defaults to DEFAULT_UNIVERSE_DOMAIN when _universe_domain is None
+        # (omitted). Subclasses overriding this property should still populate
+        # _universe_domain so callers such as Regional Access Boundary lookup
+        # can distinguish an explicit default universe from an omitted one.
+        return getattr(self, "_universe_domain", None) or DEFAULT_UNIVERSE_DOMAIN
 
     def get_cred_info(self):
         """The credential information JSON.
@@ -503,11 +525,9 @@ class CredentialsWithRegionalAccessBoundary(Credentials):
         if not _regional_access_boundary_utils.is_regional_access_boundary_lookup_enabled():
             return False
 
-        # Skip for non-default universe domains.
-        if self.universe_domain != DEFAULT_UNIVERSE_DOMAIN:
-            return False
-
-        return True
+        # Skip unless the universe domain is explicitly confirmed to be
+        # googleapis.com.
+        return _get_explicit_universe_domain(self) == DEFAULT_UNIVERSE_DOMAIN
 
     def apply(self, headers, token=None):
         """Apply the token to the authentication header."""

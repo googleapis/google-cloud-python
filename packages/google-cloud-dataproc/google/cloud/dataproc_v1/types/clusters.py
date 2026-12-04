@@ -61,6 +61,7 @@ __protobuf__ = proto.module(
         "MetastoreConfig",
         "ClusterMetrics",
         "DataprocMetricConfig",
+        "SchedulingConfig",
         "CreateClusterRequest",
         "UpdateClusterRequest",
         "StopClusterRequest",
@@ -181,6 +182,8 @@ class Cluster(proto.Message):
 class ClusterConfig(proto.Message):
     r"""The cluster config.
 
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
     Attributes:
         cluster_type (google.cloud.dataproc_v1.types.ClusterConfig.ClusterType):
             Optional. The type of the cluster.
@@ -265,6 +268,11 @@ class ClusterConfig(proto.Message):
             Optional. The config for Dataproc metrics.
         auxiliary_node_groups (MutableSequence[google.cloud.dataproc_v1.types.AuxiliaryNodeGroup]):
             Optional. The node group settings.
+        scheduling_config (google.cloud.dataproc_v1.types.SchedulingConfig):
+            Optional. Config for scheduling the resources
+            to be allocated when available.
+
+            This field is a member of `oneof`_ ``provisioning_config``.
         master_flexible_config (google.cloud.dataproc_v1.types.FlexibleInstanceGroupConfig):
             Optional. The High Obtainability (HO) config settings for
             the cluster's master instances.
@@ -474,6 +482,12 @@ class ClusterConfig(proto.Message):
         proto.MESSAGE,
         number=25,
         message="AuxiliaryNodeGroup",
+    )
+    scheduling_config: "SchedulingConfig" = proto.Field(
+        proto.MESSAGE,
+        number=26,
+        oneof="provisioning_config",
+        message="SchedulingConfig",
     )
     master_flexible_config: "FlexibleInstanceGroupConfig" = proto.Field(
         proto.MESSAGE,
@@ -2504,6 +2518,38 @@ class DataprocMetricConfig(proto.Message):
         proto.MESSAGE,
         number=1,
         message=Metric,
+    )
+
+
+class SchedulingConfig(proto.Message):
+    r"""Config for scheduling the request to create Compute Engine
+    resources for the cluster, when available.
+
+    Attributes:
+        scheduling_timeout (google.protobuf.duration_pb2.Duration):
+            Optional. How long to wait for worker
+            resources to be allocated before failing the
+            cluster creation request. Max/Default value: 13
+            days.
+        requested_run_duration (google.protobuf.duration_pb2.Duration):
+            Optional. Required lifetime of the resources,
+            once provisioned. Min 10 mins, Max/Default 7
+            days. Note that the cluster can still be deleted
+            before reaching this time. This time is a
+            maximum amount of time before the cluster is
+            forcibly deleted. Lower times are more likely to
+            start running sooner.
+    """
+
+    scheduling_timeout: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=duration_pb2.Duration,
+    )
+    requested_run_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=duration_pb2.Duration,
     )
 
 

@@ -117,41 +117,7 @@ class _LoggingClientAIOInterceptor(
 class GSuiteAddOnsGrpcAsyncIOTransport(GSuiteAddOnsTransport):
     """gRPC AsyncIO backend transport for GSuiteAddOns.
 
-    A service for managing Google Workspace add-ons deployments.
-
-    A Google Workspace add-on is a third-party embedded component
-    that can be installed in Google Workspace Applications like
-    Gmail, Calendar, Drive, and the Google Docs, Sheets, and Slides
-    editors. Google Workspace add-ons can display UI cards, receive
-    contextual information from the host application, and perform
-    actions in the host application (See:
-
-    https://developers.google.com/gsuite/add-ons/overview for more
-    information).
-
-    A Google Workspace add-on deployment resource specifies metadata
-    about the add-on, including a specification of the entry points
-    in the host application that trigger add-on executions (see:
-
-    https://developers.google.com/gsuite/add-ons/concepts/gsuite-manifests).
-    Add-on deployments defined via the Google Workspace add-ons API
-    define their entrypoints using HTTPS URLs (See:
-
-    https://developers.google.com/gsuite/add-ons/guides/alternate-runtimes),
-
-    A Google Workspace add-on deployment can be installed in
-    developer mode, which allows an add-on developer to test the
-    experience an end-user would see when installing and running the
-    add-on in their G Suite applications.  When running in developer
-    mode, more detailed error messages are exposed in the add-on UI
-    to aid in debugging.
-
-    A Google Workspace add-on deployment can be published to Google
-    Workspace Marketplace, which allows other Google Workspace users
-    to discover and install the add-on.  See:
-
-    https://developers.google.com/gsuite/add-ons/how-tos/publish-add-on-overview
-    for details.
+    A service for managing Google Workspace add-ons.
 
     This class defines the same methods as the primary client, so the
     primary client can load the underlying transport implementation
@@ -627,6 +593,75 @@ class GSuiteAddOnsGrpcAsyncIOTransport(GSuiteAddOnsTransport):
             )
         return self._stubs["get_install_status"]
 
+    @property
+    def get_chat_app_config(
+        self,
+    ) -> Callable[
+        [gsuiteaddons.GetChatAppConfigRequest], Awaitable[gsuiteaddons.ChatAppConfig]
+    ]:
+        r"""Return a callable for the get chat app config method over gRPC.
+
+        Gets the Chat app configuration of a project. Only Chat apps
+        built as Google Workspace add-ons are supported. Each Google
+        Cloud project has exactly one Chat app configuration.
+
+        Requires authenticating and authorizing with user credentials
+        and the ``gsuiteaddons.chatAppConfigs.get`` and
+        ``chat.bots.get`` IAM permissions on the project.
+
+        Returns:
+            Callable[[~.GetChatAppConfigRequest],
+                    Awaitable[~.ChatAppConfig]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_chat_app_config" not in self._stubs:
+            self._stubs["get_chat_app_config"] = self._logged_channel.unary_unary(
+                "/google.cloud.gsuiteaddons.v1.GSuiteAddOns/GetChatAppConfig",
+                request_serializer=gsuiteaddons.GetChatAppConfigRequest.serialize,
+                response_deserializer=gsuiteaddons.ChatAppConfig.deserialize,
+            )
+        return self._stubs["get_chat_app_config"]
+
+    @property
+    def update_chat_app_config(
+        self,
+    ) -> Callable[
+        [gsuiteaddons.UpdateChatAppConfigRequest], Awaitable[gsuiteaddons.ChatAppConfig]
+    ]:
+        r"""Return a callable for the update chat app config method over gRPC.
+
+        Updates the Chat app configuration of a project. Only Chat apps
+        built as Google Workspace add-ons are supported. Each Google
+        Cloud project has exactly one Chat app configuration.
+
+        Requires authenticating and authorizing with user credentials
+        and the ``gsuiteaddons.chatAppConfigs.update``,
+        ``chat.bots.update`` and ``chat.bots.get`` IAM permissions on
+        the project.
+
+        Returns:
+            Callable[[~.UpdateChatAppConfigRequest],
+                    Awaitable[~.ChatAppConfig]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_chat_app_config" not in self._stubs:
+            self._stubs["update_chat_app_config"] = self._logged_channel.unary_unary(
+                "/google.cloud.gsuiteaddons.v1.GSuiteAddOns/UpdateChatAppConfig",
+                request_serializer=gsuiteaddons.UpdateChatAppConfigRequest.serialize,
+                response_deserializer=gsuiteaddons.ChatAppConfig.deserialize,
+            )
+        return self._stubs["update_chat_app_config"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -672,6 +707,16 @@ class GSuiteAddOnsGrpcAsyncIOTransport(GSuiteAddOnsTransport):
             ),
             self.get_install_status: self._wrap_method(
                 self.get_install_status,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_chat_app_config: self._wrap_method(
+                self.get_chat_app_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_chat_app_config: self._wrap_method(
+                self.update_chat_app_config,
                 default_timeout=None,
                 client_info=client_info,
             ),

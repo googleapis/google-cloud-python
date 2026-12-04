@@ -5563,6 +5563,7 @@ def test_create_job_rest_call_success(request_type):
             },
             "placement": {"collocation": "collocation_value", "max_distance": 1264},
             "tags": ["tags_value1", "tags_value2"],
+            "instance_flexibility_policy": {"instance_selections": {}},
         },
         "labels": {},
         "status": {
