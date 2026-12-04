@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from collections.abc import Mapping
 from re import match
 from types import MappingProxyType
 
@@ -191,10 +192,10 @@ def test_normalize_client_options_none_and_errors():
 
 
 @pytest.mark.parametrize(
-    ("raw_options", "expected_universe"),
+    ("make_raw_options", "expected_universe"),
     [
         pytest.param(
-            client_options.ClientOptions(
+            lambda: client_options.ClientOptions(
                 universe_domain="apis-tpclp.goog",
                 quota_project_id="qp-1",
                 api_endpoint="custom.endpoint.test:443",
@@ -203,7 +204,7 @@ def test_normalize_client_options_none_and_errors():
             id="client_options_instance",
         ),
         pytest.param(
-            {
+            lambda: {
                 "universe_domain": "apis-tpclp.goog",
                 "quota_project_id": "qp-1",
                 "api_endpoint": "custom.endpoint.test:443",
@@ -212,7 +213,7 @@ def test_normalize_client_options_none_and_errors():
             id="dict",
         ),
         pytest.param(
-            MappingProxyType(
+            lambda: MappingProxyType(
                 {
                     "universe_domain": "apis-tpclp.goog",
                     "quota_project_id": "qp-1",
@@ -222,10 +223,14 @@ def test_normalize_client_options_none_and_errors():
             "apis-tpclp.goog",
             id="mapping_proxy",
         ),
-        pytest.param({}, None, id="empty_dict"),
+        pytest.param(dict, None, id="empty_dict"),
+        pytest.param(client_options.ClientOptions, None, id="empty_client_options"),
     ],
 )
-def test_normalize_client_options_returns_fresh_copy(raw_options, expected_universe):
+def test_normalize_client_options_returns_fresh_copy(
+    make_raw_options, expected_universe
+):
+    raw_options = make_raw_options()
     normalized = client_options.normalize_client_options(raw_options)
 
     assert isinstance(normalized, client_options.ClientOptions)
@@ -236,7 +241,7 @@ def test_normalize_client_options_returns_fresh_copy(raw_options, expected_unive
         assert normalized.api_endpoint == "custom.endpoint.test:443"
 
     normalized.universe_domain = "mutated.goog"
-    if isinstance(raw_options, dict):
+    if isinstance(raw_options, Mapping):
         assert raw_options.get("universe_domain") == expected_universe
     elif isinstance(raw_options, client_options.ClientOptions):
         assert raw_options.universe_domain == expected_universe

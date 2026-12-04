@@ -51,7 +51,8 @@ You can also pass a mapping object.
 import copy
 import typing
 import warnings
-from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping
+from typing import Any, Callable, Optional, Sequence, Tuple
 
 if typing.TYPE_CHECKING:
     import opentelemetry.trace
@@ -169,17 +170,38 @@ def from_dict(options: Mapping[str, object]) -> ClientOptions:
     return client_options
 
 
+@typing.overload
+def normalize_client_options(client_options: None) -> None:
+    # Overload stub only; never executed at runtime.  # pragma: NO COVER
+    ...
+
+
+@typing.overload
+def normalize_client_options(
+    client_options: ClientOptions | Mapping[str, Any],
+) -> ClientOptions:
+    # Overload stub only; never executed at runtime.  # pragma: NO COVER
+    ...
+
+
+@typing.overload
 def normalize_client_options(
     client_options: ClientOptions | Mapping[str, Any] | None,
 ) -> ClientOptions | None:
-    """Normalize ``client_options`` to a fresh ``ClientOptions`` copy or ``None``.
+    # Overload stub only; never executed at runtime.  # pragma: NO COVER
+    ...
+
+
+def normalize_client_options(
+    client_options: ClientOptions | Mapping[str, Any] | None,
+) -> ClientOptions | None:
+    """Normalize ``client_options`` to a ``ClientOptions`` shallow copy or ``None``.
 
     Args:
-        client_options: Optional ``ClientOptions`` instance, ``Mapping``, or
-            ``None``.
+        client_options: A ``ClientOptions`` instance, ``Mapping``, or ``None``.
 
     Returns:
-        A fresh ``ClientOptions`` copy, or ``None`` if ``client_options`` is
+        A ``ClientOptions`` shallow copy, or ``None`` if ``client_options`` is
         ``None``.
 
     Raises:
