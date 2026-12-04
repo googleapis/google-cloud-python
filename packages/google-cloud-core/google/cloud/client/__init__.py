@@ -19,7 +19,7 @@ import io
 import json
 import os
 from pickle import PicklingError
-from typing import Any, Optional, Set, Tuple, TYPE_CHECKING, Union
+from typing import Any, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
 
 # PEP 0810: Explicit Lazy Imports
@@ -36,14 +36,12 @@ __lazy_modules__: Set[str] = {
     "google.api_core.exceptions",
     "google.api_core.universe",
     "google.auth",
-    "google.auth.aio",
-    "google.auth.aio.credentials",
     "google.auth.api_key",
-    "google.auth.compute_engine",
     "google.auth.environment_vars",
     "google.auth.credentials",
     "google.auth.transport.requests",
     "google.cloud._helpers",
+    "google.cloud._helpers._universe",
     "google.oauth2",
     "google.oauth2.service_account",
 }
@@ -53,14 +51,14 @@ import google.api_core.exceptions
 import google.api_core.universe
 import google.auth
 from google.auth import environment_vars
-import google.auth.compute_engine
 import google.auth.credentials
 import google.auth.transport.requests
 from google.cloud._helpers import _determine_default_project
+from google.cloud._helpers._universe import (
+    resolve_client_universe as _resolve_client_universe,
+    validate_credentials_universe as _validate_credentials_universe,
+)
 from google.oauth2 import service_account
-
-if TYPE_CHECKING:  # pragma: NO COVER
-    from google.auth.aio import credentials as aio_credentials
 
 try:
     import google.auth.api_key
@@ -69,101 +67,6 @@ try:
 except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_API_KEY = False  # pragma: NO COVER
     # TODO: Investigate adding a test for google.auth.api_key ImportError (https://github.com/googleapis/python-cloud-core/issues/334)
-
-try:
-    from google.api_core.universe import (  # type: ignore[attr-defined]
-        resolve_client_universe as _resolve_client_universe,
-        validate_credentials_universe as _validate_credentials_universe,
-    )
-except ImportError:  # pragma: NO COVER
-    # TODO(universe-domain): Remove fallbacks once google-api-core >= 2.44.0.
-    try:
-        # google.auth.aio was added in google-auth 2.28.0; older supported versions
-        # (down to 2.14.1) only provide synchronous AnonymousCredentials.
-        from google.auth.aio import credentials as _aio_credentials
-
-        _ANONYMOUS_CREDENTIAL_TYPES: Tuple[type[Any], ...] = (
-            google.auth.credentials.AnonymousCredentials,
-            _aio_credentials.AnonymousCredentials,
-        )
-    except ImportError:  # pragma: NO COVER
-        _ANONYMOUS_CREDENTIAL_TYPES = (google.auth.credentials.AnonymousCredentials,)
-
-    def _resolve_client_universe(  # type: ignore[misc]
-        client_options: Union[
-            google.api_core.client_options.ClientOptions, Mapping[str, Any], None
-        ] = None,
-    ) -> str:
-        """Resolve a client's universe domain from ``client_options`` or the environment.
-
-        Follows AIP-4113 precedence: ``client_options.universe_domain``, then
-        ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``, then ``"googleapis.com"``.
-
-        Args:
-            client_options (Optional[Union[google.api_core.client_options.ClientOptions, Mapping[str, Any]]]):
-                Optional ``ClientOptions`` instance or mapping passed to
-                ``Client.__init__``. If ``None``, falls back to
-                ``GOOGLE_CLOUD_UNIVERSE_DOMAIN`` and then ``"googleapis.com"``.
-
-        Returns:
-            str: The resolved universe domain string.
-
-        Raises:
-            EmptyUniverseError: If the configured universe domain is an empty string.
-            TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
-                ``Mapping``, or ``None``.
-        """
-        if client_options is None:
-            options_universe = None
-        elif isinstance(client_options, Mapping):
-            options_universe = client_options.get("universe_domain")
-        elif isinstance(client_options, google.api_core.client_options.ClientOptions):
-            options_universe = client_options.universe_domain
-        else:
-            raise TypeError(
-                "client_options must be a ClientOptions instance, Mapping, or None; "
-                f"got {type(client_options).__name__}"
-            )
-        # .strip() is needed for google-api-core < 2.33.0, where determine_domain()
-        # returned whitespace-padded values unstripped.
-        return google.api_core.universe.determine_domain(
-            options_universe,
-            os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN"),
-        ).strip()
-
-    def _validate_credentials_universe(  # type: ignore[misc]
-        client_universe: str,
-        credentials: Union[
-            google.auth.credentials.Credentials, "aio_credentials.Credentials", None
-        ],
-    ) -> None:
-        """Validate that resolved client credentials match ``client_universe``.
-
-        Call on ``self._credentials`` after ``super().__init__()`` or Application
-        Default Credentials resolution rather than on the raw constructor
-        ``credentials`` argument (which is ``None`` before ADC loads), and never
-        inside ``Credentials.before_request()``. Exempts ``None``, synchronous and
-        asynchronous ``AnonymousCredentials``, and ``compute_engine.Credentials``
-        whose universe domain is not yet cached in memory (avoiding synchronous
-        Metadata Server HTTP requests during client initialization).
-
-        Args:
-            client_universe (str): Resolved universe domain of the client.
-            credentials (Optional[Union[google.auth.credentials.Credentials, google.auth.aio.credentials.Credentials]]):
-                Resolved credentials bound to the client, or ``None`` (in which case
-                validation is skipped).
-
-        Raises:
-            UniverseMismatchError: If ``credentials`` has an in-memory universe
-                domain configured for a different universe than ``client_universe``.
-        """
-        if credentials is None or isinstance(credentials, _ANONYMOUS_CREDENTIAL_TYPES):
-            return
-        if isinstance(
-            credentials, google.auth.compute_engine.Credentials
-        ) and not getattr(credentials, "_universe_domain_cached", False):
-            return
-        google.api_core.universe.compare_domains(client_universe, credentials)
 
 
 _GOOGLE_AUTH_CREDENTIALS_HELP = (

@@ -19,9 +19,8 @@ import collections.abc
 import json
 import os
 import platform
-import re
-from typing import NamedTuple, Optional, Set
-from urllib.parse import urlencode, urlsplit
+from typing import Optional, Set
+from urllib.parse import urlencode
 import warnings
 
 # PEP 0810: Explicit Lazy Imports
@@ -37,6 +36,7 @@ __lazy_modules__: Set[str] = {
     "google.api_core.client_info",
     "google.api_core.universe",
     "google.auth.exceptions",
+    "google.cloud._helpers._universe",
     "google.cloud.exceptions",
     "google.cloud.version",
 }
@@ -46,115 +46,9 @@ from google.api_core.universe import DEFAULT_UNIVERSE, determine_domain
 from google.auth.exceptions import MutualTLSChannelError
 from google.cloud import exceptions
 from google.cloud import version
-
-try:
-    from google.api_core.universe import (  # type: ignore[attr-defined]
-        is_googleapis_host as _is_googleapis_url,
-    )
-except ImportError:  # pragma: NO COVER
-    # TODO(universe-domain): Remove fallback once google-api-core >= 2.44.0.
-    _GOOGLEAPIS_HOST_PATTERN = re.compile(
-        rf"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*{re.escape(DEFAULT_UNIVERSE)}$",
-        re.IGNORECASE,
-    )
-
-    class _ParsedTarget(NamedTuple):
-        """Normalized components of an HTTP(S) URL or gRPC target string."""
-
-        scheme: str
-        authority: str
-        host: str
-        query: str
-
-    def _parse_target(url_or_target: str) -> Optional[_ParsedTarget]:
-        """Parse an HTTP(S) URL or gRPC target into normalized components.
-
-        Uses :func:`urllib.parse.urlsplit` for case-insensitive RFC 3986 scheme and
-        port validation while normalizing scheme-less ``host:port`` targets and gRPC
-        path-style schemes (``dns:`` and ``google-c2p:///``). Rejects userinfo
-        (``@`` in authority/netloc) while allowing ``@`` in HTTP(S) paths and
-        queries (such as service account email endpoints). Returns ``None`` for
-        empty, non-string, userinfo- or fragment-containing, unknown-scheme, or
-        malformed inputs.
-        """
-        if (
-            not isinstance(url_or_target, str)
-            or not url_or_target
-            or "#" in url_or_target
-        ):
-            return None
-
-        try:
-            raw = urlsplit(url_or_target)
-            if raw.scheme in ("http", "https"):
-                if (
-                    not url_or_target[len(raw.scheme) :].startswith("://")
-                    or "@" in raw.netloc
-                ):
-                    return None
-                _ = raw.port
-                if not raw.hostname:
-                    return None
-                return _ParsedTarget(raw.scheme, "", raw.hostname, raw.query)
-
-            if raw.scheme == "google-c2p":
-                if not url_or_target[len(raw.scheme) :].startswith(":///"):
-                    return None
-                endpoint = raw.path.removeprefix("/")
-                authority = ""
-                query = raw.query
-            elif raw.scheme == "dns":
-                _ = raw.port
-                endpoint = raw.path.removeprefix("/")
-                authority = raw.netloc
-                query = raw.query
-            elif "://" in url_or_target:
-                return None
-            else:
-                endpoint = url_or_target
-                authority = ""
-                query = ""
-
-            inner = urlsplit(f"//{endpoint}")
-            _ = inner.port
-            if (
-                "@" in authority
-                or "@" in inner.netloc
-                or inner.path
-                or not inner.hostname
-            ):
-                return None
-            return _ParsedTarget(
-                raw.scheme if raw.scheme in ("google-c2p", "dns") else "",
-                authority,
-                inner.hostname,
-                query or inner.query,
-            )
-        except ValueError:
-            return None
-
-    def _is_googleapis_url(url_or_target: str) -> bool:  # type: ignore[misc]
-        """Return True if an HTTP(S) URL or gRPC target resolves to ``googleapis.com``.
-
-        Matches ``googleapis.com`` and ``*.googleapis.com`` across ``https://`` URLs,
-        ``host:port`` gRPC targets, ``google-c2p:///`` DirectPath targets, and
-        ``dns:///`` or ``dns://authority/`` targets while rejecting userinfo in the
-        authority/netloc (``@``), fragments (``#``), unknown schemes, malformed
-        ports, and spoofed suffixes. Intended for gating default-universe-only
-        features (such as DirectPath, mTLS endpoint switching, or built-in Cloud
-        Monitoring metrics); do not use to test equality against a single default
-        service host because regional (``*.rep.googleapis.com``) and Private Service
-        Connect (``*.p.googleapis.com``) endpoints also match ``*.googleapis.com``.
-
-        Args:
-            url_or_target (str): HTTP(S) URL or gRPC target string to inspect.
-
-        Returns:
-            bool: True if the target hostname is ``googleapis.com`` or a valid
-                subdomain of ``googleapis.com``; False otherwise.
-        """
-        parsed = _parse_target(url_or_target)
-        return bool(parsed and _GOOGLEAPIS_HOST_PATTERN.fullmatch(parsed.host))
+from google.cloud._helpers._universe import (
+    is_googleapis_host as _is_googleapis_url,
+)
 
 
 API_BASE_URL = "https://www.googleapis.com"
