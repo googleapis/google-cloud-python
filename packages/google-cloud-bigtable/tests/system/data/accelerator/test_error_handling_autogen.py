@@ -222,9 +222,9 @@ class TestErrorHandling(AcceleratorTestBase):
     def test_operation_timeout_enforced_as_deadline(self, accel_table, native_table):
         key = f"errtest-{uuid.uuid4().hex}".encode()
         with pytest.raises(core_exceptions.DeadlineExceeded):
-            accel_table.read_row(key, operation_timeout=0.001)
+            accel_table.read_row(key, operation_timeout=1e-6)
         with pytest.raises(core_exceptions.DeadlineExceeded):
-            native_table.read_row(key, operation_timeout=0.001)
+            native_table.read_row(key, operation_timeout=1e-6)
         assert not accel_table._accelerator_breaker.bypass()
         assert accel_table._accelerator_client is not None
 

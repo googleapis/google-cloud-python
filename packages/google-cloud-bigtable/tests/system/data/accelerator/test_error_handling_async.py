@@ -262,11 +262,15 @@ class TestErrorHandlingAsync(AcceleratorTestBase):
     async def test_operation_timeout_enforced_as_deadline(
         self, accel_table, native_table
     ):
+        # Use a microsecond deadline so Python's client-side gRPC timer fires
+        # deterministically before UDS round-trips to the Go daemon (a 1ms
+        # timeout races Go's server-side grpc-timeout timer, which can send
+        # RST_STREAM(CANCEL) and surface as Cancelled instead of DeadlineExceeded).
         key = f"errtest-{uuid.uuid4().hex}".encode()
         with pytest.raises(core_exceptions.DeadlineExceeded):
-            await accel_table.read_row(key, operation_timeout=0.001)
+            await accel_table.read_row(key, operation_timeout=1e-6)
         with pytest.raises(core_exceptions.DeadlineExceeded):
-            await native_table.read_row(key, operation_timeout=0.001)
+            await native_table.read_row(key, operation_timeout=1e-6)
         assert not accel_table._accelerator_breaker.bypass()
         assert accel_table._accelerator_client is not None
 
