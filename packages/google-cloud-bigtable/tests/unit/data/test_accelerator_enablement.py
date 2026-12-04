@@ -180,3 +180,49 @@ class TestMaybeStartAccelerator:
             c._start_accelerator()
 
         mock_server.close.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_async_close_does_not_block_event_loop(self):
+        import asyncio
+        import time
+
+        from google.cloud.bigtable.data._accelerator._fallback import AcceleratorBreaker
+
+        c = object.__new__(BigtableDataClientAsync)
+        c._is_closed = asyncio.Event()
+        c._accelerator_breaker = AcceleratorBreaker()
+        c._accelerator_health = None
+        c._accelerator_client = None
+        c._channel_refresh_task = None
+        c.transport = unittest.mock.MagicMock()
+        c.transport.close = unittest.mock.AsyncMock()
+        c._executor = None
+        c._metrics = unittest.mock.MagicMock()
+
+        closed = []
+
+        class _SlowDaemon:
+            def close(self):
+                time.sleep(0.15)
+                closed.append(True)
+
+        c._accelerator_daemon = _SlowDaemon()
+
+        ticks = 0
+
+        async def _ticker():
+            nonlocal ticks
+            while not closed:
+                ticks += 1
+                await asyncio.sleep(0.01)
+
+        ticker = asyncio.create_task(_ticker())
+        try:
+            await c.close()
+        finally:
+            ticker.cancel()
+            await asyncio.gather(ticker, return_exceptions=True)
+
+        assert closed == [True]
+        assert ticks >= 3
+        assert c._accelerator_daemon is None

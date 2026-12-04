@@ -736,6 +736,9 @@ class BigtableDataClient(ClientWithProject):
                     self._accelerator_daemon.close()
                 except Exception as exc:
                     _LOGGER.warning("Failed to close accelerator daemon: %s", exc)
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
                 finally:
                     self._accelerator_daemon = None
             if self._channel_refresh_task is not None:
