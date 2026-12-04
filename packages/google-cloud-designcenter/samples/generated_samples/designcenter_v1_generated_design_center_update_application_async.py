@@ -43,7 +43,7 @@ async def sample_update_application():
     application.source.application_template_revision = (
         "application_template_revision_value"
     )
-    application.scope.type_ = "GLOBAL"
+    application.scope.type_ = "MULTI_REGIONAL"
 
     request = designcenter_v1.UpdateApplicationRequest(
         application=application,

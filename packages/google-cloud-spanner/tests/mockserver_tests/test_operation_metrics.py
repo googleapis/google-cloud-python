@@ -40,10 +40,6 @@ from google.cloud.spanner_v1.metrics.metrics_interceptor import (
 from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
     SpannerMetricsTracerFactory,
 )
-from google.cloud.spanner_v1.testing.mock_spanner import (
-    PartialResultSetConfig,
-    SpannerServicer,
-)
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -56,6 +52,10 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_single_result,
     deadline_exceeded_status,
     unavailable_status,
+)
+from tests.mockserver_tests.mock_spanner import (
+    PartialResultSetConfig,
+    SpannerServicer,
 )
 
 
@@ -217,8 +217,6 @@ class TestOperationMetricsIntegration(
         client_mod._metrics_monitor_initialized = False
 
     def _setup_database(self):
-        from google.cloud.spanner_v1.testing.database_test import TestDatabase
-
         client = Client(
             project="p",
             credentials=AnonymousCredentials(),
@@ -226,25 +224,11 @@ class TestOperationMetricsIntegration(
                 api_endpoint="localhost:" + str(MockServerTestBase.port),
             ),
         )
-        instance = client.instance("test-instance")
-        database = TestDatabase(
-            "test-database",
-            instance,
+        database = self.create_database(
+            client=client,
             pool=FixedSizePool(size=10),
+            interceptors=[MetricsInterceptor()],
         )
-        database._interceptors.append(MetricsInterceptor())
-
-        def _cleanup_database():
-            try:
-                database.close()
-            finally:
-                spanner_api = getattr(database, "_spanner_api", None)
-                transport = getattr(spanner_api, "transport", None)
-                if transport is not None:
-                    transport.close()
-
-        self.addCleanup(_cleanup_database)
-        database._pool.bind(database)
         # Pre-initialize pool sessions so they don't produce metric noise during queries
         session = database._pool.get()
         database._pool.put(session)
@@ -481,7 +465,6 @@ class TestOperationMetricsAsyncIntegration(
         database = await self.create_database(
             client=client,
             pool=AsyncFixedSizePool(size=10),
-            enable_interceptors_in_tests=True,
             interceptors=[AsyncMetricsInterceptor()],
         )
         session = await database._pool.get()

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
+import google.iam.v1.resource_policy_member_pb2 as resource_policy_member_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
@@ -128,6 +129,10 @@ class AuthProvider(proto.Message):
             IAM ``principal://`` format of the agent(s) that will use
             this AuthProvider. Example:
             ``principal://agents.global.org-${ORG_ID}.system.id.goog/resources/aiplatform/projects/{PROJECT_ID}/locations/{LOCATIONS}/reasoningEngines/{ID}``
+        policy_member (google.iam.v1.resource_policy_member_pb2.ResourcePolicyMember):
+            Output only. The IAM principal identifiers
+            for this auth provider's resource identity, used
+            to represent this resource in IAM policies.
     """
 
     class State(proto.Enum):
@@ -256,6 +261,11 @@ class AuthProvider(proto.Message):
         proto.STRING,
         number=12,
     )
+    policy_member: resource_policy_member_pb2.ResourcePolicyMember = proto.Field(
+        proto.MESSAGE,
+        number=13,
+        message=resource_policy_member_pb2.ResourcePolicyMember,
+    )
 
 
 class ThreeLeggedOAuth(proto.Message):
@@ -287,6 +297,11 @@ class ThreeLeggedOAuth(proto.Message):
             Optional. The default continue URI for 3LO
             flow and it will be used when no continue URI is
             provided in the RetrieveCredentials request.
+        client_secret_secret_version (str):
+            Optional. Secret Manager secret version for the client
+            secret. This field is mutually exclusive with
+            ``client_secret``. If both are provided, the request will
+            fail.
     """
 
     client_secret: str = proto.Field(
@@ -317,6 +332,10 @@ class ThreeLeggedOAuth(proto.Message):
         proto.STRING,
         number=7,
     )
+    client_secret_secret_version: str = proto.Field(
+        proto.STRING,
+        number=8,
+    )
 
 
 class TwoLeggedOAuth(proto.Message):
@@ -331,6 +350,11 @@ class TwoLeggedOAuth(proto.Message):
         token_url (str):
             Optional. The token endpoint of the OAuth
             client.
+        client_secret_secret_version (str):
+            Optional. Secret Manager secret version for the client
+            secret. This field is mutually exclusive with
+            ``client_secret``. If both are provided, the request will
+            fail.
     """
 
     client_secret: str = proto.Field(
@@ -345,6 +369,10 @@ class TwoLeggedOAuth(proto.Message):
         proto.STRING,
         number=3,
     )
+    client_secret_secret_version: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
 
 
 class ApiKeyParams(proto.Message):
@@ -353,11 +381,19 @@ class ApiKeyParams(proto.Message):
     Attributes:
         api_key (str):
             Optional. Input only. The API key for this auth_provider.
+        api_key_secret_version (str):
+            Optional. Secret Manager secret version for the API key.
+            This field is mutually exclusive with ``api_key``. If both
+            are provided, the request will fail.
     """
 
     api_key: str = proto.Field(
         proto.STRING,
         number=1,
+    )
+    api_key_secret_version: str = proto.Field(
+        proto.STRING,
+        number=2,
     )
 
 

@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-auditmanager/#history
 
+## [0.3.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-auditmanager-v0.3.4...google-cloud-auditmanager-v0.3.5) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.3.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-auditmanager-v0.3.3...google-cloud-auditmanager-v0.3.4) (2026-11-05)
 
 
