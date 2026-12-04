@@ -409,3 +409,26 @@ class TestAsyncAcceleratorHealthMonitor:
             assert monitor._task is first
         finally:
             await monitor.close()
+
+    @CrossSync.pytest
+    async def test_dead_daemon_trips_breaker_and_stops_loop(self, tmp_path):
+        class _FakeDaemon:
+            def __init__(self):
+                self.is_running = True
+
+        server = self._start_server(tmp_path)
+        client = self._make_client(tmp_path)
+        breaker = AcceleratorBreaker()
+        daemon = _FakeDaemon()
+        monitor = self._make_monitor(client, breaker, daemon=daemon)
+        try:
+            monitor.start()
+            assert await self._wait_for(lambda: server.request_count >= 1)
+            daemon.is_running = False
+            assert await self._wait_for(lambda: not monitor.is_running)
+            assert breaker.is_tripped
+            assert not breaker.is_degraded
+        finally:
+            await monitor.close()
+            await client.close()
+            server.stop()

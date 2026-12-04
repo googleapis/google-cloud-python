@@ -831,7 +831,7 @@ class BigtableDataClientAsync(ClientWithProject):
             daemon_finalizer = weakref.finalize(self, server.close)
             try:
                 health = AcceleratorHealthMonitorType(
-                    self._accelerator_client, self._accelerator_breaker
+                    self._accelerator_client, self._accelerator_breaker, daemon=server
                 )
                 self._accelerator_health = health
                 health.start()
