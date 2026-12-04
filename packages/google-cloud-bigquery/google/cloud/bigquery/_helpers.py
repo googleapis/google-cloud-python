@@ -170,6 +170,10 @@ def _inherit_universe_in_client_options(
         A ``ClientOptions`` instance with ``universe_domain`` populated when
         needed, or ``None`` when ``client_options`` is ``None`` and the
         parent uses the default universe with no overriding env var.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
     """
     should_inherit = (
         parent_universe != _DEFAULT_UNIVERSE
@@ -186,8 +190,10 @@ def _inherit_universe_in_client_options(
         opts = client_options
         is_fresh_copy = False
     else:
-        # Preserve non-ClientOptions objects (such as unittest.mock sentinels in caller tests).
-        return client_options
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
     opts_universe = getattr(opts, "universe_domain", None)
     needs_universe = opts_universe is None and should_inherit
     needs_cred_clear = clear_credentials and bool(

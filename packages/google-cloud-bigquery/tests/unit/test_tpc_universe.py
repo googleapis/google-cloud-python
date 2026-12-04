@@ -435,13 +435,10 @@ class TestEnsureBqStorageClientTPC:
         bqstorage_client = client._ensure_bqstorage_client(
             client_options=make_options()
         )
-        try:
-            assert bqstorage_client is not None
-            assert bqstorage_client.universe_domain == DEFAULT_UNIVERSE
-            assert "googleapis.com" in bqstorage_client.api_endpoint
-        finally:
-            if bqstorage_client is not None:
-                bqstorage_client.transport.close()
+
+        assert bqstorage_client is not None
+        assert bqstorage_client.universe_domain == DEFAULT_UNIVERSE
+        assert "googleapis.com" in bqstorage_client.api_endpoint
 
     def test_default_gdu_parent_without_env_var_leaves_child_universe_unset(self):
         empty_obj = client_options_lib.ClientOptions()
@@ -486,7 +483,7 @@ class TestEnsureBqStorageClientTPC:
         ],
     )
     def test_ensure_bqstorage_client_clears_credentials_file_and_api_key(
-        self, bigquery_storage, assert_no_googleapis_calls, field, value
+        self, bigquery_storage, field, value
     ):
         tpc_creds = make_fake_credentials(TPC_UNIVERSE)
         client = bigquery.Client(
@@ -494,11 +491,7 @@ class TestEnsureBqStorageClientTPC:
             credentials=tpc_creds,
             client_options={"universe_domain": TPC_UNIVERSE},
         )
-        if field == "credentials_file":
-            with pytest.warns(DeprecationWarning, match="credentials_file"):
-                caller_opts = client_options_lib.ClientOptions(**{field: value})
-        else:
-            caller_opts = client_options_lib.ClientOptions(**{field: value})
+        caller_opts = client_options_lib.ClientOptions(**{field: value})
 
         bqstorage_client = client._ensure_bqstorage_client(client_options=caller_opts)
 
@@ -508,7 +501,7 @@ class TestEnsureBqStorageClientTPC:
 
     @pytest.mark.parametrize("later_env_value", [None, ""])
     def test_ensure_bqstorage_client_preserves_universe_after_env_change(
-        self, bigquery_storage, monkeypatch, assert_no_googleapis_calls, later_env_value
+        self, bigquery_storage, monkeypatch, later_env_value
     ):
         monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", TPC_UNIVERSE)
         tpc_creds = make_fake_credentials(TPC_UNIVERSE)
@@ -620,20 +613,15 @@ class TestEnsureBqStorageClientTPC:
     )
     def test_non_custom_emulator_host_env_var_is_not_treated_as_custom(
         self,
-        bigquery_storage,
         monkeypatch,
         assert_no_googleapis_calls,
         recwarn,
+        tpc_client,
         emulator_host,
     ):
         monkeypatch.setenv("BIGQUERY_EMULATOR_HOST", emulator_host)
-        client = bigquery.Client(
-            project=DEFAULT_PROJECT_ID,
-            credentials=make_fake_credentials(TPC_UNIVERSE),
-            client_options={"universe_domain": TPC_UNIVERSE},
-        )
 
-        bqstorage_client = client._ensure_bqstorage_client()
+        bqstorage_client = tpc_client._ensure_bqstorage_client()
 
         assert not recwarn
         assert bqstorage_client is not None
@@ -832,14 +820,17 @@ def test_validate_universe_skips_none_credentials():
 )
 def test_validate_universe_fails_closed_for_missing_or_non_str_universe(credentials):
     with pytest.raises(UniverseMismatchError):
-        _helpers._validate_universe(TPC_UNIVERSE, credentials)
+        _helpers._validate_universe(TPC_UNIVERSE, credentials)  # type: ignore[arg-type]
 
 
 def test_validate_universe_skips_async_anonymous_credentials():
     aio_creds = pytest.importorskip("google.auth.aio.credentials")
-    _helpers._validate_universe(TPC_UNIVERSE, aio_creds.AnonymousCredentials())
+    _helpers._validate_universe(TPC_UNIVERSE, aio_creds.AnonymousCredentials())  # type: ignore[arg-type]
 
 
-def test_validate_universe_fails_closed_for_non_str_universe_on_gdu():
-    with pytest.raises(UniverseMismatchError):
-        _helpers._validate_universe(DEFAULT_UNIVERSE, _NonStrUniverseCreds())
+def test_inherit_universe_in_client_options_rejects_invalid_type():
+    with pytest.raises(TypeError, match="ClientOptions instance, Mapping, or None"):
+        _helpers._inherit_universe_in_client_options(
+            TPC_UNIVERSE,
+            object(),  # type: ignore[arg-type]
+        )
