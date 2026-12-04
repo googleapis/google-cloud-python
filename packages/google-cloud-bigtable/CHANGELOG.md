@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-bigtable/#history
 
+## [2.51.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-bigtable-v2.51.0...google-cloud-bigtable-v2.51.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **bigtable:** improve alternate universe support ([#19192](https://github.com/googleapis/google-cloud-python/issues/19192)) ([4b571a7](https://github.com/googleapis/google-cloud-python/commit/4b571a73c928bf1f5f47b1d2c4e930310dfd8358))
+
 ## [2.51.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-bigtable-v2.50.2...google-cloud-bigtable-v2.51.0) (2026-12-03)
 
 
