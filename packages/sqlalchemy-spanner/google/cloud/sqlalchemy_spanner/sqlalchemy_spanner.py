@@ -73,17 +73,57 @@ if USING_SQLACLCHEMY_20:
     from sqlalchemy.engine.reflection import ObjectKind
 
 
-@listens_for(Pool, "reset")
-def reset_connection(dbapi_conn, connection_record, reset_state=None):
-    """An event of returning a connection back to a pool."""
-    if hasattr(dbapi_conn, "connection"):
-        dbapi_conn = dbapi_conn.connection
-    if isinstance(dbapi_conn, spanner_dbapi.Connection):
-        if dbapi_conn.inside_transaction:
-            dbapi_conn.rollback()
+_INITIAL_READ_ONLY_KEY = "_sqlalchemy_spanner_initial_read_only"
 
-        dbapi_conn.staleness = None
-        dbapi_conn.read_only = False
+
+def _unwrap_spanner_connection(
+    dbapi_connection: Any,
+) -> Optional[spanner_dbapi.Connection]:
+    """Return the underlying ``spanner_dbapi.Connection``, if any."""
+    if isinstance(dbapi_connection, spanner_dbapi.Connection):
+        return dbapi_connection
+    if hasattr(dbapi_connection, "dbapi_connection"):
+        dbapi_connection = dbapi_connection.dbapi_connection
+    elif hasattr(dbapi_connection, "connection"):
+        dbapi_connection = dbapi_connection.connection
+    if isinstance(dbapi_connection, spanner_dbapi.Connection):
+        return dbapi_connection
+    return None
+
+
+# Stop-gap in the dialect layer until spanner_dbapi.Connection owns its initial
+# connection state and provides a reset() method.
+@listens_for(Pool, "checkout")
+def _record_initial_connection_state(
+    dbapi_connection: Any,
+    connection_record: Any = None,
+    connection_proxy: Any = None,
+) -> None:
+    """Record a pooled Spanner connection's initial read-only mode on first checkout."""
+    spanner_connection = _unwrap_spanner_connection(dbapi_connection)
+    if spanner_connection is None:
+        return
+    record_info = getattr(connection_record, "info", None)
+    if isinstance(record_info, dict) and _INITIAL_READ_ONLY_KEY not in record_info:
+        record_info[_INITIAL_READ_ONLY_KEY] = bool(spanner_connection.read_only)
+
+
+@listens_for(Pool, "reset")
+def reset_connection(
+    dbapi_conn: Any,
+    connection_record: Any,
+    reset_state: Any = None,
+) -> None:
+    """An event of returning a connection back to a pool."""
+    spanner_connection = _unwrap_spanner_connection(dbapi_conn)
+    if spanner_connection is not None:
+        if spanner_connection.inside_transaction:
+            spanner_connection.rollback()
+
+        spanner_connection.staleness = None
+        record_info = getattr(connection_record, "info", None)
+        if isinstance(record_info, dict) and _INITIAL_READ_ONLY_KEY in record_info:
+            spanner_connection.read_only = bool(record_info[_INITIAL_READ_ONLY_KEY])
 
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/19209): Move the
