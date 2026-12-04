@@ -39,8 +39,19 @@ def _to_pyarrow(value):
     return pyarrow.array([value])[0]
 
 
+def make_credentials(*, autospec: bool = False, instance: bool = True, **kwargs):
+    """Create a mock Google Auth credentials object for unit tests."""
+    import google.auth.credentials
+
+    if autospec:
+        return mock.create_autospec(
+            google.auth.credentials.Credentials, instance=instance, **kwargs
+        )
+    return mock.Mock(spec=google.auth.credentials.Credentials, **kwargs)
+
+
 def make_client(project="PROJECT", **kw):
-    credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+    credentials = make_credentials()
     return google.cloud.bigquery.client.Client(project, credentials, **kw)
 
 

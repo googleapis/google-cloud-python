@@ -196,11 +196,11 @@ def test_optional_job_attributes(setup):
 
 @pytest.mark.skipif(opentelemetry is None, reason="Require `opentelemetry`")
 def test_default_no_data_leakage(setup):
-    import google.auth.credentials
+    from tests.unit.helpers import make_credentials
     from google.cloud.bigquery import client
     from google.cloud.bigquery import job
 
-    mock_credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+    mock_credentials = make_credentials()
     test_client = client.Client(
         project="test_project", credentials=mock_credentials, location="test_location"
     )
@@ -244,11 +244,11 @@ def test_default_no_data_leakage(setup):
 
 @pytest.mark.skipif(opentelemetry is None, reason="Require `opentelemetry`")
 def test_span_creation_error(setup):
-    import google.auth.credentials
+    from tests.unit.helpers import make_credentials
     from google.cloud.bigquery import client
     from google.api_core.exceptions import GoogleAPICallError, InvalidArgument
 
-    mock_credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+    mock_credentials = make_credentials()
     test_client = client.Client(
         project="test_project", credentials=mock_credentials, location="test_location"
     )

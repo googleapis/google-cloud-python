@@ -22,7 +22,7 @@ import pytest
 
 from google.cloud.bigquery.table import TableReference
 
-from .helpers import make_connection
+from .helpers import make_connection, make_credentials
 
 
 PROJECT = "test-project"
@@ -46,9 +46,7 @@ def mock_sleep(monkeypatch):
 
 
 def _make_credentials():
-    import google.auth.credentials
-
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    return make_credentials()
 
 
 def _make_client(*args, **kw):

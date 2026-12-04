@@ -18,7 +18,7 @@ import freezegun
 import google.api_core.exceptions
 from google.cloud.bigquery import job as bqjob
 from google.cloud.bigquery.retry import DEFAULT_RETRY
-from .helpers import make_connection
+from .helpers import make_connection, make_credentials
 
 
 PROJECT = "test-project"
@@ -30,9 +30,7 @@ _RETRY_DEADLINE = 10.0
 
 
 def _make_credentials():
-    import google.auth.credentials
-
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    return make_credentials()
 
 
 def _make_client(*args, **kw):
