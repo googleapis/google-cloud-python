@@ -1997,6 +1997,10 @@ class TestIDTokenCredentials(object):
             == "example.com\n"
         )
 
+        # Cached None falls back to the default universe domain.
+        cred._universe_domain = None
+        assert cred.universe_domain == "googleapis.com"
+
     @mock.patch(
         "google.auth.compute_engine._metadata._get_explicit_universe_domain",
         autospec=True,
@@ -2105,7 +2109,7 @@ class TestIDTokenCredentials(object):
                 universe_domain="googleapis.com",
             )
 
-        custom_signer = mock.Mock()
+        custom_signer = mock.Mock(spec=["sign", "key_id"])
         custom_cred = credentials.IDTokenCredentials(
             req,
             "https://audience.com",
@@ -2134,6 +2138,16 @@ class TestIDTokenCredentials(object):
             "https://oauth2.googleapis.com/token",
             "https://WWW.GOOGLEAPIS.COM/oauth2/v4/token",
             "https://www.googleapis.com./oauth2/v4/token",
+            "https://googleapis.com/token",
+            "https://x-.googleapis.com/token",
+            "https://-x.googleapis.com/token",
+            "https://www.%67oogleapis.com/oauth2/v4/token",
+            "https://www.googleapis.com%2e/oauth2/v4/token",
+            "https://www\u3002googleapis\u3002com/oauth2/v4/token",
+            "http://oauth2.example.com/token",
+            "//oauth2.example.com/token",
+            "https:///token",
+            "https://oauth2.example.com:99999/token",
             "https://oauth2.example.com/token#frag",
             "https://user@oauth2.example.com/token",
             "https://oauth2.example.com\\token",
@@ -2190,6 +2204,8 @@ class TestIDTokenCredentials(object):
         "universe_domain,token_uri",
         [
             ("example.com", "https://oauth2.example.com/token"),
+            ("example.com", "https://oauth2.example.com:8443/token"),
+            ("example.com", "https://evilgoogleapis.com/token"),
             ("GOOGLEAPIS.COM", "https://www.googleapis.com/oauth2/v4/token"),
         ],
     )

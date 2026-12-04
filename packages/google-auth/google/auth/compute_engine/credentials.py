@@ -329,13 +329,19 @@ def _validate_non_default_token_uri(token_uri, universe_domain):
         raise exceptions.RefreshError(error_msg)
     try:
         parsed = urllib.parse.urlsplit(token_uri)
+        # urlsplit() validates the port lazily when .port is accessed.
+        _ = parsed.port
     except ValueError as exc:
         raise exceptions.RefreshError(error_msg) from exc
     hostname = (parsed.hostname or "").removesuffix(".")
     if (
-        not hostname
+        parsed.scheme != "https"
+        or not hostname
+        or not hostname.isascii()
+        or "%" in hostname
         or "@" in parsed.netloc
-        or _helpers.has_default_universe_host(f"https://{hostname}")
+        or hostname == credentials.DEFAULT_UNIVERSE_DOMAIN
+        or hostname.endswith("." + credentials.DEFAULT_UNIVERSE_DOMAIN)
     ):
         raise exceptions.RefreshError(error_msg)
 
@@ -411,7 +417,8 @@ class IDTokenCredentials(
                 provided or None, the credential resolves it lazily from the
                 metadata server (in metadata mode) or from the underlying
                 :class:`~google.auth.iam.Signer` credentials (in default IAM
-                signing mode).
+                signing mode). When a custom non-IAM ``signer`` is provided
+                without ``universe_domain``, it defaults to ``googleapis.com``.
 
         Raises:
             ValueError:
@@ -675,7 +682,10 @@ class IDTokenCredentials(
     @property
     def universe_domain(self):
         if getattr(self, "_universe_domain_cached", False):
-            return self._universe_domain
+            return (
+                getattr(self, "_universe_domain", None)
+                or credentials.DEFAULT_UNIVERSE_DOMAIN
+            )
 
         if not self._use_metadata_identity_endpoint:
             if isinstance(self._signer, iam.Signer):
