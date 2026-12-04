@@ -49,9 +49,11 @@ import google.api_core.client_options
 import google.api_core.exceptions as core_exceptions
 import google.cloud._helpers  # type: ignore
 import requests
+from google import resumable_media  # type: ignore
 from google.api_core import page_iterator
 from google.api_core import retry as retries
 from google.api_core.iam import Policy
+from google.cloud import exceptions  # pytype: disable=import-error
 from google.cloud.client import (
     ClientWithProject,  # type: ignore  # pytype: disable=import-error
 )
@@ -59,9 +61,6 @@ from google.resumable_media.requests import (
     MultipartUpload,  # type: ignore
     ResumableUpload,
 )
-
-from google import resumable_media  # type: ignore
-from google.cloud import exceptions  # pytype: disable=import-error
 
 try:
     from google.cloud.bigquery_storage_v1.services.big_query_read.client import (
@@ -72,7 +71,6 @@ except ImportError:
 
 
 from google.auth.credentials import Credentials
-
 from google.cloud.bigquery import (
     _job_helpers,
     _pandas_helpers,

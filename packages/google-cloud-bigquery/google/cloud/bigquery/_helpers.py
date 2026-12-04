@@ -725,7 +725,7 @@ def _range_field_to_json(range_element_type, value):
         end = value.get("end")
     else:
         raise ValueError(
-            f"Unsupported type of RANGE value {value}, must be string or dict"
+            f"Unsupported type of RANGE value {value}, must be " "string or dict"
         )
 
     start = _range_element_to_json(start, range_element_type)
