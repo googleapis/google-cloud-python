@@ -113,11 +113,13 @@ class Test_validate_universe(unittest.TestCase):
         _validate_universe("googleapis.com", creds)
 
     def test_with_mismatched_universe_creds(self):
+        from google.api_core.universe import UniverseMismatchError
+
         from google.cloud.bigquery._helpers import _validate_universe
         from .helpers import make_creds
 
         creds = make_creds("foo.com")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(UniverseMismatchError):
             _validate_universe("googleapis.com", creds)
 
 

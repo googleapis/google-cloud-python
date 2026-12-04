@@ -320,7 +320,9 @@ class Client(ClientWithProject):
 
         kw_args: Dict[str, Any] = {"client_info": client_info}
         bq_host = _get_bigquery_host()
-        has_emulator_endpoint = bool(bq_host) and bq_host.rstrip("/") != _DEFAULT_HOST
+        has_emulator_endpoint = (
+            bool(bq_host) and bq_host.rstrip("/").lower() != _DEFAULT_HOST.lower()
+        )
         kw_args["api_endpoint"] = bq_host if has_emulator_endpoint else None
         client_universe = _get_client_universe(client_options)
         default_universe_endpoint = _DEFAULT_HOST_TEMPLATE.replace(
@@ -338,7 +340,7 @@ class Client(ClientWithProject):
         self._universe_domain = client_universe
         effective_base_url = self._connection.API_BASE_URL or _DEFAULT_HOST
         self._has_custom_api_endpoint = (
-            effective_base_url.rstrip("/") != default_universe_endpoint
+            effective_base_url.rstrip("/").lower() != default_universe_endpoint.lower()
         )
         self._location = location
         self._default_load_job_config = copy.deepcopy(default_load_job_config)

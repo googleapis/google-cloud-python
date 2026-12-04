@@ -122,10 +122,8 @@ def _get_client_universe(
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
 # google.api_core.universe.validate_credentials_universe once minimum allowed
-# google-api-core version exceeds 2.44.0.
-def _validate_universe(
-    client_universe: str, credentials: ga_credentials.Credentials | None
-) -> None:
+# google-api-core version reaches 2.44.0.
+def _validate_universe(client_universe: str, credentials: Any) -> None:
     """Validates that client provided universe and universe embedded in credentials match.
 
     Args:

@@ -301,6 +301,7 @@ def download_arrow_from_job(
             raise ValueError("RowIterator client is None.")
         bqstorage_client = row_iterator.client._get_shared_bqstorage_client()
         if bqstorage_client is None:
+            # Exact `is True` check avoids truthy MagicMock attributes in unit tests.
             if getattr(row_iterator.client, "_has_custom_api_endpoint", False) is True:
                 raise ValueError(
                     "Cannot read multi-page Arrow results with a custom BigQuery "
