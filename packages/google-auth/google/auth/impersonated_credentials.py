@@ -352,9 +352,12 @@ class Credentials(
             source_universe = credentials.DEFAULT_UNIVERSE_DOMAIN
         if universe_domain is not None:
             _helpers.compare_universe_domains(universe_domain, source_universe)
+            self._universe_domain = source_universe
         else:
             _helpers.validate_universe_domain(source_universe)
-        self._universe_domain = source_universe
+            self._universe_domain = credentials._get_explicit_universe_domain(
+                self._source_credentials
+            )
         self._target_principal = target_principal
         self._target_scopes = target_scopes
         self._delegates = delegates

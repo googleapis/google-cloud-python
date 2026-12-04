@@ -621,7 +621,7 @@ libraries:
       metadata_name_override: bigqueryreservation
       default_version: v1
   - name: google-cloud-bigquery-storage
-    version: 2.43.0
+    version: 2.44.0
     apis:
       - path: google/cloud/bigquery/storage/v1
       - path: google/cloud/bigquery/storage/v1beta2
@@ -955,7 +955,7 @@ libraries:
       metadata_name_override: metastore
       default_version: v1
   - name: google-cloud-datastore
-    version: 2.27.1
+    version: 2.27.2
     apis:
       - path: google/datastore/v1
       - path: google/datastore/admin/v1
@@ -2638,6 +2638,6 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: sqlalchemy-spanner
-    version: 1.21.0
+    version: 1.21.1
     python:
       library_type: INTEGRATION
