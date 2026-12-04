@@ -178,11 +178,10 @@ def _normalize_scopes(scopes: Any) -> frozenset[str]:
         return frozenset()
     return frozenset(
         (
-            part.strip()
+            part
             for s in scopes
             if isinstance(s, str)
-            for part in s.split(",")
-            if part.strip()
+            for part in s.replace(",", " ").split()
         )
     )
 
@@ -391,6 +390,7 @@ class BigtableDataClient(ClientWithProject):
         self._accelerator_blocked_reason: str | None = None
         self._accelerator_flags: list[str] = []
         self._accelerator_env: dict[str, str] = {}
+        self._accelerator_scopes: list[str] = []
         self._cached_principal: str | None | object = _UNSET
         self._cached_cred_type: str | None | object = _UNSET
         if explicit_credentials:
@@ -403,6 +403,12 @@ class BigtableDataClient(ClientWithProject):
             client_options, "client_cert_source", None
         ):
             self._accelerator_blocked_reason = "client_cert_source (mTLS) cannot be forwarded to the accelerator daemon"
+        elif client_options is not None and getattr(
+            client_options, "api_audience", None
+        ):
+            self._accelerator_blocked_reason = (
+                "api_audience cannot be forwarded to the accelerator daemon"
+            )
         if self._accelerator_blocked_reason:
             return
         self._accelerator_flags += [
@@ -425,7 +431,14 @@ class BigtableDataClient(ClientWithProject):
                 self._accelerator_flags += ["--quota-project", quota_project_id]
             api_endpoint = getattr(client_options, "api_endpoint", None)
             if api_endpoint:
-                normalized = api_endpoint.split("://", 1)[-1]
+                normalized = api_endpoint.split("://", 1)[-1].rstrip("/")
+                has_port = (
+                    "]:" in normalized
+                    if normalized.startswith("[")
+                    else ":" in normalized
+                )
+                if normalized and not has_port:
+                    normalized += ":443"
                 self._accelerator_flags += ["--data-endpoint", normalized]
             credentials_file = getattr(client_options, "credentials_file", None)
             if credentials_file:
