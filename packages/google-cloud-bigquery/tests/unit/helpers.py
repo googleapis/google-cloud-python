@@ -40,7 +40,9 @@ def _to_pyarrow(value):
     return pyarrow.array([value])[0]
 
 
-def make_credentials(**kwargs) -> mock.NonCallableMock:
+def make_credentials(
+    *, universe_domain: str = "googleapis.com", **kwargs
+) -> mock.NonCallableMock:
     """Create a mock Google Auth credentials instance for unit tests.
 
     Returns an autospecced mock of :class:`google.auth.credentials.Credentials`.
@@ -49,7 +51,10 @@ def make_credentials(**kwargs) -> mock.NonCallableMock:
     use :func:`make_creds`.
     """
     return mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True, **kwargs
+        google.auth.credentials.Credentials,
+        instance=True,
+        universe_domain=universe_domain,
+        **kwargs,
     )
 
 
