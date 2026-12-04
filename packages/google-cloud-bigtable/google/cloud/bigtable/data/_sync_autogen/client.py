@@ -56,7 +56,10 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 from grpc import Channel, insecure_channel, intercept_channel
 
-from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
+from google.cloud.bigtable.data._accelerator._daemon import (
+    AcceleratorDaemon,
+    _resolve_startup_timeout,
+)
 from google.cloud.bigtable.data._accelerator._fallback import (
     AcceleratorBreaker,
     _AcceleratorFallback,
@@ -343,30 +346,36 @@ class BigtableDataClient(ClientWithProject):
         self._accelerator_client: AcceleratorClientType | None = None
         self._accelerator_health: AcceleratorHealthMonitorType | None = None
         self._accelerator_breaker = AcceleratorBreaker()
-        has_event_loop = True
-        if self._emulator_host is None:
-            try:
-                self._start_background_channel_refresh()
-            except RuntimeError:
-                has_event_loop = False
-                warnings.warn(
-                    f"{self.__class__.__name__} should be started in an asyncio event loop. Channel refresh will not be started",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-        if self._use_accelerator is not False:
-            if not has_event_loop:
-                if self._use_accelerator is True:
-                    raise RuntimeError(
-                        "use_accelerator=True is not supported when there is no active asyncio event loop."
+        try:
+            has_event_loop = True
+            if self._emulator_host is None:
+                try:
+                    self._start_background_channel_refresh()
+                except RuntimeError:
+                    has_event_loop = False
+                    warnings.warn(
+                        f"{self.__class__.__name__} should be started in an asyncio event loop. Channel refresh will not be started",
+                        RuntimeWarning,
+                        stacklevel=2,
                     )
-                warnings.warn(
-                    "Accelerator disabled because no asyncio event loop is active; using the native client.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-            else:
-                self._maybe_start_accelerator(explicit=self._use_accelerator is True)
+            if self._use_accelerator is not False:
+                if not has_event_loop:
+                    if self._use_accelerator is True:
+                        raise RuntimeError(
+                            "use_accelerator=True is not supported when there is no active asyncio event loop."
+                        )
+                    warnings.warn(
+                        "Accelerator disabled because no asyncio event loop is active; using the native client.",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                else:
+                    self._maybe_start_accelerator(
+                        explicit=self._use_accelerator is True
+                    )
+        except BaseException:
+            self.close()
+            raise
 
     def _init_accelerator_config(
         self,
@@ -580,6 +589,7 @@ class BigtableDataClient(ClientWithProject):
                 stacklevel=2,
             )
             return
+        _resolve_startup_timeout()
         try:
             self._start_accelerator()
         except _AcceleratorIdentityError as exc:

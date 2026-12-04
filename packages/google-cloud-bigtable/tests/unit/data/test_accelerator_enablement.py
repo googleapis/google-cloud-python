@@ -180,3 +180,153 @@ class TestMaybeStartAccelerator:
             c._start_accelerator()
 
         mock_server.close.assert_called_once()
+
+    def test_malformed_startup_timeout_raises_in_default_mode(self, monkeypatch):
+        """A malformed BIGTABLE_ACCELERATOR_STARTUP_TIMEOUT is a deployment
+        misconfiguration and must raise ValueError even in default mode."""
+        called = []
+        c = _bare_client(emulator=None, start=lambda: called.append(1))
+        monkeypatch.setenv("BIGTABLE_ACCELERATOR_STARTUP_TIMEOUT", "not-a-number")
+        with pytest.raises(ValueError, match="BIGTABLE_ACCELERATOR_STARTUP_TIMEOUT"):
+            c._maybe_start_accelerator(explicit=False)
+        assert called == []
+
+
+class TestInitFailureRollback:
+    """Verify native resources are torn down when __init__ fails on accelerator setup."""
+
+    def test_sync_init_failure_cleans_up_native_resources(self, monkeypatch):
+        from google.auth.credentials import AnonymousCredentials
+
+        from google.cloud.bigtable.data._sync_autogen.client import BigtableDataClient
+
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+        captured = {}
+        orig_close = BigtableDataClient.close
+
+        def spy_close(self, *args, **kwargs):
+            captured["client"] = self
+            captured["transport_close"] = unittest.mock.MagicMock(
+                wraps=self.transport.close
+            )
+            self.transport.close = captured["transport_close"]
+            captured["metrics_close"] = unittest.mock.MagicMock(
+                wraps=self._metrics.close
+            )
+            self._metrics.close = captured["metrics_close"]
+            return orig_close(self, *args, **kwargs)
+
+        monkeypatch.setattr(BigtableDataClient, "close", spy_close)
+
+        with pytest.raises(RuntimeError, match="use_accelerator=True is not supported"):
+            BigtableDataClient(
+                project="p",
+                credentials=AnonymousCredentials(),
+                use_accelerator=True,
+            )
+
+        client = captured["client"]
+        assert client._is_closed.is_set()
+        assert client._channel_refresh_task is None
+        captured["transport_close"].assert_called_once()
+        assert client._executor._shutdown is True
+        captured["metrics_close"].assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_async_init_failure_cleans_up_native_resources(self, monkeypatch):
+        import asyncio
+
+        from google.auth.credentials import AnonymousCredentials
+
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+        captured = {}
+        close_done = asyncio.Event()
+        orig_close = BigtableDataClientAsync.close
+
+        async def spy_close(self, *args, **kwargs):
+            captured["client"] = self
+            captured["refresh_task"] = self._channel_refresh_task
+            orig_transport_close = self.transport.close
+
+            async def _spy_transport_close():
+                captured["transport_closed"] = True
+                await orig_transport_close()
+
+            self.transport.close = _spy_transport_close
+            captured["metrics_close"] = unittest.mock.MagicMock(
+                wraps=self._metrics.close
+            )
+            self._metrics.close = captured["metrics_close"]
+            try:
+                return await orig_close(self, *args, **kwargs)
+            finally:
+                close_done.set()
+
+        monkeypatch.setattr(BigtableDataClientAsync, "close", spy_close)
+
+        from google.cloud.bigtable.data._async.client import (
+            _BACKGROUND_CLEANUP_TASKS,
+        )
+
+        with pytest.raises(RuntimeError, match="use_accelerator=True is not supported"):
+            BigtableDataClientAsync(
+                project="p",
+                credentials=AnonymousCredentials(),
+                use_accelerator=True,
+            )
+
+        assert len(_BACKGROUND_CLEANUP_TASKS) == 1
+        await asyncio.wait_for(close_done.wait(), timeout=5.0)
+        # Allow done-callback to discard the finished task.
+        await asyncio.sleep(0)
+        assert len(_BACKGROUND_CLEANUP_TASKS) == 0
+
+        client = captured["client"]
+        assert client._is_closed.is_set()
+        assert client._channel_refresh_task is None
+        assert captured["refresh_task"].cancelled()
+        assert captured.get("transport_closed") is True
+        captured["metrics_close"].assert_called_once()
+
+    def test_async_init_failure_no_event_loop_cleans_up_metrics(self, monkeypatch):
+        import asyncio
+
+        from google.auth.credentials import AnonymousCredentials
+        from google.cloud.bigtable.data._metrics import (
+            BigtableClientSideMetricsController,
+        )
+
+        monkeypatch.delenv("BIGTABLE_EMULATOR_HOST", raising=False)
+        metrics_close = unittest.mock.MagicMock()
+        orig_metrics_close = BigtableClientSideMetricsController.close
+
+        def spy_metrics_close(self):
+            metrics_close()
+            return orig_metrics_close(self)
+
+        monkeypatch.setattr(
+            BigtableClientSideMetricsController, "close", spy_metrics_close
+        )
+
+        # Provide a non-running loop so grpc.aio channel creation succeeds while
+        # verify_async_event_loop() still sees no running event loop.
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            with (
+                pytest.warns(RuntimeWarning, match="asyncio event loop"),
+                pytest.raises(
+                    RuntimeError,
+                    match="use_accelerator=True is not supported when there is no active asyncio event loop",
+                ),
+            ):
+                BigtableDataClientAsync(
+                    project="p",
+                    credentials=AnonymousCredentials(),
+                    use_accelerator=True,
+                )
+        finally:
+            asyncio.set_event_loop(None)
+            loop.close()
+
+        metrics_close.assert_called_once()
