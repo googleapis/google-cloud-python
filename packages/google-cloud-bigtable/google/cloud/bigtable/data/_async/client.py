@@ -164,6 +164,10 @@ if CrossSync.is_async:
     from google.cloud.bigtable_v2.services.bigtable.transports import (
         BigtableGrpcAsyncIOTransport as TransportType,
     )
+
+    # Strong references to fire-and-forget async rollback tasks scheduled when
+    # __init__ fails, so GC cannot destroy them before close() finishes.
+    _BACKGROUND_CLEANUP_TASKS: set[asyncio.Task[None]] = set()
 else:
     from typing import Iterable  # noqa: F401
 
@@ -495,7 +499,9 @@ class BigtableDataClientAsync(ClientWithProject):
         except BaseException:
             if CrossSync.is_async:
                 try:
-                    asyncio.get_running_loop().create_task(self.close())
+                    task = asyncio.get_running_loop().create_task(self.close())
+                    _BACKGROUND_CLEANUP_TASKS.add(task)
+                    task.add_done_callback(_BACKGROUND_CLEANUP_TASKS.discard)
                 except RuntimeError:
                     self._is_closed.set()
                     self._metrics.close()

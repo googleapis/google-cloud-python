@@ -264,6 +264,10 @@ class TestInitFailureRollback:
 
         monkeypatch.setattr(BigtableDataClientAsync, "close", spy_close)
 
+        from google.cloud.bigtable.data._async.client import (
+            _BACKGROUND_CLEANUP_TASKS,
+        )
+
         with pytest.raises(RuntimeError, match="use_accelerator=True is not supported"):
             BigtableDataClientAsync(
                 project="p",
@@ -271,7 +275,11 @@ class TestInitFailureRollback:
                 use_accelerator=True,
             )
 
+        assert len(_BACKGROUND_CLEANUP_TASKS) == 1
         await asyncio.wait_for(close_done.wait(), timeout=5.0)
+        # Allow done-callback to discard the finished task.
+        await asyncio.sleep(0)
+        assert len(_BACKGROUND_CLEANUP_TASKS) == 0
 
         client = captured["client"]
         assert client._is_closed.is_set()
