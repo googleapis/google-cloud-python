@@ -391,6 +391,7 @@ class IDTokenCredentials(
         self._use_metadata_identity_endpoint = use_metadata_identity_endpoint
         self._target_audience = target_audience
         self._bind_id_token = bind_id_token
+        self._universe_domain_cached = False
 
         if use_metadata_identity_endpoint:
             if token_uri or additional_claims or service_account_email or signer:
@@ -441,6 +442,9 @@ class IDTokenCredentials(
             )
             cred._service_account_email = self._service_account_email
             cred._bind_id_token = getattr(self, "_bind_id_token", None)
+            if getattr(self, "_universe_domain_cached", False):
+                cred._universe_domain = self._universe_domain
+                cred._universe_domain_cached = True
             return cred
         else:
             return self.__class__(
@@ -606,3 +610,27 @@ class IDTokenCredentials(
     @property
     def signer_email(self):
         return self._service_account_email
+
+    @property
+    def universe_domain(self):
+        if (
+            getattr(self, "_universe_domain_cached", False)
+            or not self._use_metadata_identity_endpoint
+        ):
+            return (
+                getattr(self, "_universe_domain", None)
+                or credentials.DEFAULT_UNIVERSE_DOMAIN
+            )
+
+        try:
+            from google.auth.transport import requests as google_auth_requests
+
+            request = google_auth_requests.Request()
+        except ImportError:
+            from google.auth.transport import _http_client
+
+            request = _http_client.Request()
+
+        self._universe_domain = _metadata.get_universe_domain(request)
+        self._universe_domain_cached = True
+        return self._universe_domain
