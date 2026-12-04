@@ -172,24 +172,24 @@ def from_dict(options: Mapping[str, object]) -> ClientOptions:
 
 @typing.overload
 def normalize_client_options(client_options: None) -> None:
-    # Overload stub only; never executed at runtime.  # pragma: NO COVER
-    ...
+    # Overload stub only; never executed at runtime.
+    ...  # pragma: NO COVER
 
 
 @typing.overload
 def normalize_client_options(
     client_options: ClientOptions | Mapping[str, Any],
 ) -> ClientOptions:
-    # Overload stub only; never executed at runtime.  # pragma: NO COVER
-    ...
+    # Overload stub only; never executed at runtime.
+    ...  # pragma: NO COVER
 
 
 @typing.overload
 def normalize_client_options(
     client_options: ClientOptions | Mapping[str, Any] | None,
 ) -> ClientOptions | None:
-    # Overload stub only; never executed at runtime.  # pragma: NO COVER
-    ...
+    # Overload stub only; never executed at runtime.
+    ...  # pragma: NO COVER
 
 
 def normalize_client_options(
