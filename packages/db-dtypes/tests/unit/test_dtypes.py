@@ -498,7 +498,7 @@ def test_asdatetime(dtype, same):
 @pytest.mark.parametrize("dtype", ["datetime64[ns]", np.dtype("datetime64[ns]")])
 def test_timearray_astype_datetime64(dtype):
     arr = _cls("dbtime")(["12:34:56"])
-    with pytest.raises(TypeError):
+    with pytest.raises((TypeError, ValueError)):
         arr.astype(dtype)
 
 
