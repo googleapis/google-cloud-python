@@ -447,6 +447,29 @@ In order to use Request Priorities feature in Cloud Spanner, SQLAlchemy provides
    ) as connection:
        connection.execute(select(["*"], from_obj=table)).fetchall()
 
+OpenTelemetry tracing
+~~~~~~~~~~~~~~~~~~~~~
+
+When OpenTelemetry is installed, the dialect creates a span for each
+statement that it executes. The span includes the SQL text in the
+``db.statement`` attribute.
+
+Bound query parameter values are not added to spans by default, because
+they can contain sensitive data. To add them as the ``db.params``
+attribute, set the following environment variable:
+
+.. code:: bash
+
+   export SQLALCHEMY_SPANNER_TRACE_INCLUDE_QUERY_PARAMETERS=true
+
+When query parameters are included, they are limited in the same way as
+SQLAlchemy limits them in its own logging: each value is shortened to
+300 characters, at most 100 values are recorded per statement or row,
+and at most 10 rows are recorded for ``executemany``.
+
+Setting ``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` to any value
+always prevents query parameters from being added to spans.
+
 DDL and transactions
 ~~~~~~~~~~~~~~~~~~~~
 
