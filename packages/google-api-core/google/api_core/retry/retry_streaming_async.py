@@ -19,8 +19,8 @@ Generator wrapper for retryable async streaming RPCs.
 from __future__ import annotations
 
 import asyncio
+import collections.abc
 import functools
-import inspect
 import sys
 import time
 from typing import (
@@ -124,7 +124,7 @@ async def retry_target_stream(
             target_output: AsyncIterable[_Y] | Awaitable[AsyncIterable[_Y]] = target(
                 *init_args, **init_kwargs
             )
-            if inspect.isawaitable(target_output):
+            if isinstance(target_output, collections.abc.Awaitable):
                 # gapic functions return the generator behind an awaitable
                 # unwrap the awaitable so we can work with the generator directly
                 target_output = await target_output
