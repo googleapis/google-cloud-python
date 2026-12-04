@@ -499,6 +499,72 @@ class TestCredentials(object):
             assert headers["x-allowed-locations"] == "0xA30"
 
     @pytest.mark.asyncio
+    async def test_rab_lookup_requires_explicit_default_universe_domain(
+        self, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        info_without_universe = test_service_account.SERVICE_ACCOUNT_INFO.copy()
+        info_without_universe.pop("universe_domain", None)
+        omitted_creds = service_account.Credentials.from_service_account_info(
+            info_without_universe
+        )
+
+        assert omitted_creds.universe_domain == _helpers.DEFAULT_UNIVERSE_DOMAIN
+        assert omitted_creds._is_regional_access_boundary_lookup_required() is False
+        assert (
+            omitted_creds.with_scopes(
+                ["email"]
+            )._is_regional_access_boundary_lookup_required()
+            is False
+        )
+        assert (
+            omitted_creds.with_quota_project(
+                "p"
+            )._is_regional_access_boundary_lookup_required()
+            is False
+        )
+
+        omitted_creds.token = "tok"
+        request = mock.AsyncMock(spec=["transport.Request"])
+        with mock.patch.object(
+            omitted_creds,
+            "_lookup_regional_access_boundary",
+            new_callable=mock.AsyncMock,
+        ) as mock_omitted_lookup:
+            await omitted_creds.before_request(
+                request, "GET", "https://storage.googleapis.com/bucket", {}
+            )
+            mock_omitted_lookup.assert_not_called()
+
+        info_with_universe = info_without_universe.copy()
+        info_with_universe["universe_domain"] = _helpers.DEFAULT_UNIVERSE_DOMAIN
+        explicit_creds = service_account.Credentials.from_service_account_info(
+            info_with_universe
+        )
+        assert explicit_creds._is_regional_access_boundary_lookup_required() is True
+
+        explicit_creds.token = "tok"
+        explicit_creds._set_blocking_regional_access_boundary_lookup()
+        headers = {}
+        with mock.patch.object(
+            explicit_creds,
+            "_lookup_regional_access_boundary",
+            new_callable=mock.AsyncMock,
+            return_value={
+                "locations": ["us-central1"],
+                "encodedLocations": "0xA30",
+            },
+        ) as mock_explicit_lookup:
+            await explicit_creds.before_request(
+                request, "GET", "https://storage.googleapis.com/bucket", headers
+            )
+            mock_explicit_lookup.assert_called_once_with(request, fail_fast=True)
+            assert headers["x-allowed-locations"] == "0xA30"
+
+    @pytest.mark.asyncio
     async def test_maybe_start_regional_access_boundary_refresh_async_invalid_url(self):
         credentials = self.make_credentials()
         request = mock.create_autospec(transport.Request)
