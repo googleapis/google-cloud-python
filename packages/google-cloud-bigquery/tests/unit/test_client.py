@@ -60,11 +60,7 @@ from google.cloud.bigquery.enums import DatasetView, TimestampPrecision, UpdateM
 from google.cloud.bigquery.retry import DEFAULT_TIMEOUT
 from test_utils.imports import maybe_fail_import
 
-from tests.unit.helpers import make_connection, make_credentials
-
-
-def _make_credentials():
-    return make_credentials()
+from .helpers import make_connection, make_credentials as _make_credentials
 
 
 def _make_list_partitons_meta_info(project, dataset_id, table_id, num_rows=0):

@@ -38,6 +38,8 @@ import pytest
 
 from google.cloud.bigquery import opentelemetry_tracing
 
+from .helpers import make_credentials
+
 TEST_SPAN_NAME = "bar"
 TEST_SPAN_ATTRIBUTES = {"foo": "baz"}
 
@@ -196,7 +198,6 @@ def test_optional_job_attributes(setup):
 
 @pytest.mark.skipif(opentelemetry is None, reason="Require `opentelemetry`")
 def test_default_no_data_leakage(setup):
-    from tests.unit.helpers import make_credentials
     from google.cloud.bigquery import client
     from google.cloud.bigquery import job
 
@@ -244,7 +245,6 @@ def test_default_no_data_leakage(setup):
 
 @pytest.mark.skipif(opentelemetry is None, reason="Require `opentelemetry`")
 def test_span_creation_error(setup):
-    from tests.unit.helpers import make_credentials
     from google.cloud.bigquery import client
     from google.api_core.exceptions import GoogleAPICallError, InvalidArgument
 

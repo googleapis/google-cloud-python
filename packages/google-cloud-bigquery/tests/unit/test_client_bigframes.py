@@ -25,7 +25,8 @@ from google.api_core import exceptions
 from google.cloud import bigquery
 import google.cloud.bigquery.client
 from google.cloud.bigquery import _job_helpers
-from tests.unit.helpers import make_credentials
+
+from .helpers import make_credentials
 
 
 PROJECT = "test-project"
@@ -42,7 +43,7 @@ def make_response(body, *, status_code: int = 200):
 @pytest.fixture
 def client():
     """A real client object with mocked API requests."""
-    credentials = make_credentials(autospec=True)
+    credentials = make_credentials()
     http_session = mock.Mock()
     return google.cloud.bigquery.client.Client(
         project=PROJECT,

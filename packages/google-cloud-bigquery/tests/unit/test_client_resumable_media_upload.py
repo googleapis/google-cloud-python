@@ -45,14 +45,10 @@ def mock_sleep(monkeypatch):
     monkeypatch.setattr("time.sleep", sleep)
 
 
-def _make_credentials():
-    return make_credentials()
-
-
 def _make_client(*args, **kw):
     from google.cloud.bigquery.client import Client
 
-    kw["credentials"] = _make_credentials()
+    kw["credentials"] = make_credentials()
     kw["project"] = PROJECT
     return Client(*args, **kw)
 

@@ -26,11 +26,12 @@ from unittest import mock
 import google.api_core.exceptions
 import pytest
 from google.cloud.bigquery import _versions_helpers, exceptions, external_config, schema
-from tests.unit.helpers import make_credentials
 from google.cloud.bigquery.dataset import DatasetReference
 from google.cloud.bigquery.enums import DefaultPandasDTypes
 from google.cloud.bigquery.table import TableReference
 from test_utils.imports import maybe_fail_import
+
+from .helpers import make_credentials
 
 
 def _mock_client():
