@@ -34,6 +34,7 @@ Authorization Code grant flow.
 import io
 import json
 import logging
+import urllib.parse
 import warnings
 from datetime import datetime
 
@@ -55,6 +56,57 @@ _GOOGLE_OAUTH2_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 # The Google OAuth 2.0 token info endpoint. Used for getting token info JSON from access tokens.
 _GOOGLE_OAUTH2_TOKEN_INFO_ENDPOINT = "https://oauth2.googleapis.com/tokeninfo"
+
+
+def _is_valid_token_uri_for_universe(token_uri, universe_domain):
+    """Checks whether ``token_uri`` is a valid HTTPS URL for ``universe_domain``.
+
+    Args:
+        token_uri (Any): The candidate token endpoint URI.
+        universe_domain (str): The effective universe domain.
+
+    Returns:
+        bool: True if ``token_uri`` is an HTTPS URL without userinfo,
+            fragments, backslashes, or whitespace whose hostname equals or is
+            a subdomain of ``universe_domain``; False otherwise.
+    """
+    if (
+        not isinstance(token_uri, str)
+        or not token_uri
+        or "#" in token_uri
+        or "\\" in token_uri
+        or not token_uri.isprintable()
+        or any(ch.isspace() for ch in token_uri)
+    ):
+        return False
+
+    try:
+        parsed = urllib.parse.urlsplit(token_uri)
+        if parsed.scheme.lower() != "https" or not token_uri[
+            len(parsed.scheme) :
+        ].startswith("://"):
+            return False
+        if "@" in parsed.netloc:
+            return False
+        _ = parsed.port
+    except ValueError:
+        return False
+
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host or not host.isascii():
+        return False
+
+    if universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN:
+        return _helpers.has_default_universe_host(f"https://{host}")
+
+    try:
+        _helpers.validate_universe_domain(universe_domain)
+        _helpers.validate_universe_domain(host)
+    except exceptions.InvalidValue:
+        return False
+
+    normalized_universe = universe_domain.lower()
+    return host == normalized_universe or host.endswith(f".{normalized_universe}")
 
 
 class Credentials(
@@ -507,10 +559,20 @@ class Credentials(
             if isinstance(scopes, str):
                 scopes = scopes.split(" ")
 
+        universe_domain = info.get("universe_domain") or None
+        effective_universe = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        info_token_uri = info.get("token_uri")
+        if _is_valid_token_uri_for_universe(info_token_uri, effective_universe):
+            token_uri = info_token_uri
+        elif effective_universe == credentials.DEFAULT_UNIVERSE_DOMAIN:
+            token_uri = _GOOGLE_OAUTH2_TOKEN_ENDPOINT
+        else:
+            token_uri = None
+
         return cls(
             token=info.get("token"),
             refresh_token=info.get("refresh_token"),
-            token_uri=_GOOGLE_OAUTH2_TOKEN_ENDPOINT,  # always overrides
+            token_uri=token_uri,
             scopes=scopes,
             client_id=info.get("client_id"),
             client_secret=info.get("client_secret"),
@@ -518,7 +580,7 @@ class Credentials(
             expiry=expiry,
             rapt_token=info.get("rapt_token"),  # may not exist
             trust_boundary=info.get("trust_boundary"),  # may not exist
-            universe_domain=info.get("universe_domain"),  # may not exist
+            universe_domain=universe_domain,  # may not exist
             account=info.get("account", ""),  # may not exist
         )
 
