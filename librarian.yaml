@@ -238,7 +238,7 @@ libraries:
       metadata_name_override: type
       default_version: apiVersion
   - name: google-auth
-    version: 2.63.2
+    version: 2.63.3
     python:
       library_type: AUTH
   - name: google-auth-httplib2
@@ -621,7 +621,7 @@ libraries:
       metadata_name_override: bigqueryreservation
       default_version: v1
   - name: google-cloud-bigquery-storage
-    version: 2.43.0
+    version: 2.44.0
     apis:
       - path: google/cloud/bigquery/storage/v1
       - path: google/cloud/bigquery/storage/v1beta2
@@ -776,7 +776,7 @@ libraries:
   - name: google-cloud-compute
     version: 1.59.0
     preview:
-      version: 1.56.0-preview.2
+      version: 1.56.0-preview.3
       apis:
         - path: google/cloud/compute/v1
     apis:
@@ -955,7 +955,7 @@ libraries:
       metadata_name_override: metastore
       default_version: v1
   - name: google-cloud-datastore
-    version: 2.27.1
+    version: 2.27.2
     apis:
       - path: google/datastore/v1
       - path: google/datastore/admin/v1
@@ -2028,7 +2028,7 @@ libraries:
           - resource-name-alias=backupdr.googleapis.com/Backup:BackupDRBackup
       default_version: v1
   - name: google-cloud-storage
-    version: 3.17.2
+    version: 3.17.3
     apis:
       - path: google/storage/v2
     python:
@@ -2626,7 +2626,7 @@ libraries:
       metadata_name_override: grpc-iam
       default_version: apiVersion
   - name: pandas-gbq
-    version: 0.35.4
+    version: 0.35.5
     python:
       library_type: INTEGRATION
   - name: proto-plus
@@ -2638,6 +2638,6 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: sqlalchemy-spanner
-    version: 1.21.0
+    version: 1.21.1
     python:
       library_type: INTEGRATION
