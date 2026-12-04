@@ -609,6 +609,7 @@ class BigtableDataClient(ClientWithProject):
             flags += ["--universe-domain", resolved_universe]
         server = AcceleratorDaemon(cli_flags=flags, extra_env=self._accelerator_env)
         health: AcceleratorHealthMonitorType | None = None
+        daemon_finalizer: weakref.finalize | None = None
         try:
             server.start()
             self._verify_daemon_identity(server)
@@ -616,6 +617,7 @@ class BigtableDataClient(ClientWithProject):
                 server.uds_path, server.auth_secret
             )
             self._accelerator_daemon = server
+            daemon_finalizer = weakref.finalize(self, server.close)
             try:
                 health = AcceleratorHealthMonitorType(
                     self._accelerator_client, self._accelerator_breaker
@@ -633,6 +635,8 @@ class BigtableDataClient(ClientWithProject):
                 )
                 self._accelerator_health = None
         except BaseException:
+            if daemon_finalizer is not None:
+                daemon_finalizer.detach()
             if health is not None:
                 health.request_stop()
             self._accelerator_health = None

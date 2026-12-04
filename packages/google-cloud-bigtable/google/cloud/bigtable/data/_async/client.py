@@ -813,6 +813,7 @@ class BigtableDataClientAsync(ClientWithProject):
             flags += ["--universe-domain", resolved_universe]
         server = AcceleratorDaemon(cli_flags=flags, extra_env=self._accelerator_env)
         health: AcceleratorHealthMonitorType | None = None
+        daemon_finalizer: weakref.finalize | None = None
         try:
             server.start()
             # Backstop against an identity flip: even under config we forwarded,
@@ -823,6 +824,11 @@ class BigtableDataClientAsync(ClientWithProject):
                 server.uds_path, server.auth_secret
             )
             self._accelerator_daemon = server
+            # Register before health.request_stop so LIFO finalization stops the
+            # health monitor first, then tears down the daemon subprocess and
+            # tempdir if the client is GC'd without close(). Bound to server,
+            # not self, so it does not keep this client alive.
+            daemon_finalizer = weakref.finalize(self, server.close)
             try:
                 health = AcceleratorHealthMonitorType(
                     self._accelerator_client, self._accelerator_breaker
@@ -850,6 +856,8 @@ class BigtableDataClientAsync(ClientWithProject):
                 )
                 self._accelerator_health = None
         except BaseException:
+            if daemon_finalizer is not None:
+                daemon_finalizer.detach()
             if health is not None:
                 health.request_stop()
             self._accelerator_health = None
