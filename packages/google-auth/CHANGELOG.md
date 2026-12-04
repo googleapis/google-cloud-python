@@ -4,6 +4,15 @@
 
 [1]: https://pypi.org/project/google-auth/#history
 
+## [2.63.3](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.2...google-auth-v2.63.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **auth:** require explicit googleapis.com for RAB lookups ([#19208](https://github.com/googleapis/google-cloud-python/issues/19208)) ([dec216d](https://github.com/googleapis/google-cloud-python/commit/dec216dfb43a1028768bd1c5a05f66447308a356))
+* **auth:** use iam_endpoint_override in sign_bytes and ID token refresh ([#19219](https://github.com/googleapis/google-cloud-python/issues/19219)) ([a334d13](https://github.com/googleapis/google-cloud-python/commit/a334d13f3f80b84cbe84dddc5a7d3b65ba794fa8))
+* **auth:** validate and use service_account_impersonation_url host ([#19224](https://github.com/googleapis/google-cloud-python/issues/19224)) ([8121162](https://github.com/googleapis/google-cloud-python/commit/8121162f8fa8dcf9fec87dfc774e2062f2f0c323))
+
 ## [2.63.2](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.1...google-auth-v2.63.2) (2026-12-02)
 
 

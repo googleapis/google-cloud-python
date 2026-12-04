@@ -57,6 +57,7 @@ __protobuf__ = proto.module(
         "ListWorkspacesResponse",
         "GetWorkspaceRequest",
         "CreateWorkspaceRequest",
+        "CreateWorkspaceMetadata",
         "DeleteWorkspaceRequest",
         "CommitAuthor",
         "PullGitCommitsRequest",
@@ -1382,6 +1383,73 @@ class CreateWorkspaceRequest(proto.Message):
     workspace_id: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+
+
+class CreateWorkspaceMetadata(proto.Message):
+    r"""Represents the metadata of the ``CreateWorkspaceLongRunning``
+    operation.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        create_workspace_request (google.cloud.dataform_v1.types.CreateWorkspaceRequest):
+            Output only. The CreateWorkspace requested.
+
+            This field is a member of `oneof`_ ``request``.
+        id (str):
+            Output only. The ID of the LRO.
+        target (str):
+            Output only. Server-defined resource path for
+            the target of the operation.
+        state (google.cloud.dataform_v1.types.CreateWorkspaceMetadata.State):
+            Output only. The state of the LRO.
+    """
+
+    class State(proto.Enum):
+        r"""State of the LRO.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            CREATED (1):
+                The LRO has been created.
+            RUNNING (2):
+                The LRO is in progress.
+            FINISHED (3):
+                The RPC call has finished.
+            SUCCEEDED (4):
+                The LRO has succeeded.
+            FAILED (5):
+                The LRO has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        CREATED = 1
+        RUNNING = 2
+        FINISHED = 3
+        SUCCEEDED = 4
+        FAILED = 5
+
+    create_workspace_request: "CreateWorkspaceRequest" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="request",
+        message="CreateWorkspaceRequest",
+    )
+    id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=State,
     )
 
 

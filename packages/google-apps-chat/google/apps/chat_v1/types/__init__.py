@@ -215,6 +215,7 @@ from .space_setup import (
 from .thread_read_state import (
     GetThreadReadStateRequest,
     ThreadReadState,
+    UpdateThreadReadStateRequest,
 )
 from .user import (
     User,
@@ -369,6 +370,7 @@ __all__ = (
     "SetUpSpaceRequest",
     "GetThreadReadStateRequest",
     "ThreadReadState",
+    "UpdateThreadReadStateRequest",
     "User",
     "WidgetMarkup",
 )

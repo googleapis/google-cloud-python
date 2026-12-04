@@ -17,11 +17,9 @@
 from __future__ import annotations
 
 import base64
-from typing import Any, Dict, Iterator, Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional, Sequence, Tuple
 
-from google.cloud.bigquery import _versions_helpers
-from google.cloud.bigquery import enums
-from google.cloud.bigquery import exceptions
+from google.cloud.bigquery import _versions_helpers, enums, exceptions
 
 try:
     import pyarrow  # type: ignore
@@ -303,6 +301,13 @@ def download_arrow_from_job(
             raise ValueError("RowIterator client is None.")
         bqstorage_client = row_iterator.client._get_shared_bqstorage_client()
         if bqstorage_client is None:
+            # Exact `is True` check avoids truthy MagicMock attributes in unit tests.
+            if getattr(row_iterator.client, "_has_custom_api_endpoint", False) is True:
+                raise ValueError(
+                    "Cannot read multi-page Arrow results with a custom BigQuery "
+                    "api_endpoint or BIGQUERY_EMULATOR_HOST without an explicit "
+                    "bqstorage_client."
+                )
             raise ValueError(
                 "The google-cloud-bigquery-storage library is required to read Arrow results."
             )

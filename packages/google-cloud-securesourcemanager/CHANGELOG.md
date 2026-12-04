@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-securesourcemanager/#history
 
+## [0.6.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-securesourcemanager-v0.6.3...google-cloud-securesourcemanager-v0.6.4) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.6.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-securesourcemanager-v0.6.2...google-cloud-securesourcemanager-v0.6.3) (2026-10-01)
 
 

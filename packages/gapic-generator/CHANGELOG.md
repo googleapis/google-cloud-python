@@ -4,6 +4,21 @@
 
 [1]: https://pypi.org/project/gapic-generator/#history
 
+## [1.44.4](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.3...gapic-generator-v1.44.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **gapic-generator:** add google-cloud-agentregistry PyPI dependency ([#19322](https://github.com/googleapis/google-cloud-python/issues/19322)) ([30706bd](https://github.com/googleapis/google-cloud-python/commit/30706bd8bcd4f0b62fb3efd24936719d63f98c10))
+
+## [1.44.3](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.2...gapic-generator-v1.44.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **gapic-generator:** forward client_options to Extended Operations sub-clients ([#19293](https://github.com/googleapis/google-cloud-python/issues/19293)) ([6dafcd3](https://github.com/googleapis/google-cloud-python/commit/6dafcd36b175883cd9be059c6e2c96e1bfdf5d2b))
+* include version headers in long running operations ([#19059](https://github.com/googleapis/google-cloud-python/issues/19059)) ([b91fab9](https://github.com/googleapis/google-cloud-python/commit/b91fab9bb7b407933f873f03a3efe29f148571a0))
+
 ## [1.44.2](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.1...gapic-generator-v1.44.2) (2026-11-05)
 
 
