@@ -463,6 +463,8 @@ class AuthorizedSession(aiohttp.ClientSession):
                 with requests.TimeoutGuard(
                     remaining_time, asyncio.TimeoutError
                 ) as guard:
+                    # Exact `is True` check avoids treating truthy Mock return
+                    # values on mocked service_account.Credentials as refreshed.
                     refreshed_url_jwt = (
                         isinstance(self.credentials, service_account.Credentials)
                         and await self._loop.run_in_executor(

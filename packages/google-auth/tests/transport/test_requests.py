@@ -866,6 +866,58 @@ class TestAuthorizedSession(object):
         assert second_payload["aud"] == expected_aud
         assert second_payload["iat"] > first_payload["iat"]
 
+    def test_authorized_session_url_jwt_401_exhausts_retries(self):
+        """Persistent 401 surfaces the final 401 after max_refresh_attempts."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        auth_request = mock.create_autospec(
+            google.auth.transport.Request, instance=True
+        )
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            credentials, auth_request=auth_request
+        )
+        expected_attempts = authed_session._max_refresh_attempts + 1
+        responses = [
+            make_response(status=http_client.UNAUTHORIZED)
+            for _ in range(expected_attempts)
+        ]
+        final_response = responses[-1]
+        adapter = AdapterStub(list(responses))
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=60)]
+        original_send = adapter.send
+
+        def send_and_tick(request, **kwargs):
+            resp = original_send(request, **kwargs)
+            current_time[0] += datetime.timedelta(seconds=10)
+            return resp
+
+        adapter.send = send_and_tick
+        authed_session.mount("https://", adapter)
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        with mock.patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]):
+            result = authed_session.request("GET", target_url)
+
+        assert result is final_response
+        assert result.status_code == http_client.UNAUTHORIZED
+        auth_request.assert_not_called()
+        assert len(adapter.requests) == expected_attempts
+        tokens = [
+            req.headers["authorization"].split(" ", 1)[1] for req in adapter.requests
+        ]
+        assert len(set(tokens)) == expected_attempts
+        payloads = [jwt.decode(token, pytest.public_cert_bytes) for token in tokens]
+        assert all(p["aud"] == "https://storage.universe.foo/" for p in payloads)
+        assert [p["iat"] for p in payloads] == sorted(p["iat"] for p in payloads)
+        assert len({p["iat"] for p in payloads}) == expected_attempts
+
     def test_configure_mtls_channel_with_callback(self):
         mock_callback = mock.Mock()
         mock_callback.return_value = (

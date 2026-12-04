@@ -188,12 +188,23 @@ class _SyncCredentialsAdapter(Credentials):
         await self._refresh_shared()
 
     async def _refresh_self_signed_jwt_for_url(self, url):
-        """Refreshes a URL-derived self-signed JWT if supported by wrapped credentials."""
+        """Refreshes a URL-derived self-signed JWT if supported by wrapped credentials.
+
+        Args:
+            url (Optional[str]): The request's URI.
+
+        Returns:
+            bool: ``True`` if the wrapped credentials use a URL-derived
+                self-signed JWT for ``url`` and its cached token was refreshed;
+                ``False`` otherwise.
+        """
         refresh_for_url = getattr(
             self._credentials, "_refresh_self_signed_jwt_for_url", None
         )
         if not callable(refresh_for_url):
             return False
+        # Exact `is True` check avoids treating truthy Mock return values on
+        # mocked credentials as a completed URL-JWT refresh.
         return await asyncio.to_thread(refresh_for_url, self._sync_request, url) is True
 
     @_helpers.copy_docstring(Credentials)

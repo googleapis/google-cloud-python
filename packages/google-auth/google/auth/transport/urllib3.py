@@ -453,6 +453,8 @@ class AuthorizedHttp(RequestMethods):  # type: ignore
                 self._max_refresh_attempts,
             )
 
+            # Exact `is True` check avoids treating truthy Mock return
+            # values on mocked service_account.Credentials as refreshed.
             if not (
                 isinstance(self.credentials, service_account.Credentials)
                 and self.credentials._refresh_self_signed_jwt_for_url(
