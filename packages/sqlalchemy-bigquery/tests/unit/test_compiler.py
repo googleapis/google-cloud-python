@@ -19,6 +19,7 @@
 
 import pytest
 import sqlalchemy.exc
+from sqlalchemy.schema import CreateTable
 from sqlalchemy.sql.functions import cube, grouping_sets, rollup
 
 import sqlalchemy_bigquery
@@ -497,6 +498,44 @@ def test_now_compiles_to_current_timestamp(faux_conn):
     stmt = sqlalchemy.select(sqlalchemy.func.now().label("ts"))
     found_sql = stmt.compile(faux_conn).string
     assert found_sql == "SELECT CURRENT_TIMESTAMP AS `ts`"
+
+
+@pytest.mark.parametrize(
+    "type_,expected",
+    [
+        # A parameterized NUMERIC(P[, S]) allows 0 <= S <= 9 and P <= S + 29:
+        # https://cloud.google.com/bigquery/docs/reference/standard-sql/data-types#parameterized_decimal_type
+        (sqlalchemy.NUMERIC(29), "NUMERIC(29)"),
+        (sqlalchemy.NUMERIC(30), "BIGNUMERIC(30)"),
+        (sqlalchemy.NUMERIC(29, 0), "NUMERIC(29, 0)"),
+        (sqlalchemy.NUMERIC(30, 0), "BIGNUMERIC(30, 0)"),
+        (sqlalchemy.Numeric(37, 0), "BIGNUMERIC(37, 0)"),
+        (sqlalchemy.NUMERIC(34, 5), "NUMERIC(34, 5)"),
+        (sqlalchemy.NUMERIC(35, 5), "BIGNUMERIC(35, 5)"),
+        (sqlalchemy.NUMERIC(38, 9), "NUMERIC(38, 9)"),
+        (sqlalchemy.NUMERIC(38, 8), "BIGNUMERIC(38, 8)"),
+        (sqlalchemy.DECIMAL(37, 0), "BIGNUMERIC(37, 0)"),
+        (sqlalchemy.ARRAY(sqlalchemy.NUMERIC(37, 0)), "ARRAY<BIGNUMERIC(37, 0)>"),
+    ],
+)
+def test_numeric_column_type_follows_parameterized_range(metadata, type_, expected):
+    table = sqlalchemy.Table("t", metadata, sqlalchemy.Column("foo", type_))
+    ddl = CreateTable(table).compile(dialect=sqlalchemy_bigquery.BigQueryDialect())
+    assert str(ddl).strip() == f"CREATE TABLE `t` (\n\t`foo` {expected}\n)"
+
+
+def test_numeric_type_outside_column_definition_is_unchanged():
+    # Bind parameters and CAST drop the (P, S) parameters, and their type is
+    # still chosen from the limits of an unparameterized NUMERIC.
+    dialect = sqlalchemy_bigquery.BigQueryDialect(paramstyle="pyformat")
+    type_ = sqlalchemy.NUMERIC(38, 0)
+    stmt = sqlalchemy.select(
+        sqlalchemy.literal(1, type_).label("bound"),
+        sqlalchemy.cast(sqlalchemy.column("foo"), type_).label("casted"),
+    )
+    assert str(stmt.compile(dialect=dialect)) == (
+        "SELECT %(param_1:NUMERIC)s AS `bound`, CAST(`foo` AS NUMERIC) AS `casted`"
+    )
 
 
 SAFE_CAST_TYPE_CASES = [
