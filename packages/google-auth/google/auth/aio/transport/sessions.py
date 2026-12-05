@@ -189,7 +189,18 @@ class _SyncCredentialsAdapter(Credentials):
 
     @_helpers.copy_docstring(Credentials)
     async def before_request(self, request, method, url, headers):
-        if not self._credentials.valid:
+        # Skip _refresh_shared() when credentials mint a URL-derived self-signed
+        # JWT (e.g., unscoped service_account.Credentials without default_host):
+        # refresh() does not receive the request URL and would fail, whereas
+        # before_request() handles per-audience signing and lock-protected
+        # caching locally. Use getattr() to avoid coupling to service_account.
+        derive_audience = getattr(
+            self._credentials, "_derive_self_signed_jwt_audience", None
+        )
+        uses_url_jwt = callable(derive_audience) and isinstance(
+            derive_audience(url), str
+        )
+        if not uses_url_jwt and not self._credentials.valid:
             await self._refresh_shared()
         await asyncio.to_thread(
             self._credentials.before_request,
