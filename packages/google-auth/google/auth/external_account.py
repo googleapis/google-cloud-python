@@ -91,6 +91,7 @@ class Credentials(
     credentials.Scoped,
     credentials.CredentialsWithQuotaProject,
     credentials.CredentialsWithTokenUri,
+    credentials.CredentialsWithUniverseDomain,
     credentials.CredentialsWithRegionalAccessBoundary,
     metaclass=abc.ABCMeta,
 ):
@@ -168,8 +169,9 @@ class Credentials(
         self._audience = audience
         self._subject_token_type = subject_token_type
         self._universe_domain = universe_domain or None
+        self._raw_token_url = token_url
         self._token_url = token_url
-        if self._token_url == _DEFAULT_TOKEN_URL:
+        if self._token_url and "{universe_domain}" in self._token_url:
             self._token_url = self._token_url.replace(
                 "{universe_domain}", self.universe_domain
             )
@@ -366,13 +368,7 @@ class Credentials(
 
     @_helpers.copy_docstring(credentials.Scoped)
     def with_scopes(self, scopes, default_scopes=None):
-        kwargs = self._constructor_args()
-        kwargs.update(scopes=scopes, default_scopes=default_scopes)
-        scoped = self.__class__(**kwargs)
-        scoped._cred_file_path = self._cred_file_path
-        scoped._metrics_options = self._metrics_options
-        self._copy_regional_access_boundary_manager(scoped)
-        return scoped
+        return self._copy_with(scopes=scopes, default_scopes=default_scopes)
 
     @abc.abstractmethod
     def retrieve_subject_token(self, request):
@@ -600,32 +596,37 @@ class Credentials(
             )
             return None
 
-    def _make_copy(self):
+    def _copy_with(self, **overrides):
         kwargs = self._constructor_args()
+        # Preserve the unformatted token_url template so cloned credentials can
+        # re-format it when with_universe_domain() is called later.
+        kwargs["token_url"] = getattr(self, "_raw_token_url", self._token_url)
+        kwargs.update(overrides)
         new_cred = self.__class__(**kwargs)
         new_cred._cred_file_path = self._cred_file_path
         new_cred._metrics_options = self._metrics_options
-        self._copy_regional_access_boundary_manager(new_cred)
+        # RAB state only applies to the default universe domain, so do not carry
+        # cached RAB data onto credentials targeting another universe.
+        if new_cred.universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN:
+            self._copy_regional_access_boundary_manager(new_cred)
         return new_cred
+
+    def _make_copy(self):
+        return self._copy_with()
 
     @_helpers.copy_docstring(credentials.CredentialsWithQuotaProject)
     def with_quota_project(self, quota_project_id):
         # Return copy of instance with the provided quota project ID.
-        cred = self._make_copy()
-        cred._quota_project_id = quota_project_id
-        return cred
+        return self._copy_with(quota_project_id=quota_project_id)
 
     @_helpers.copy_docstring(credentials.CredentialsWithTokenUri)
     def with_token_uri(self, token_uri):
-        cred = self._make_copy()
-        cred._token_url = token_uri
-        return cred
+        return self._copy_with(token_url=token_uri)
 
     @_helpers.copy_docstring(credentials.CredentialsWithUniverseDomain)
     def with_universe_domain(self, universe_domain):
-        cred = self._make_copy()
-        cred._universe_domain = universe_domain
-        return cred
+        _helpers.validate_universe_domain(universe_domain)
+        return self._copy_with(universe_domain=universe_domain)
 
     def _should_initialize_impersonated_credentials(self):
         """Determines if the underlying Service Account credential should be initialized."""

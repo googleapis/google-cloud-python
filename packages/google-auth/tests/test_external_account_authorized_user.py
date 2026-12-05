@@ -25,7 +25,10 @@ from google.auth import (
     external_account_authorized_user,
     transport,
 )
-from google.auth.credentials import DEFAULT_UNIVERSE_DOMAIN
+from google.auth.credentials import (
+    DEFAULT_UNIVERSE_DOMAIN,
+    CredentialsWithUniverseDomain,
+)
 
 TOKEN_URL = "https://sts.googleapis.com/v1/token"
 TOKEN_INFO_URL = "https://sts.googleapis.com/v1/introspect"
@@ -532,6 +535,7 @@ class TestCredentials(object):
         assert new_creds._audience == creds._audience
         assert new_creds._refresh_token == creds.refresh_token
         assert new_creds._token_url == "https://google.com"
+        assert new_creds._sts_client._token_exchange_endpoint == "https://google.com"
         assert new_creds._token_info_url == creds._token_info_url
         assert new_creds._client_id == creds._client_id
         assert new_creds._client_secret == creds._client_secret
@@ -540,6 +544,12 @@ class TestCredentials(object):
         assert new_creds._revoke_url == creds._revoke_url
         assert new_creds._quota_project_id == creds._quota_project_id
 
+        request = self.make_mock_request(
+            data={"access_token": "NEW_TOKEN", "expires_in": 3600}
+        )
+        new_creds.refresh(request)
+        assert request.call_args[1]["url"] == "https://google.com"
+
     def test_with_universe_domain(self):
         creds = self.make_credentials(
             token=ACCESS_TOKEN,
@@ -547,6 +557,8 @@ class TestCredentials(object):
             revoke_url=REVOKE_URL,
             quota_project_id=QUOTA_PROJECT_ID,
         )
+        assert isinstance(creds, CredentialsWithUniverseDomain)
+
         new_creds = creds.with_universe_domain(FAKE_UNIVERSE_DOMAIN)
         assert new_creds._audience == creds._audience
         assert new_creds._refresh_token == creds.refresh_token
@@ -554,11 +566,103 @@ class TestCredentials(object):
         assert new_creds._token_info_url == creds._token_info_url
         assert new_creds._client_id == creds._client_id
         assert new_creds._client_secret == creds._client_secret
-        assert new_creds.token == creds.token
-        assert new_creds.expiry == creds.expiry
+        assert new_creds.token is None
+        assert new_creds.expiry is None
+        assert not new_creds.valid
         assert new_creds._revoke_url == creds._revoke_url
         assert new_creds._quota_project_id == QUOTA_PROJECT_ID
         assert new_creds.universe_domain == FAKE_UNIVERSE_DOMAIN
+
+        # Staying in the same universe preserves cached token and expiry.
+        same_universe = creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        assert same_universe.token == ACCESS_TOKEN
+        assert same_universe.expiry == NOW
+
+    def test_with_universe_domain_token_only_raises(self):
+        future_expiry = datetime.datetime.now(datetime.timezone.utc).replace(
+            tzinfo=None
+        ) + datetime.timedelta(hours=1)
+        creds = external_account_authorized_user.Credentials(
+            token=ACCESS_TOKEN,
+            expiry=future_expiry,
+        )
+        with pytest.raises(exceptions.InvalidOperation):
+            creds.with_universe_domain(FAKE_UNIVERSE_DOMAIN)
+
+    def test_with_universe_domain_rebuilds_template_token_url_and_sts_client(self):
+        creds = self.make_credentials(
+            token_url="https://sts.{universe_domain}/v1/oauth/token",
+        )
+        assert creds.token_url == "https://sts.googleapis.com/v1/oauth/token"
+        assert (
+            creds._sts_client._token_exchange_endpoint
+            == "https://sts.googleapis.com/v1/oauth/token"
+        )
+
+        # with_quota_project preserves _raw_token_url for subsequent universe changes.
+        with_quota = creds.with_quota_project(QUOTA_PROJECT_ID)
+        assert (
+            with_quota.info["token_url"] == "https://sts.googleapis.com/v1/oauth/token"
+        )
+
+        custom = with_quota.with_universe_domain("example.com")
+        assert custom.universe_domain == "example.com"
+        assert custom.token_url == "https://sts.example.com/v1/oauth/token"
+        assert (
+            custom._sts_client._token_exchange_endpoint
+            == "https://sts.example.com/v1/oauth/token"
+        )
+
+        request = self.make_mock_request(
+            data={"access_token": "NEW_TOKEN", "expires_in": 3600}
+        )
+        custom.refresh(request)
+        assert request.call_args[1]["url"] == "https://sts.example.com/v1/oauth/token"
+
+        # Chained with_universe_domain re-formats from _raw_token_url.
+        other = custom.with_universe_domain("other.example.com")
+        assert other.token_url == "https://sts.other.example.com/v1/oauth/token"
+        assert (
+            other._sts_client._token_exchange_endpoint
+            == "https://sts.other.example.com/v1/oauth/token"
+        )
+
+    @pytest.mark.parametrize("bad_universe", [None, "", "   ", "example.com/path"])
+    def test_with_universe_domain_invalid(self, bad_universe):
+        creds = self.make_credentials()
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="Universe domain must be a valid non-empty domain string.",
+        ):
+            creds.with_universe_domain(bad_universe)
+
+    def test_with_universe_domain_resets_rab_state(self):
+        creds = self.make_credentials()
+        creds._rab_manager._data = mock.sentinel.rab_data
+        creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+        # Staying in default universe preserves RAB state and blocking config.
+        for cloned in (
+            creds.with_quota_project(QUOTA_PROJECT_ID),
+            creds.with_token_uri("https://sts.googleapis.com/v1/oauth/token"),
+            creds.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN),
+        ):
+            assert cloned._rab_manager._data == mock.sentinel.rab_data
+            assert (
+                cloned._rab_manager._use_blocking_regional_access_boundary_lookup
+                is True
+            )
+            assert cloned._rab_manager is not creds._rab_manager
+
+        # Switching to a non-default universe starts with fresh RAB state.
+        non_default = creds.with_universe_domain(FAKE_UNIVERSE_DOMAIN)
+        assert non_default._rab_manager is not creds._rab_manager
+        assert non_default._rab_manager._data.encoded_locations is None
+        assert non_default._rab_manager._data.expiry is None
+        assert (
+            non_default._rab_manager._use_blocking_regional_access_boundary_lookup
+            is False
+        )
 
     def test_from_file_required_options_only(self, tmpdir):
         from_creds = self.make_credentials()
