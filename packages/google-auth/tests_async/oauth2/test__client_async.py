@@ -21,7 +21,7 @@ from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers, exceptions
+from google.auth import _helpers, exceptions, iam
 from google.auth import _jwt_async as jwt
 from google.auth.aio import transport as aio_transport
 from google.oauth2 import _client as sync_client
@@ -250,6 +250,100 @@ async def test_jwt_grant_no_access_token():
     with pytest.raises(exceptions.RefreshError) as excinfo:
         await _client.jwt_grant(request, "http://example.com", "assertion_value")
     assert not excinfo.value.retryable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "endpoint_template,universe_domain,iam_domain,expected_url",
+    [
+        pytest.param(
+            None,
+            "googleapis.com",
+            "iamcredentials.googleapis.com",
+            "https://iamcredentials.googleapis.com/v1/projects/-"
+            "/serviceAccounts/fake_email:generateIdToken",
+            id="default_universe",
+        ),
+        pytest.param(
+            None,
+            "example.com",
+            "iamcredentials.mtls.googleapis.com",
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/fake_email:generateIdToken",
+            id="custom_universe_omits_mtls",
+        ),
+        pytest.param(
+            None,
+            "my.googleapis.com.example.com",
+            "iamcredentials.googleapis.com",
+            "https://iamcredentials.my.googleapis.com.example.com/v1/projects/-"
+            "/serviceAccounts/fake_email:generateIdToken",
+            id="universe_containing_googleapis_substring",
+        ),
+        pytest.param(
+            "https://iamcredentials.my.googleapis.com.example.com/v1/projects/-"
+            "/serviceAccounts/{}:generateIdToken",
+            "my.googleapis.com.example.com",
+            "iamcredentials.googleapis.com",
+            "https://iamcredentials.my.googleapis.com.example.com/v1/projects/-"
+            "/serviceAccounts/fake_email:generateIdToken",
+            id="preformatted_template_not_double_replaced",
+        ),
+    ],
+)
+async def test_call_iam_generate_id_token_endpoint(
+    endpoint_template, universe_domain, iam_domain, expected_url
+):
+    now = _helpers.utcnow()
+    id_token_expiry = _helpers.datetime_to_secs(now)
+    id_token = jwt.encode(test_client.SIGNER, {"exp": id_token_expiry}).decode("utf-8")
+    request = make_request({"token": id_token})
+
+    with mock.patch("google.auth.iam._IAM_DOMAIN", iam_domain):
+        template = (
+            iam._IAM_IDTOKEN_ENDPOINT
+            if endpoint_template is None
+            else endpoint_template
+        )
+        token, expiry = await _client.call_iam_generate_id_token_endpoint(
+            request,
+            template,
+            "fake_email",
+            "fake_audience",
+            "fake_access_token",
+            universe_domain=universe_domain,
+        )
+
+    assert request.call_args[1]["url"] == expected_url
+    assert request.call_args[1]["headers"]["Content-Type"] == "application/json"
+    assert (
+        request.call_args[1]["headers"]["Authorization"] == "Bearer fake_access_token"
+    )
+    request_body = json.loads(request.call_args[1]["body"])
+    assert request_body == {
+        "audience": "fake_audience",
+        "includeEmail": "true",
+        "useEmailAzp": "true",
+    }
+
+    assert token == id_token
+    assert expiry == now.replace(microsecond=0)
+
+
+@pytest.mark.asyncio
+async def test_call_iam_generate_id_token_endpoint_no_id_token():
+    request = make_request({"error": "no token"})
+
+    with pytest.raises(exceptions.RefreshError, match="No ID token in response") as exc:
+        await _client.call_iam_generate_id_token_endpoint(
+            request,
+            iam._IAM_IDTOKEN_ENDPOINT,
+            "fake_email",
+            "fake_audience",
+            "fake_access_token",
+            "googleapis.com",
+        )
+    assert not exc.value.retryable
 
 
 @pytest.mark.asyncio

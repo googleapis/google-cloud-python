@@ -1358,11 +1358,12 @@ class TestSpannerDialect(fixtures.TestBase):
             with pytest.raises(ValueError, match=expected_message):
                 preparer.unformat_identifiers(malformed)
 
-        # Non-string inputs fail with TypeError across preparer entrypoints
+        # Non-string inputs fail with TypeError across preparer entrypoints.
+        # Spanner-owned methods raise Spanner's message; inherited SQLAlchemy
+        # entrypoints may raise upstream TypeErrors before delegating to Spanner
+        # hooks (e.g. SQLAlchemy 2.0.59+ / 2.1.10+ reserved-token checks).
         for invalid_value in (None, 123, b"bytes"):
             for preparer_method in (
-                preparer.quote,
-                preparer.quote_identifier,
                 preparer.format_collation,
                 preparer._escape_identifier,
                 preparer._unescape_identifier,
@@ -1372,6 +1373,13 @@ class TestSpannerDialect(fixtures.TestBase):
             ):
                 with pytest.raises(TypeError, match="Identifier must be a string"):
                     preparer_method(invalid_value)
+
+            for inherited_method in (
+                preparer.quote,
+                preparer.quote_identifier,
+            ):
+                with pytest.raises(TypeError):
+                    inherited_method(invalid_value)
 
     def _create_mock_connection(self, rows=None):
         connection = MagicMock()
