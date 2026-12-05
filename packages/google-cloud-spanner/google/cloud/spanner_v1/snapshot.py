@@ -127,7 +127,7 @@ def _restart_on_unavailable(
     current_request_id = None
     stream_finished = False
     metrics_tracer = None
-    factory = SpannerMetricsTracerFactory()
+    factory = SpannerMetricsTracerFactory.resolve_factory(resource_info)
     if factory.enabled:
         metrics_tracer = factory.create_metrics_tracer(resource_info)
         if metrics_tracer:

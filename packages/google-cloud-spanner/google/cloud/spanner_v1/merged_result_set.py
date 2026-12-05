@@ -51,7 +51,7 @@ class PartitionExecutor:
                 "CloudSpanner.PartitionExecutor.run",
                 observability_options=observability_options,
             ),
-            MetricsCapture(),
+            MetricsCapture(getattr(self._batch_snapshot, "_resource_info", None)),
         ):
             self.__run()
 

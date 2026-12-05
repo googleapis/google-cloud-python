@@ -94,3 +94,43 @@ To configure end-to-end tracing.
     from opentelemetry.propagate import set_global_textmap
     from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
     set_global_textmap(TraceContextTextMapPropagator())
+
+Custom OpenTelemetry Metrics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+You can pass a custom OpenTelemetry ``MeterProvider`` via
+``observability_options={"meter_provider": meter_provider}`` to export
+Spanner's built-in client metrics to your own OpenTelemetry exporter (for
+example, an OTLP exporter or a Cloud Monitoring exporter configured with
+dedicated credentials).
+
+.. code:: python
+
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+    from google.cloud import spanner
+
+    meter_provider = MeterProvider(
+        metric_readers=[PeriodicExportingMetricReader(my_exporter)]
+    )
+
+    client = spanner.Client(
+        instance_type="omni",
+        client_options={"api_endpoint": "my-omni-endpoint:15000"},
+        username="my-user",
+        password="my-password",
+        observability_options={"meter_provider": meter_provider},
+    )
+
+Behavior by target environment:
+
+* **Spanner Omni**: Default Cloud Monitoring export remains disabled. When
+  ``observability_options["meter_provider"]`` is provided, built-in metrics
+  are recorded solely to that ``MeterProvider`` (independent of
+  ``disable_builtin_metrics`` or ``SPANNER_DISABLE_BUILTIN_METRICS`` and
+  without affecting sibling Cloud Spanner clients in the same process).
+* **Cloud Spanner**: A custom ``meter_provider`` operates additively alongside
+  default Cloud Monitoring export when enabled, or as the sole sink when
+  default Cloud Monitoring export is disabled.
+* **Spanner Emulator**: Built-in metrics and custom ``meter_provider`` export
+  are disabled.

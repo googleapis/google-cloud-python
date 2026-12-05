@@ -116,3 +116,71 @@ class TestMergedResultSet(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             merged.decode_column("not a list", 0)
+
+    def test_partition_executor_forwards_batch_snapshot_resource_info(self):
+        from queue import Queue
+        from threading import Event, Lock
+
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+        from google.cloud.spanner_v1.merged_result_set import PartitionExecutor
+        from google.cloud.spanner_v1.metrics.metrics_capture import MetricsCapture
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+
+        saved_factory = SpannerMetricsTracerFactory._metrics_tracer_factory
+        reader = InMemoryMetricReader()
+        mp = MeterProvider(metric_readers=[reader])
+        try:
+            SpannerMetricsTracerFactory._metrics_tracer_factory = None
+            SpannerMetricsTracerFactory(enabled=False)
+
+            client_factory = SpannerMetricsTracerFactory.create_metrics_tracer_factory(
+                csm_enabled=False, custom_meter_provider=mp
+            )
+            resource_info = client_factory.create_resource_info(
+                project="default", instance="omni-inst", database="omni-partition-db"
+            )
+
+            batch_snapshot = mock.Mock()
+            batch_snapshot._resource_info = resource_info
+            fake_result_set = mock.MagicMock()
+            fake_result_set.__iter__.return_value = iter([["row-1"]])
+            fake_result_set.metadata = None
+            batch_snapshot.process_query_batch.return_value = fake_result_set
+
+            merged = mock.Mock()
+            merged._metadata = None
+            merged._result_set = None
+            merged._queue = Queue()
+            merged.metadata_lock = Lock()
+            merged.metadata_event = Event()
+
+            executor = PartitionExecutor(
+                batch_snapshot=batch_snapshot,
+                partition_id=b"p1",
+                merged_result_set=merged,
+            )
+            with mock.patch(
+                "google.cloud.spanner_v1.merged_result_set.MetricsCapture",
+                wraps=MetricsCapture,
+            ) as mock_capture:
+                executor.run()
+
+            mock_capture.assert_called_once()
+            self.assertIs(mock_capture.call_args[0][0], resource_info)
+
+            data = reader.get_metrics_data()
+            self.assertIsNotNone(data)
+            names = {
+                m.name
+                for rm in data.resource_metrics
+                for sm in rm.scope_metrics
+                for m in sm.metrics
+            }
+            self.assertIn("operation_count", names)
+        finally:
+            mp.shutdown()
+            SpannerMetricsTracerFactory._metrics_tracer_factory = saved_factory

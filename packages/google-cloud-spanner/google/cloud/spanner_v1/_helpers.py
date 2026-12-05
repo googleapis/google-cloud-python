@@ -1328,6 +1328,7 @@ def _create_spanner_omni_transport(
     client_key,
     interceptors=None,
     credentials=None,
+    metrics_interceptor=None,
 ):
     """Creates a Spanner Omni transport.
 
@@ -1342,6 +1343,8 @@ def _create_spanner_omni_transport(
         interceptors (list): Optional list of interceptors to add to the channel.
         credentials (google.auth.credentials.Credentials, optional): Credentials
             to use for authentication (e.g. `SpannerOmniCredentials`).
+        metrics_interceptor (MetricsInterceptor, optional): Optional metrics
+            interceptor forwarded to data transports that accept it.
 
     Returns:
         object: An instance of the transport class created by `transport_factory`.
@@ -1388,7 +1391,11 @@ def _create_spanner_omni_transport(
     actual_credentials = (
         credentials if credentials is not None else AnonymousCredentials()
     )
-    return transport_factory(channel=channel, credentials=actual_credentials)
+    transport_kwargs = {"channel": channel, "credentials": actual_credentials}
+    # Admin transports do not accept metrics_interceptor; forward only when provided.
+    if metrics_interceptor is not None:
+        transport_kwargs["metrics_interceptor"] = metrics_interceptor
+    return transport_factory(**transport_kwargs)
 
 
 def _create_experimental_host_transport(
