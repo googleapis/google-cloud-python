@@ -95,7 +95,7 @@ class Credentials(
         revoke_url=None,
         scopes=None,
         quota_project_id=None,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
         trust_boundary=None,
     ):
         """Instantiates a external account authorized user credentials object.
@@ -134,12 +134,12 @@ class Credentials(
         self.expiry = expiry
         self._audience = audience
         self._refresh_token = refresh_token
-        self._universe_domain = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        self._universe_domain = universe_domain or None
         self._raw_token_url = token_url
         self._token_url = token_url
         if self._token_url and "{universe_domain}" in self._token_url:
             self._token_url = self._token_url.replace(
-                "{universe_domain}", self._universe_domain
+                "{universe_domain}", self.universe_domain
             )
         self._token_info_url = token_info_url
         self._client_id = client_id
@@ -389,7 +389,7 @@ class Credentials(
         # token minted in one universe is not reused in another.
         if (
             "universe_domain" in overrides
-            and overrides["universe_domain"].lower() != self._universe_domain.lower()
+            and overrides["universe_domain"].lower() != self.universe_domain.lower()
         ):
             kwargs["token"] = None
             kwargs["expiry"] = None
@@ -458,9 +458,7 @@ class Credentials(
             revoke_url=info.get("revoke_url"),
             quota_project_id=info.get("quota_project_id"),
             scopes=info.get("scopes"),
-            universe_domain=info.get(
-                "universe_domain", credentials.DEFAULT_UNIVERSE_DOMAIN
-            ),
+            universe_domain=info.get("universe_domain"),
             trust_boundary=info.get("trust_boundary"),
             **kwargs,
         )

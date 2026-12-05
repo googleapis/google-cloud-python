@@ -484,15 +484,16 @@ class Credentials(
             source_universe = credentials.DEFAULT_UNIVERSE_DOMAIN
         if universe_domain is not None:
             _helpers.compare_universe_domains(universe_domain, source_universe)
+            self._universe_domain = universe_domain
         else:
             _helpers.validate_universe_domain(source_universe)
+            self._universe_domain = credentials._get_explicit_universe_domain(
+                source_credentials
+            )
 
         self._source_credentials = source_credentials
         self._credential_access_boundary = credential_access_boundary
         self._quota_project_id = quota_project_id
-        self._universe_domain = (
-            universe_domain if universe_domain is not None else source_universe
-        )
         self._sts_client = sts.Client(
             _STS_TOKEN_URL_PATTERN.format(self.universe_domain)
         )

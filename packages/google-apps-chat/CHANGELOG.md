@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-apps-chat/#history
 
+## [0.10.10](https://github.com/googleapis/google-cloud-python/compare/google-apps-chat-v0.10.9...google-apps-chat-v0.10.10) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.10.9](https://github.com/googleapis/google-cloud-python/compare/google-apps-chat-v0.10.8...google-apps-chat-v0.10.9) (2026-11-05)
 
 
