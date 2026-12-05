@@ -34,7 +34,6 @@ date_dtype_name = "dbdate"
 time_dtype_name = "dbtime"
 _EPOCH = datetime.datetime(1970, 1, 1)
 _NPEPOCH = numpy.datetime64(_EPOCH, "ns")
-_NP_DTYPE = "datetime64[ns]"
 
 # Numpy converts datetime64 scalars to datetime.datetime only if microsecond or
 # smaller precision is used.
@@ -168,7 +167,7 @@ class TimeArray(core.BaseDatetimeArray):
             )  # Integers are stored with nanosecond precision.
             return x.astype(_NP_BOX_DTYPE).item().time()
 
-    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", _NP_DTYPE}
+    __return_deltas = {"timedelta", "timedelta64", "timedelta64[ns]", "<m8", "<m8[ns]"}
 
     def astype(self, dtype, copy=True):
         deltas = self._ndarray - _NPEPOCH
