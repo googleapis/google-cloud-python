@@ -1134,6 +1134,7 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
                 - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
 
             """
 
@@ -1884,6 +1885,7 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
                 - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
 
             """
 
@@ -2803,6 +2805,7 @@ class AuditManagerRestTransport(_BaseAuditManagerRestTransport):
 
                 - ``projects/{project}/locations/{location}/auditSchedules/{audit_schedule}``
                 - ``folders/{folder}/locations/{location}/auditSchedules/{audit_schedule}``
+                - ``organizations/{organization}/locations/{location}/auditSchedules/{audit_schedule}``
 
             """
 

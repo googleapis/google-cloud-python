@@ -2385,11 +2385,12 @@ class DailyRollUpDataPointsRequest(proto.Message):
             be truncated at the upper endpoint of the range and will
             cover a duration shorter than ``window_size_days``.
         page_size (int):
-            Optional. The maximum number of data points
-            to return. If unspecified, at most 1440 data
-            points will be returned. The maximum page size
-            is 10000; values above that will be truncated
-            accordingly.
+            Optional. The maximum number of data points to return. If
+            unspecified, at most ``90`` data points will be returned.
+            The maximum page size is ``90``. For
+            ``calories-in-heart-rate-zone``, ``heart-rate``,
+            ``active-minutes``, and ``total-calories``, the default and
+            maximum page size is ``14``.
         page_token (str):
             Optional. The next_page_token from a previous request, if
             any. All other request fields need to be the same as in the
