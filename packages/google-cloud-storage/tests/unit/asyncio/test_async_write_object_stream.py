@@ -12,12 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import datetime
 import unittest.mock as mock
 from unittest.mock import AsyncMock, MagicMock
 
 import grpc
 import pytest
+from google.api_core import exceptions
 
 from google.cloud import _storage_v2
 from google.cloud.storage import Blob, Bucket
@@ -293,6 +295,53 @@ class TestAsyncWriteObjectStream:
         stream._is_stream_open = True
         with pytest.raises(ValueError, match="already open"):
             await stream.open()
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failing_call", ["open", "recv"])
+    @pytest.mark.parametrize(
+        "error",
+        [
+            exceptions.Aborted("redirect"),
+            exceptions.FailedPrecondition("generation mismatch"),
+            asyncio.CancelledError(),
+        ],
+        ids=["aborted", "failed_precondition", "cancelled"],
+    )
+    async def test_open_failure_closes_rpc(
+        self, mock_rpc_cls, mock_client, failing_call, error
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock()
+        mock_rpc.close = AsyncMock()
+        getattr(mock_rpc, failing_call).side_effect = error
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        with pytest.raises(type(error)):
+            await stream.open()
+
+        mock_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+        if failing_call == "open":
+            mock_rpc.recv.assert_not_awaited()
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    async def test_open_failure_keeps_error_when_close_fails(
+        self, mock_rpc_cls, mock_client
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock(side_effect=exceptions.Aborted("redirect"))
+        mock_rpc.close = AsyncMock(side_effect=RuntimeError("close failed"))
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        with pytest.raises(exceptions.Aborted, match="redirect"):
+            await stream.open()
+
+        mock_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
 
     # -------------------------------------------------------------------------
     # Send & Recv & Close Tests
