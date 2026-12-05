@@ -22,7 +22,10 @@ from google.cloud import _storage_v2 as storage_v2
 from google.cloud._storage_v2.services.storage.transports.base import (
     DEFAULT_CLIENT_INFO,
 )
-from google.cloud.storage import __version__
+from google.cloud.storage import __version__, _opentelemetry_metrics
+from google.cloud.storage._bucket_metadata_cache import BucketMetadataCache
+from google.cloud.storage._helpers import create_trace_span_helper
+from google.cloud.storage.asyncio import _utils
 from google.cloud.storage.grpc_client import (
     _resolve_grpc_config,
     _resolve_universe_domain,
@@ -85,6 +88,27 @@ class AsyncGrpcClient:
     :param attempt_direct_path:
         (Optional) Whether to attempt to use DirectPath for gRPC connections.
         Defaults to ``True``.
+
+    :type attempt_direct_path_xds_over_interconnect: bool
+    :param attempt_direct_path_xds_over_interconnect:
+        (Optional) Whether to attempt DirectPath over Cloud Interconnect
+        using xDS and standard TLS. Can also be overridden via the
+        ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
+        variable (``"true"`` or ``"false"``). Not used outside the default
+        universe domain. Defaults to ``False``.
+
+    :type enable_metrics: bool or None
+    :param enable_metrics:
+        (Optional, Experimental) Whether to enable OpenTelemetry metrics. If
+        ``None``, falls back to the ``GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS``
+        environment variable, or ``False`` if unset.
+
+    :type enable_debug_metrics: bool or None
+    :param enable_debug_metrics:
+        (Optional, Experimental) Whether to enable debug OpenTelemetry
+        metrics. If ``None``, falls back to the
+        ``GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS`` environment variable,
+        or ``False`` if unset.
     """
 
     def __init__(
@@ -94,7 +118,21 @@ class AsyncGrpcClient:
         client_options=None,
         *,
         attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=False,
+        enable_metrics=None,
+        enable_debug_metrics=None,
     ):
+        self._enable_metrics = enable_metrics
+        self._enable_debug_metrics = enable_debug_metrics
+        self._metrics_enabled = _opentelemetry_metrics.is_metrics_enabled(
+            enable_metrics
+        )
+        self._debug_metrics_enabled = _opentelemetry_metrics.is_debug_metrics_enabled(
+            enable_debug_metrics
+        )
+        self._is_async_grpc_client = True
+        self._bucket_metadata_cache = BucketMetadataCache(self)
+
         if isinstance(credentials, auth_credentials.AnonymousCredentials):
             if client_options is None or client_options.api_endpoint is None:
                 raise ValueError(
@@ -121,12 +159,23 @@ class AsyncGrpcClient:
             client_info=client_info,
             client_options=client_options,
             attempt_direct_path=attempt_direct_path,
+            attempt_direct_path_xds_over_interconnect=attempt_direct_path_xds_over_interconnect,
         )
 
     @property
     def universe_domain(self) -> str:
         """The universe domain used by the client instance."""
         return self._universe_domain
+
+    @property
+    def metrics_enabled(self) -> bool:
+        """(Experimental) Returns ``True`` if OpenTelemetry metrics recording is active for this client."""
+        return self._metrics_enabled
+
+    @property
+    def debug_metrics_enabled(self) -> bool:
+        """(Experimental) Returns ``True`` if debug metrics recording is active for this client."""
+        return self._debug_metrics_enabled
 
     def _create_anonymous_client(self, client_options, credentials):
         channel = grpc.aio.insecure_channel(client_options.api_endpoint)
@@ -149,13 +198,19 @@ class AsyncGrpcClient:
         client_info=None,
         client_options=None,
         attempt_direct_path=True,
+        attempt_direct_path_xds_over_interconnect=False,
     ):
         (
             universe_domain,
             host,
             quota_project_id,
             attempt_direct_path,
-        ) = _resolve_grpc_config(client_options, attempt_direct_path)
+            use_dp_interconnect,
+        ) = _resolve_grpc_config(
+            client_options,
+            attempt_direct_path,
+            attempt_direct_path_xds_over_interconnect,
+        )
         transport_cls = storage_v2.StorageAsyncClient.get_transport_class(
             "grpc_asyncio"
         )
@@ -171,13 +226,17 @@ class AsyncGrpcClient:
             ("grpc.primary_user_agent", primary_user_agent),
         ) + _KEEPALIVE_CHANNEL_OPTIONS
 
-        channel = transport_cls.create_channel(
-            host=host,
-            quota_project_id=quota_project_id,
-            attempt_direct_path=attempt_direct_path,
-            credentials=credentials,
-            options=channel_options,
-        )
+        channel_kwargs = {
+            "host": host,
+            "quota_project_id": quota_project_id,
+            "attempt_direct_path": attempt_direct_path,
+            "credentials": credentials,
+            "options": channel_options,
+        }
+        if use_dp_interconnect:
+            channel_kwargs["attempt_direct_path_xds_over_interconnect"] = True
+
+        channel = transport_cls.create_channel(**channel_kwargs)
         transport = transport_cls(host=host, channel=channel)
 
         return storage_v2.StorageAsyncClient(
@@ -250,24 +309,31 @@ class AsyncGrpcClient:
         :param retry: (Optional) Designation of what errors, if any, should be retried.
         """
         _validate_metadata(metadata)
-        # The gRPC API requires the bucket name to be in the format "projects/_/buckets/bucket_name"
-        bucket_path = f"projects/_/buckets/{bucket_name}"
-        request = storage_v2.DeleteObjectRequest(
-            bucket=bucket_path,
-            object=object_name,
-            generation=generation,
-            if_generation_match=if_generation_match,
-            if_generation_not_match=if_generation_not_match,
-            if_metageneration_match=if_metageneration_match,
-            if_metageneration_not_match=if_metageneration_not_match,
-            **kwargs,
-        )
-        await self._grpc_client.delete_object(
-            request=request,
-            metadata=metadata,
-            timeout=timeout,
-            retry=retry,
-        )
+        async with create_trace_span_helper(
+            self,
+            bucket_name,
+            "Storage.AsyncGrpcClient.deleteObject",
+            rpc_system="grpc",
+        ):
+            # The gRPC API requires the bucket name to be in the format "projects/_/buckets/bucket_name"
+            bucket_path = f"projects/_/buckets/{bucket_name}"
+            request = storage_v2.DeleteObjectRequest(
+                bucket=bucket_path,
+                object=object_name,
+                generation=generation,
+                if_generation_match=if_generation_match,
+                if_generation_not_match=if_generation_not_match,
+                if_metageneration_match=if_metageneration_match,
+                if_metageneration_not_match=if_metageneration_not_match,
+                **kwargs,
+            )
+            final_metadata = _utils.inject_traceparent_to_metadata(metadata)
+            await self._grpc_client.delete_object(
+                request=request,
+                metadata=final_metadata,
+                timeout=timeout,
+                retry=retry,
+            )
 
     async def get_object(
         self,
@@ -330,24 +396,31 @@ class AsyncGrpcClient:
         :returns: The object metadata resource.
         """
         _validate_metadata(metadata)
-        bucket_path = f"projects/_/buckets/{bucket_name}"
+        async with create_trace_span_helper(
+            self,
+            bucket_name,
+            "Storage.AsyncGrpcClient.getObject",
+            rpc_system="grpc",
+        ):
+            bucket_path = f"projects/_/buckets/{bucket_name}"
 
-        request = storage_v2.GetObjectRequest(
-            bucket=bucket_path,
-            object=object_name,
-            generation=generation,
-            if_generation_match=if_generation_match,
-            if_generation_not_match=if_generation_not_match,
-            if_metageneration_match=if_metageneration_match,
-            if_metageneration_not_match=if_metageneration_not_match,
-            soft_deleted=soft_deleted or False,
-            **kwargs,
-        )
+            request = storage_v2.GetObjectRequest(
+                bucket=bucket_path,
+                object=object_name,
+                generation=generation,
+                if_generation_match=if_generation_match,
+                if_generation_not_match=if_generation_not_match,
+                if_metageneration_match=if_metageneration_match,
+                if_metageneration_not_match=if_metageneration_not_match,
+                soft_deleted=soft_deleted or False,
+                **kwargs,
+            )
 
-        # Calls the underlying GAPIC StorageAsyncClient.get_object method
-        return await self._grpc_client.get_object(
-            request=request,
-            metadata=metadata,
-            timeout=timeout,
-            retry=retry,
-        )
+            final_metadata = _utils.inject_traceparent_to_metadata(metadata)
+            # Calls the underlying GAPIC StorageAsyncClient.get_object method
+            return await self._grpc_client.get_object(
+                request=request,
+                metadata=final_metadata,
+                timeout=timeout,
+                retry=retry,
+            )

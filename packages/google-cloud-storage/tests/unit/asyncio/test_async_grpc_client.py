@@ -40,12 +40,20 @@ _EXPECTED_KEEPALIVE_OPTIONS = (
 def _hermetic_env(monkeypatch):
     """Keeps the runner's environment from changing host or DirectPath resolution."""
     monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
-
-
-def _make_credentials():
-    return mock.Mock(
-        spec=auth_credentials.Credentials, universe_domain="googleapis.com"
+    monkeypatch.delenv(
+        "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT", raising=False
     )
+    monkeypatch.delenv("GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS", raising=False)
+    monkeypatch.delenv("GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS", raising=False)
+    monkeypatch.delenv("GCS_PYTHON_CLIENT_ZERO_COPY_BIDI_READ", raising=False)
+
+
+def _make_credentials(spec=None):
+    if spec is None:
+        return mock.Mock(
+            spec=auth_credentials.Credentials, universe_domain="googleapis.com"
+        )
+    return mock.Mock(spec=spec)
 
 
 class TestAsyncGrpcClient:
@@ -178,6 +186,107 @@ class TestAsyncGrpcClient:
         mock_transport_cls.assert_called_once_with(
             host="storage.googleapis.com", channel=mock_channel
         )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_metrics_properties(self, mock_async_storage_client):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            client = async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                enable_metrics=True,
+                enable_debug_metrics=True,
+            )
+            assert client.metrics_enabled is True
+            assert client.debug_metrics_enabled is True
+
+            client_base_false = async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                enable_metrics=False,
+                enable_debug_metrics=True,
+            )
+            assert client_base_false.metrics_enabled is False
+            assert client_base_false.debug_metrics_enabled is True
+
+            client_both_false = async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                enable_metrics=False,
+                enable_debug_metrics=False,
+            )
+            assert client_both_false.metrics_enabled is False
+            assert client_both_false.debug_metrics_enabled is False
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=False,
+        ):
+            client = async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                enable_metrics=True,
+                enable_debug_metrics=True,
+            )
+            assert client.metrics_enabled is False
+            assert client.debug_metrics_enabled is False
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_ctor_w_invalid_enable_metrics_raises_type_error(
+        self, mock_async_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        with pytest.raises(TypeError):
+            async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                enable_metrics="true",
+            )
+        with pytest.raises(TypeError):
+            async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                enable_debug_metrics="true",
+            )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_ctor_metrics_defaults_and_env_fallback(self, mock_async_storage_client):
+        from google.cloud.storage import _opentelemetry_metrics
+
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        with mock.patch.multiple(
+            _opentelemetry_metrics,
+            HAS_OPENTELEMETRY_METRICS=True,
+            _ENABLE_METRICS_DEV_GATE=True,
+        ):
+            with mock.patch.dict("os.environ", {}, clear=True):
+                client = async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+                assert client._enable_metrics is None
+                assert client._enable_debug_metrics is None
+                assert client.metrics_enabled is False
+                assert client.debug_metrics_enabled is False
+
+            with mock.patch.dict(
+                "os.environ",
+                {
+                    "GCP_STORAGE_PYTHON_ENABLE_OTEL_METRICS": "true",
+                    "GCP_STORAGE_PYTHON_ENABLE_OTEL_DEBUG_METRICS": "true",
+                },
+                clear=True,
+            ):
+                client = async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+                assert client.metrics_enabled is True
+                assert client.debug_metrics_enabled is True
 
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
     def test_grpc_client_property(self, mock_grpc_gapic_client):
@@ -466,11 +575,133 @@ class TestAsyncGrpcClient:
         with pytest.raises(expected_exc):
             await client.get_object("bucket", "object", metadata=invalid_metadata)
 
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_async_grpc_client_attempt_direct_path_xds_over_interconnect(
+        self, mock_async_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        async_grpc_client.AsyncGrpcClient(
+            credentials=mock_creds,
+            attempt_direct_path_xds_over_interconnect=True,
+        )
+
+        kwargs = mock_async_storage_client.call_args.kwargs
+        client_info = kwargs["client_info"]
+        primary_user_agent = client_info.to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage-direct.googleapis.com",
+            quota_project_id=None,
+            attempt_direct_path=True,
+            attempt_direct_path_xds_over_interconnect=True,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_create_gapic_client_custom_client_options_with_interconnect(
+        self, mock_async_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        client_options_obj = client_options.ClientOptions(
+            api_endpoint="custom.endpoint.com",
+            quota_project_id="my-quota-proj",
+        )
+        async_grpc_client.AsyncGrpcClient(
+            credentials=mock_creds,
+            client_options=client_options_obj,
+            attempt_direct_path_xds_over_interconnect=True,
+        )
+
+        kwargs = mock_async_storage_client.call_args.kwargs
+        client_info = kwargs["client_info"]
+        primary_user_agent = client_info.to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="custom.endpoint.com",
+            quota_project_id="my-quota-proj",
+            attempt_direct_path=True,
+            attempt_direct_path_xds_over_interconnect=True,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_async_grpc_client_interconnect_env_override(
+        self, mock_async_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        with mock.patch.dict(
+            "os.environ",
+            {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "true"},
+        ):
+            async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                attempt_direct_path=False,
+                attempt_direct_path_xds_over_interconnect=False,
+            )
+
+        kwargs = mock_async_storage_client.call_args.kwargs
+        client_info = kwargs["client_info"]
+        primary_user_agent = client_info.to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage-direct.googleapis.com",
+            quota_project_id=None,
+            attempt_direct_path=True,
+            attempt_direct_path_xds_over_interconnect=True,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+
+        mock_transport_cls.create_channel.reset_mock()
+        with mock.patch.dict(
+            "os.environ",
+            {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": " FALSE "},
+        ):
+            async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                attempt_direct_path_xds_over_interconnect=True,
+            )
+
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.googleapis.com",
+            quota_project_id=None,
+            attempt_direct_path=True,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+
+        with mock.patch.dict(
+            "os.environ",
+            {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "invalid"},
+        ):
+            with pytest.raises(ValueError):
+                async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+
     @pytest.mark.parametrize(
         "env,opts,expected_host",
         [
             (
-                {},
+                {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "true"},
                 {"universe_domain": "example.com"},
                 "storage.example.com",
             ),
@@ -502,6 +733,7 @@ class TestAsyncGrpcClient:
                 credentials=mock_creds,
                 client_options=opts,
                 attempt_direct_path=True,
+                attempt_direct_path_xds_over_interconnect=True,
             )
 
         assert client.universe_domain == "example.com"
@@ -633,6 +865,103 @@ class TestAsyncGrpcClient:
 
         assert client.universe_domain == expected
         mock_insecure_channel.assert_called_once_with("localhost:8888")
+
+    @mock.patch("google.api_core.grpc_helpers_async.create_channel")
+    def test_real_gapic_client_integration_interconnect(self, mock_create_channel):
+        import grpc.aio
+
+        mock_channel = mock.MagicMock(spec=grpc.aio.Channel)
+        mock_channel._unary_unary_interceptors = []
+        mock_create_channel.return_value = mock_channel
+        client = async_grpc_client.AsyncGrpcClient(
+            credentials=_make_credentials(),
+            attempt_direct_path_xds_over_interconnect=True,
+        )
+        assert client.universe_domain == "googleapis.com"
+        assert client.grpc_client.api_endpoint == "storage-direct.googleapis.com:443"
+        assert mock_create_channel.call_args.args[0] == "storage-direct.googleapis.com"
+        kwargs = mock_create_channel.call_args.kwargs
+        assert kwargs["attempt_direct_path"] is True
+        assert kwargs["attempt_direct_path_xds_over_interconnect"] is True
+        for option in _EXPECTED_KEEPALIVE_OPTIONS:
+            assert option in kwargs["options"]
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_universe_domain_and_interconnect_from_env(self, mock_async_storage_client):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        creds = _make_credentials()
+        creds.universe_domain = "example.com"
+        env = {
+            "GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com",
+            "GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "true",
+        }
+
+        with mock.patch.dict("os.environ", env):
+            client = async_grpc_client.AsyncGrpcClient(credentials=creds)
+
+        assert client.universe_domain == "example.com"
+        primary_ua = mock_async_storage_client.call_args.kwargs[
+            "client_info"
+        ].to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_ua),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.example.com",
+            quota_project_id=None,
+            attempt_direct_path=False,
+            credentials=creds,
+            options=expected_options,
+        )
+
+    @pytest.mark.parametrize("value", ["invalid", "1", "true"])
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_interconnect_env_not_read_outside_default_universe(
+        self, mock_async_storage_client, value
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        creds = _make_credentials()
+        creds.universe_domain = "example.com"
+        env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": value}
+
+        with mock.patch.dict("os.environ", env):
+            client = async_grpc_client.AsyncGrpcClient(
+                credentials=creds,
+                client_options={"universe_domain": "example.com"},
+            )
+
+        assert client.universe_domain == "example.com"
+        primary_ua = mock_async_storage_client.call_args.kwargs[
+            "client_info"
+        ].to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_ua),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.example.com",
+            quota_project_id=None,
+            attempt_direct_path=False,
+            credentials=creds,
+            options=expected_options,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_invalid_interconnect_env_raises_in_default_universe(
+        self, mock_async_storage_client
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        env = {"GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT": "invalid"}
+
+        with mock.patch.dict("os.environ", env):
+            with pytest.raises(
+                ValueError,
+                match="GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT",
+            ):
+                async_grpc_client.AsyncGrpcClient(credentials=_make_credentials())
+        mock_transport_cls.create_channel.assert_not_called()
 
     @mock.patch("google.api_core.grpc_helpers_async.create_channel")
     def test_real_gapic_client_integration_non_default_universe(
