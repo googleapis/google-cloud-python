@@ -15,7 +15,7 @@
 import inspect
 
 import aiohttp
-from aioresponses.core import RequestMatch  # type: ignore
+from aioresponses.core import CallbackResult, RequestMatch  # type: ignore
 
 
 class _DummyWriter:
@@ -52,15 +52,22 @@ class _CompatClientResponse(aiohttp.ClientResponse):
 
 
 def patch_aioresponses():
-    """Patch RequestMatch.__init__ to use _CompatClientResponse by default."""
+    """Patch RequestMatch and CallbackResult to use _CompatClientResponse."""
     if getattr(RequestMatch, "_is_compat_patched", False):
         return
     orig_init = RequestMatch.__init__
+    orig_callback_result_init = CallbackResult.__init__
 
     def _request_match_init(self, *args, **kwargs):
         if kwargs.get("response_class") is None:
             kwargs["response_class"] = _CompatClientResponse
         orig_init(self, *args, **kwargs)
 
+    def _callback_result_init(self, *args, **kwargs):
+        orig_callback_result_init(self, *args, **kwargs)
+        if self.response_class is None:
+            self.response_class = _CompatClientResponse
+
     RequestMatch.__init__ = _request_match_init
+    CallbackResult.__init__ = _callback_result_init
     RequestMatch._is_compat_patched = True
