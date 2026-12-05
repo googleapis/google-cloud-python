@@ -4,6 +4,17 @@
 
 [1]: https://pypi.org/project/google-auth/#history
 
+## [2.63.4](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.3...google-auth-v2.63.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **auth:** derive AIP-4111 JWT audience from URL for unscoped service_account credentials ([#19280](https://github.com/googleapis/google-cloud-python/issues/19280)) ([c8d1e64](https://github.com/googleapis/google-cloud-python/commit/c8d1e640dc37664b651d7be2547d31ab3a51eee6))
+* **auth:** refresh URL-derived self-signed JWTs on 401 across HTTP transports ([#19282](https://github.com/googleapis/google-cloud-python/issues/19282)) ([10fc96b](https://github.com/googleapis/google-cloud-python/commit/10fc96b6b29520f7352945240d47f987b5faddd0))
+* **auth:** reject backslashes in iam_endpoint_override ([#19363](https://github.com/googleapis/google-cloud-python/issues/19363)) ([a45b090](https://github.com/googleapis/google-cloud-python/commit/a45b090c1beacad3847259c090e6be241f4044e6))
+* **auth:** support IAM generateIdToken endpoint in async service_account IDTokenCredentials ([#19318](https://github.com/googleapis/google-cloud-python/issues/19318)) ([4a7b36a](https://github.com/googleapis/google-cloud-python/commit/4a7b36ac94a182062ea594aeb6c7c0babb1ef292))
+* **auth:** use universe_domain property in async IDTokenCredentials IAM refresh ([#19370](https://github.com/googleapis/google-cloud-python/issues/19370)) ([822b76d](https://github.com/googleapis/google-cloud-python/commit/822b76d241ab0d2bd258a60b31849e8c07f8d332))
+
 ## [2.63.3](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.2...google-auth-v2.63.3) (2026-12-04)
 
 
