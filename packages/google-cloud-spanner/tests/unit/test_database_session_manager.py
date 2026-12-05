@@ -659,6 +659,62 @@ class TestDatabaseSessionManager(TestCase):
             self.assertIs(manager._multiplexed_session, current_session)
             current_session.delete.assert_not_called()
 
+    def test_build_multiplexed_session_database_role_resolution(self):
+        from unittest import mock as stdlib_mock
+
+        from google.cloud.spanner_v1.pool import AbstractSessionPool, BurstyPool
+
+        class _NoSuperInitPool(AbstractSessionPool):
+            def __init__(self):
+                pass
+
+        class _DuckPool:
+            def __init__(self, database_role):
+                self.database_role = database_role
+
+        inherited_pool = BurstyPool(target_size=1)
+        inherited_pool._database_role = "leaked-role"
+
+        autospec_pool = stdlib_mock.create_autospec(BurstyPool, instance=True)
+
+        cases = [
+            ("pool_only", None, BurstyPool(database_role="pool-role"), "pool-role"),
+            (
+                "db_overrides_pool",
+                "db-role",
+                BurstyPool(database_role="pool-role"),
+                "db-role",
+            ),
+            (
+                "empty_db_falls_back_to_pool",
+                "",
+                BurstyPool(database_role="pool-role"),
+                "pool-role",
+            ),
+            ("shared_unroled_pool_no_leak", None, inherited_pool, None),
+            ("none_pool", None, None, None),
+            ("custom_pool_without_super_init", None, _NoSuperInitPool(), None),
+            ("mock_pool_ignored", None, stdlib_mock.Mock(), None),
+            ("autospec_pool_ignored", None, autospec_pool, None),
+            ("duck_pool_string_role", None, _DuckPool("duck-role"), "duck-role"),
+        ]
+
+        for name, db_role, pool, expected_role in cases:
+            with self.subTest(case=name):
+                database = build_database()
+                database._database_role = db_role
+                manager = DatabaseSessionsManager(database, pool)
+                with patch(
+                    "google.cloud.spanner_v1.database_sessions_manager.Session"
+                ) as mock_session_cls:
+                    session = manager._build_multiplexed_session()
+                    mock_session_cls.assert_called_once_with(
+                        database=database,
+                        database_role=expected_role,
+                        is_multiplexed=True,
+                    )
+                    session.create.assert_called_once_with()
+
     @staticmethod
     def _disable_multiplexed_sessions() -> None:
         """Sets environment variables to disable multiplexed sessions for all transactions types."""

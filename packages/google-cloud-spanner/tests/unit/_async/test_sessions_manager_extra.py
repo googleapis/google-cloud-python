@@ -559,3 +559,60 @@ class TestSessionsManagerExtra(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result)
             self.assertIs(manager._multiplexed_session, current_session)
             current_session.delete.assert_not_called()
+
+    async def test_build_multiplexed_session_database_role_resolution(self):
+        from google.cloud.spanner_v1._async.pool import AbstractSessionPool, BurstyPool
+
+        class _NoSuperInitPool(AbstractSessionPool):
+            def __init__(self):
+                pass
+
+        class _DuckPool:
+            def __init__(self, database_role):
+                self.database_role = database_role
+
+        inherited_pool = BurstyPool(target_size=1)
+        inherited_pool._database_role = "leaked-role"
+
+        autospec_pool = mock.create_autospec(BurstyPool, instance=True)
+
+        cases = [
+            ("pool_only", None, BurstyPool(database_role="pool-role"), "pool-role"),
+            (
+                "db_overrides_pool",
+                "db-role",
+                BurstyPool(database_role="pool-role"),
+                "db-role",
+            ),
+            (
+                "empty_db_falls_back_to_pool",
+                "",
+                BurstyPool(database_role="pool-role"),
+                "pool-role",
+            ),
+            ("shared_unroled_pool_no_leak", None, inherited_pool, None),
+            ("none_pool", None, None, None),
+            ("custom_pool_without_super_init", None, _NoSuperInitPool(), None),
+            ("mock_pool_ignored", None, mock.Mock(), None),
+            ("autospec_pool_ignored", None, autospec_pool, None),
+            ("duck_pool_string_role", None, _DuckPool("duck-role"), "duck-role"),
+        ]
+
+        for name, db_role, pool, expected_role in cases:
+            with self.subTest(case=name):
+                database = mock.Mock()
+                database.database_role = db_role
+                manager = DatabaseSessionsManager(database, pool)
+                mock_session = mock.AsyncMock()
+                with mock.patch(
+                    "google.cloud.spanner_v1._async.database_sessions_manager.Session",
+                    return_value=mock_session,
+                ) as mock_session_cls:
+                    session = await manager._build_multiplexed_session()
+                    self.assertIs(session, mock_session)
+                    mock_session_cls.assert_called_once_with(
+                        database=database,
+                        database_role=expected_role,
+                        is_multiplexed=True,
+                    )
+                    mock_session.create.assert_awaited_once_with()

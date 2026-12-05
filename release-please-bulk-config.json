@@ -177,6 +177,7 @@
         "google/apps/script/type/drive/gapic_version.py",
         "google/apps/script/type/gapic_version.py",
         "google/apps/script/type/gmail/gapic_version.py",
+        "google/apps/script/type/meet/gapic_version.py",
         "google/apps/script/type/sheets/gapic_version.py",
         "google/apps/script/type/slides/gapic_version.py"
       ]
