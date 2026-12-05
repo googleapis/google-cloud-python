@@ -13,10 +13,12 @@
 # limitations under the License.
 
 import asyncio
+import ssl
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest  # type: ignore
 import pytest_asyncio  # type: ignore
+import yarl  # type: ignore
 from aioresponses import aioresponses  # type: ignore
 
 import google.auth.aio.transport.aiohttp as auth_aiohttp
@@ -197,8 +199,6 @@ class TestRequest:
         exc.match("Cannot clone a closed transport.")
 
     async def test_request_clone_with_active_session(self):
-        import ssl
-
         from aiohttp import BasicAuth, ClientTimeout, TCPConnector
 
         custom_ssl = ssl.create_default_context()
@@ -323,3 +323,221 @@ class TestRequest:
         assert cloned._session._connector is not connector
         await request.close()
         await cloned.close()
+
+    async def test_request_clone_with_mtls_connector(self):
+        mtls_ssl = ssl.create_default_context()
+        orig_connector = auth_aiohttp._MutualTlsTCPConnector(
+            mtls_ssl,
+            limit=42,
+            limit_per_host=12,
+            force_close=True,
+            local_addr=("127.0.0.2", 0),
+        )
+        session = aiohttp.ClientSession(connector=orig_connector)
+        request = auth_aiohttp.Request(session=session)
+
+        cloned = request._clone()
+
+        assert cloned is not request
+        assert cloned._session is not session
+        assert cloned._session is not None
+
+        cloned_connector = cloned._session._connector
+        assert isinstance(cloned_connector, auth_aiohttp._MutualTlsTCPConnector)
+        assert cloned_connector is not orig_connector
+        assert cloned_connector._resolver is not orig_connector._resolver
+        assert cloned_connector._mtls_ssl_context is mtls_ssl
+        assert cloned_connector._limit == 42
+        assert cloned_connector._limit_per_host == 12
+        assert cloned_connector._force_close is True
+        assert _helpers_async._get_local_addr(cloned_connector) == ("127.0.0.2", 0)
+
+        loop = asyncio.get_running_loop()
+        mtls_req = aiohttp.ClientRequest(
+            "GET", yarl.URL("https://storage.mtls.googleapis.com/v1/b"), loop=loop
+        )
+        non_mtls_req = aiohttp.ClientRequest(
+            "GET", yarl.URL("https://example.com/v1/b"), loop=loop
+        )
+        assert cloned_connector._get_ssl_context(mtls_req) is mtls_ssl
+        assert cloned_connector._get_ssl_context(non_mtls_req) is not mtls_ssl
+
+        await request.close()
+        await cloned.close()
+
+
+class TestIsHttpsMtlsUrl:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://storage.mtls.googleapis.com/v1/b",
+            "HTTPS://STORAGE.MTLS.GOOGLEAPIS.COM/v1/b",
+            "https://storage.mtls.googleapis.com:443/v1/b",
+            "https://storage.mtls.googleapis.com./v1/b",
+            "https://storage.mtls.sandbox.googleapis.com/v1/b",
+            "https://storage.p.googleapis.com/v1/b",
+            "https://service.mtls.run.app/v1/b",
+            "https://mtls.googleapis.com/",
+        ],
+    )
+    def test_https_mtls_endpoints(self, url):
+        assert auth_aiohttp._is_https_mtls_url(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://storage.mtls.googleapis.com/v1/b",
+            "wss://storage.mtls.googleapis.com/ws",
+            "https://storage.googleapis.com/v1/b",
+            "https://example.com/v1/b",
+            "https://storage.googleapis.custom-domain.example/v1/b",
+            "https://notmtls.googleapis.com/v1/b",
+            "https://storage.mtls.googleapis.com.example.com/v1/b",
+            "https://storage.mtls.googleapis.com@example.com/v1/b",
+            "https://[::1/path",
+            "",
+            None,
+            123,
+            b"https://storage.mtls.googleapis.com/v1/b",
+        ],
+    )
+    def test_non_https_or_non_mtls_endpoints(self, url):
+        assert auth_aiohttp._is_https_mtls_url(url) is False
+
+
+@pytest.mark.asyncio
+class TestMutualTlsTCPConnector:
+    async def test_get_ssl_context_scopes_to_https_mtls_endpoints(self):
+        loop = asyncio.get_running_loop()
+        mtls_ctx = ssl.create_default_context()
+        connector = auth_aiohttp._MutualTlsTCPConnector(mtls_ctx)
+        try:
+            for mtls_url in (
+                "https://storage.mtls.googleapis.com/v1/b",
+                "https://storage.mtls.sandbox.googleapis.com/v1/b",
+                "https://storage.p.googleapis.com/v1/b",
+                "https://service.mtls.run.app/v1/b",
+            ):
+                req = aiohttp.ClientRequest("GET", yarl.URL(mtls_url), loop=loop)
+                assert connector._get_ssl_context(req) is mtls_ctx
+
+            for other_url in (
+                "https://storage.googleapis.com/v1/b",
+                "https://example.com/v1/b",
+                "https://storage.googleapis.custom-domain.example/v1/b",
+                "https://storage.mtls.googleapis.com@example.com/v1/b",
+                "wss://storage.mtls.googleapis.com/ws",
+            ):
+                req = aiohttp.ClientRequest("GET", yarl.URL(other_url), loop=loop)
+                resolved_ctx = connector._get_ssl_context(req)
+                assert isinstance(resolved_ctx, ssl.SSLContext)
+                assert resolved_ctx is not mtls_ctx
+
+            http_req = aiohttp.ClientRequest(
+                "GET", yarl.URL("http://storage.mtls.googleapis.com/v1/b"), loop=loop
+            )
+            assert connector._get_ssl_context(http_req) is None
+        finally:
+            await connector.close()
+
+    async def test_get_ssl_context_preserves_explicit_request_ssl(self):
+        loop = asyncio.get_running_loop()
+        mtls_ctx = ssl.create_default_context()
+        explicit_ctx = ssl.create_default_context()
+        connector = auth_aiohttp._MutualTlsTCPConnector(mtls_ctx)
+        try:
+            explicit_req = aiohttp.ClientRequest(
+                "GET",
+                yarl.URL("https://storage.mtls.googleapis.com/v1/b"),
+                loop=loop,
+                ssl=explicit_ctx,
+            )
+            assert connector._get_ssl_context(explicit_req) is explicit_ctx
+
+            unverified_req = aiohttp.ClientRequest(
+                "GET",
+                yarl.URL("https://storage.mtls.googleapis.com/v1/b"),
+                loop=loop,
+                ssl=False,
+            )
+            unverified_ctx = connector._get_ssl_context(unverified_req)
+            assert isinstance(unverified_ctx, ssl.SSLContext)
+            assert unverified_ctx is not mtls_ctx
+            assert unverified_ctx.verify_mode == ssl.CERT_NONE
+
+            # Verify compatibility with aiohttp versions where default req.ssl is None.
+            none_ssl_mtls_req = aiohttp.ClientRequest(
+                "GET",
+                yarl.URL("https://storage.mtls.googleapis.com/v1/b"),
+                loop=loop,
+            )
+            none_ssl_mtls_req._ssl = None  # type: ignore
+            assert connector._get_ssl_context(none_ssl_mtls_req) is mtls_ctx
+
+            none_ssl_other_req = aiohttp.ClientRequest(
+                "GET",
+                yarl.URL("https://example.com/v1/b"),
+                loop=loop,
+            )
+            none_ssl_other_req._ssl = None  # type: ignore
+            assert connector._get_ssl_context(none_ssl_other_req) is not mtls_ctx
+        finally:
+            await connector.close()
+
+    async def test_redirect_from_mtls_to_non_mtls_drops_mtls_ssl_context(self):
+        mtls_ctx = ssl.create_default_context()
+        connector = auth_aiohttp._MutualTlsTCPConnector(mtls_ctx)
+        seen = []
+        responses = iter(
+            [
+                (
+                    b"HTTP/1.1 302 Found\r\n"
+                    b"Location: https://other.example.com/target\r\n"
+                    b"Content-Length: 0\r\n"
+                    b"Connection: close\r\n\r\n"
+                ),
+                (
+                    b"HTTP/1.1 200 OK\r\n"
+                    b"Content-Length: 2\r\n"
+                    b"Connection: close\r\n\r\n"
+                    b"ok"
+                ),
+            ]
+        )
+
+        async def fake_create_connection(req, traces, timeout):
+            seen.append((str(req.url), connector._get_ssl_context(req)))
+            proto = connector._factory()
+            payload = next(responses)
+            transport = Mock()
+            transport.is_closing.return_value = False
+            transport.get_write_buffer_size.return_value = 0
+
+            def write(_data):
+                proto.data_received(payload)
+                proto.eof_received()
+
+            transport.write.side_effect = write
+            transport.close.side_effect = lambda: proto.connection_lost(None)
+            proto.connection_made(transport)
+            return proto
+
+        with patch.object(
+            connector, "_create_connection", side_effect=fake_create_connection
+        ):
+            session = aiohttp.ClientSession(connector=connector)
+            try:
+                resp = await session.get("https://storage.mtls.googleapis.com/start")
+                try:
+                    assert resp.status == 200
+                    assert await resp.read() == b"ok"
+                finally:
+                    resp.close()
+            finally:
+                await session.close()
+
+        assert len(seen) == 2
+        assert seen[0] == ("https://storage.mtls.googleapis.com/start", mtls_ctx)
+        assert seen[1][0] == "https://other.example.com/target"
+        assert isinstance(seen[1][1], ssl.SSLContext)
+        assert seen[1][1] is not mtls_ctx
