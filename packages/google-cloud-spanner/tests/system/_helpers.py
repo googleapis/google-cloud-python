@@ -16,6 +16,7 @@ import operator
 import os
 import time
 import uuid
+import warnings
 
 from google.api_core import datetime_helpers, exceptions
 from test_utils import retry
@@ -93,7 +94,7 @@ retry_false = retry.RetryResult(operator.not_)
 
 retry_503 = retry.RetryErrors(exceptions.ServiceUnavailable)
 retry_429_503 = retry.RetryErrors(
-    exceptions.TooManyRequests, exceptions.ServiceUnavailable, 8
+    (exceptions.TooManyRequests, exceptions.ServiceUnavailable), max_tries=8
 )
 retry_maybe_aborted_txn = retry.RetryErrors(exceptions.Aborted)
 retry_maybe_conflict = retry.RetryErrors(exceptions.Conflict)
@@ -111,7 +112,7 @@ def scrub_referencing_databases(to_scrub, db_list):
     for db_name in db_list:
         db = to_scrub.database(db_name.split("/")[-1])
         try:
-            retry_429_503(db.delete)()
+            retry_429_503(db.drop)()
         except exceptions.NotFound:  # lost the race
             pass
 
@@ -127,25 +128,34 @@ def scrub_instance_backups(to_scrub):
                 retry_429_503(bkp.delete)()
             except exceptions.NotFound:  # lost the race
                 pass
-    except exceptions.MethodNotImplemented:
-        # The CI emulator raises 501:  local versions seem fine.
+    except (exceptions.MethodNotImplemented, exceptions.NotFound):
+        # The CI emulator raises 501, and NotFound means the instance is gone.
         pass
 
 
 def scrub_instance_ignore_not_found(to_scrub):
     """Helper for func:`cleanup_old_instances`"""
-    scrub_instance_backups(to_scrub)
+    try:
+        for database_pb in to_scrub.list_databases():
+            db = to_scrub.database(database_pb.name.split("/")[-1])
+            try:
+                db.reload()
+                if db.enable_drop_protection:
+                    db.enable_drop_protection = False
+                    operation = db.update(["enable_drop_protection"])
+                    operation.result(DATABASE_OPERATION_TIMEOUT_IN_SECONDS)
+            except exceptions.NotFound:
+                pass
+            except Exception as exc:
+                warnings.warn(
+                    f"Failed to disable drop protection for database {db.name}: {exc}"
+                )
+    except exceptions.NotFound:
+        return
+    except Exception as exc:
+        warnings.warn(f"Failed to list databases for instance {to_scrub.name}: {exc}")
 
-    for database_pb in to_scrub.list_databases():
-        db = to_scrub.database(database_pb.name.split("/")[-1])
-        db.reload()
-        try:
-            if db.enable_drop_protection:
-                db.enable_drop_protection = False
-                operation = db.update(["enable_drop_protection"])
-                operation.result(DATABASE_OPERATION_TIMEOUT_IN_SECONDS)
-        except exceptions.NotFound:
-            pass
+    scrub_instance_backups(to_scrub)
 
     try:
         retry_429_503(to_scrub.delete)()
@@ -161,7 +171,10 @@ def cleanup_old_instances(spanner_client):
         instance = instance_mod.Instance.from_pb(instance_pb, spanner_client)
 
         if "created" in instance.labels:
-            create_time = int(instance.labels["created"])
+            try:
+                create_time = int(instance.labels["created"])
+            except ValueError:
+                continue
 
             if create_time <= cutoff:
                 scrub_instance_ignore_not_found(instance)
