@@ -22,12 +22,17 @@ notebooks.
 from __future__ import absolute_import
 
 import contextlib
+import os
 import socket
 
 import google_auth_oauthlib.flow
 
 LOCALHOST = "localhost"
 DEFAULT_PORTS_TO_TRY = 100
+_DEFAULT_UNIVERSE_DOMAIN = "googleapis.com"
+_UNIVERSE_DOMAIN_ENV = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+_DEFAULT_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
+_DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token"
 
 
 def is_port_open(port):
@@ -87,7 +92,15 @@ def find_open_port(start=8080, stop=None):
 
 
 def get_user_credentials(
-    scopes, client_id, client_secret, minimum_port=8080, maximum_port=None
+    scopes,
+    client_id,
+    client_secret,
+    minimum_port=8080,
+    maximum_port=None,
+    *,
+    universe_domain=None,
+    auth_uri=None,
+    token_uri=None,
 ):
     """Gets credentials associated with your Google user account.
 
@@ -123,10 +136,32 @@ def get_user_credentials(
         maximum_port (Optional[int]):
             End of range of ports to try (not including exactly equals ``stop``).
             This function tries 100 possible ports if no ``stop`` is specified.
+        universe_domain (Optional[str]):
+            The universe domain to associate with the resulting credentials.
+            If not provided, falls back to the ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``
+            environment variable and then ``"googleapis.com"``. When using a
+            non-default universe domain, both ``auth_uri`` and ``token_uri``
+            must be provided.
+        auth_uri (Optional[str]):
+            The OAuth 2.0 authorization endpoint URI. Defaults to
+            ``https://accounts.google.com/o/oauth2/auth`` for the default
+            ``"googleapis.com"`` universe. Required for non-default universe
+            domains.
+        token_uri (Optional[str]):
+            The OAuth 2.0 token endpoint URI. Defaults to
+            ``https://oauth2.googleapis.com/token`` for the default
+            ``"googleapis.com"`` universe. Required for non-default universe
+            domains.
 
     Returns:
         google.oauth2.credentials.Credentials:
             The OAuth 2.0 credentials for the user.
+
+    Raises:
+        ValueError: If ``universe_domain`` is not a non-empty string, or if a
+            non-default universe domain is configured without both ``auth_uri``
+            and ``token_uri``.
+        ConnectionError: If no open port can be found on localhost.
 
     Examples:
         Get credentials for your user account and use them to run a query
@@ -158,14 +193,45 @@ def get_user_credentials(
             print(list(bigquery_client.query("SELECT 1").result()))
     """
 
-    client_config = {
-        "installed": {
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-            "token_uri": "https://oauth2.googleapis.com/token",
-        }
+    raw_universe = (
+        universe_domain
+        if universe_domain is not None
+        else os.getenv(_UNIVERSE_DOMAIN_ENV)
+    )
+    if raw_universe is not None:
+        if not isinstance(raw_universe, str) or not raw_universe.strip():
+            raise ValueError("universe_domain must be a non-empty string.")
+        effective_universe = raw_universe.strip()
+    else:
+        effective_universe = _DEFAULT_UNIVERSE_DOMAIN
+
+    if effective_universe != _DEFAULT_UNIVERSE_DOMAIN:
+        if (
+            not isinstance(auth_uri, str)
+            or not auth_uri.strip()
+            or not isinstance(token_uri, str)
+            or not token_uri.strip()
+        ):
+            raise ValueError(
+                "auth_uri and token_uri must be provided when using a "
+                "non-default universe_domain."
+            )
+        resolved_auth_uri = auth_uri.strip()
+        resolved_token_uri = token_uri.strip()
+    else:
+        resolved_auth_uri = auth_uri or _DEFAULT_AUTH_URI
+        resolved_token_uri = token_uri or _DEFAULT_TOKEN_URI
+
+    installed_config = {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "auth_uri": resolved_auth_uri,
+        "token_uri": resolved_token_uri,
     }
+    if effective_universe != _DEFAULT_UNIVERSE_DOMAIN or universe_domain is not None:
+        installed_config["universe_domain"] = effective_universe
+
+    client_config = {"installed": installed_config}
 
     app_flow = google_auth_oauthlib.flow.InstalledAppFlow.from_client_config(
         client_config, scopes=scopes
