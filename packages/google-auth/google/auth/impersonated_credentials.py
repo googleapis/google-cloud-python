@@ -724,6 +724,12 @@ class IDTokenCredentials(credentials.CredentialsWithQuotaProject):
         self._target_audience = target_audience
         self._include_email = include_email
         self._quota_project_id = quota_project_id
+        self._universe_domain = target_credentials.universe_domain
+
+    @property
+    def universe_domain(self):
+        """The universe domain value."""
+        return self._target_credentials.universe_domain
 
     def from_credentials(self, target_credentials, target_audience=None):
         return self.__class__(
