@@ -2464,26 +2464,23 @@ LIMIT 1
         return level.name.replace("_", " ")
 
     def do_rollback(self, dbapi_connection):
-        """
-        To prevent rollback exception, don't rollback
-        committed/rolled back transactions.
-        """
+        """Roll back any active client transaction on the DB-API connection."""
         if not isinstance(dbapi_connection, spanner_dbapi.Connection):
             dbapi_connection = dbapi_connection.connection
 
-        if dbapi_connection._transaction and (
-            dbapi_connection._transaction.rolled_back
-            or dbapi_connection._transaction.committed
+        if (
+            getattr(dbapi_connection, "is_closed", False) is True
+            or not dbapi_connection._client_transaction_started
         ):
-            pass
-        else:
-            trace_attributes = {
-                "db.instance": dbapi_connection.database.name
-                if dbapi_connection.database
-                else ""
-            }
-            with trace_call("SpannerSqlAlchemy.Rollback", trace_attributes):
-                dbapi_connection.rollback()
+            return
+
+        trace_attributes = {
+            "db.instance": dbapi_connection.database.name
+            if dbapi_connection.database
+            else ""
+        }
+        with trace_call("SpannerSqlAlchemy.Rollback", trace_attributes):
+            dbapi_connection.rollback()
 
     def do_commit(self, dbapi_connection):
         trace_attributes = {
