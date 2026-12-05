@@ -117,7 +117,8 @@ def credentials_from_session(session, client_config=None):
         google.oauth2.credentials.Credentials: The constructed credentials.
 
     Raises:
-        ValueError: If there is no access token in the session.
+        ValueError: If there is no access token in the session or if
+            ``universe_domain`` in ``client_config`` is not a non-empty string.
     """
     client_config = client_config if client_config is not None else {}
 
@@ -125,6 +126,15 @@ def credentials_from_session(session, client_config=None):
         raise ValueError(
             "There is no access token for this session, did you call fetch_token?"
         )
+
+    extra_kwargs = {}
+    universe_domain = client_config.get("universe_domain")
+    if universe_domain is not None:
+        if not isinstance(universe_domain, str) or not universe_domain.strip():
+            raise ValueError(
+                "universe_domain in client_config must be a non-empty string."
+            )
+        extra_kwargs["universe_domain"] = universe_domain.strip()
 
     if "3pi" in client_config:
         credentials = external_account_authorized_user.Credentials(
@@ -135,6 +145,7 @@ def credentials_from_session(session, client_config=None):
             client_secret=client_config.get("client_secret"),
             token_info_url=client_config.get("token_info_url"),
             scopes=session.scope,
+            **extra_kwargs,
         )
     else:
         credentials = google.oauth2.credentials.Credentials(
@@ -146,6 +157,7 @@ def credentials_from_session(session, client_config=None):
             client_secret=client_config.get("client_secret"),
             scopes=session.scope,
             granted_scopes=session.token.get("scope"),
+            **extra_kwargs,
         )
     credentials.expiry = datetime.datetime.fromtimestamp(
         session.token["expires_at"], datetime.timezone.utc

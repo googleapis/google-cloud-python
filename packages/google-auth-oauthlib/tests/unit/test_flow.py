@@ -14,6 +14,7 @@
 
 import concurrent.futures
 import datetime
+import inspect
 import json
 import logging
 import os
@@ -28,8 +29,16 @@ from unittest import mock
 
 import pytest
 import requests
+from google.auth import external_account_authorized_user
 
 from google_auth_oauthlib import flow
+
+_SUPPORTS_UNIVERSE_DOMAIN = (
+    "universe_domain"
+    in inspect.signature(
+        external_account_authorized_user.Credentials.__init__
+    ).parameters
+)
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 CLIENT_SECRETS_FILE = os.path.join(DATA_DIR, "client_secrets.json")
@@ -245,6 +254,53 @@ class TestFlow(object):
         session = instance.authorized_session()
 
         assert session.credentials.token == mock.sentinel.access_token
+
+    def test_from_client_config_top_level_universe_domain(self):
+        inner = CLIENT_SECRETS_INFO["web"].copy()
+        client_config = {"web": inner, "universe_domain": "example.com"}
+
+        instance = flow.Flow.from_client_config(
+            client_config, scopes=mock.sentinel.scopes
+        )
+
+        assert instance.client_config["universe_domain"] == "example.com"
+        assert "universe_domain" not in inner
+
+    def test_from_client_config_nested_universe_domain_precedence(self):
+        inner = CLIENT_SECRETS_INFO["web"].copy()
+        inner["universe_domain"] = "nested.example.com"
+        client_config = {"web": inner, "universe_domain": "top.example.com"}
+
+        instance = flow.Flow.from_client_config(
+            client_config, scopes=mock.sentinel.scopes
+        )
+
+        assert instance.client_config["universe_domain"] == "nested.example.com"
+
+    @pytest.mark.skipif(
+        not _SUPPORTS_UNIVERSE_DOMAIN,
+        reason="Requires google-auth with universe_domain support",
+    )
+    def test_credentials_3pi_top_level_universe_domain(self):
+        inner = CLIENT_SECRETS_INFO["web"].copy()
+        inner["3pi"] = True
+        inner["token_uri"] = "https://sts.example.com/v1/token"
+        inner["token_info_url"] = "https://sts.example.com/v1/introspect"
+        client_config = {"web": inner, "universe_domain": "example.com"}
+
+        instance = flow.Flow.from_client_config(
+            client_config, scopes=mock.sentinel.scopes
+        )
+        instance.oauth2session.token = {
+            "access_token": mock.sentinel.access_token,
+            "refresh_token": mock.sentinel.refresh_token,
+            "expires_at": 643969200.0,
+        }
+
+        credentials = instance.credentials
+
+        assert isinstance(credentials, external_account_authorized_user.Credentials)
+        assert credentials.universe_domain == "example.com"
 
 
 class TestInstalledAppFlow(object):
