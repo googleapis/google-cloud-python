@@ -15,6 +15,7 @@
 """Helper functions for getting mTLS cert and key."""
 
 import contextlib
+import functools
 import inspect
 import json
 import logging
@@ -28,10 +29,6 @@ import time
 from os import environ, getenv, path
 from typing import Generator, List, Optional, Tuple, Union, cast
 from urllib.parse import urlsplit
-
-from cryptography import x509
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
 
 from google.auth import _agent_identity_utils, _cloud_sdk, environment_vars, exceptions
 
@@ -173,6 +170,9 @@ def _encrypt_key_if_plaintext(
     context) to attempt loading the key directly and handle any failures.
     """
     import secrets
+
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import serialization
 
     try:
         pkey = serialization.load_pem_private_key(key_bytes, password=None)
@@ -760,10 +760,13 @@ def _read_cert_and_key_files(cert_path, key_path):
     )
 
 
+@functools.lru_cache(maxsize=1)
 def _get_key_match_load_kwargs():
     # Only the public half is compared, so skip RSA private-key validation
     # where supported (cryptography >= 39.0.0); it is slow and the TLS layer
     # does not perform it either.
+    from cryptography.hazmat.primitives import serialization
+
     try:
         if (
             "unsafe_skip_rsa_key_validation"
@@ -775,20 +778,24 @@ def _get_key_match_load_kwargs():
     return {}
 
 
-_KEY_MATCH_LOAD_KWARGS = _get_key_match_load_kwargs()
-
-
 def _has_cert_key_mismatch(cert_chain, key):
     """Checks whether the private key does not belong to the leaf certificate.
 
-    Returns False when either value cannot be parsed (for example, a
-    passphrase-encrypted key) because no mismatch can be detected, leaving
-    validation to the TLS layer as before.
+    Returns False when cryptography is unavailable or either value cannot be
+    parsed (for example, a passphrase-encrypted key) because no mismatch can be
+    detected, leaving validation to the TLS layer as before.
     """
+    try:
+        from cryptography import x509
+        from cryptography.exceptions import UnsupportedAlgorithm
+        from cryptography.hazmat.primitives import serialization
+    except ImportError:
+        return False
+
     try:
         cert_public_key = x509.load_pem_x509_certificate(cert_chain).public_key()
         key_public_key = serialization.load_pem_private_key(
-            key, password=None, **_KEY_MATCH_LOAD_KWARGS
+            key, password=None, **_get_key_match_load_kwargs()
         ).public_key()
     except (ValueError, TypeError, UnsupportedAlgorithm, x509.InvalidVersion):
         return False
@@ -1028,6 +1035,8 @@ def decrypt_private_key(key, passphrase):
         key = key.encode("utf-8")
     if isinstance(passphrase, str):
         passphrase = passphrase.encode("utf-8")
+
+    from cryptography.hazmat.primitives import serialization
 
     # First convert encrypted_key_bytes to PKey object
     pkey = serialization.load_pem_private_key(key, password=passphrase)

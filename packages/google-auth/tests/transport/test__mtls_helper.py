@@ -963,8 +963,26 @@ class TestReadCertAndKeyFile(object):
         )
         mock_sleep.assert_not_called()
 
+    @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
+    def test_missing_cryptography_skips_match_check(self, mock_sleep):
+        cert_path = os.path.join(pytest.data_dir, "other_cert.pem")
+        key_path = os.path.join(pytest.data_dir, "privatekey.pem")
+        with open(cert_path, "rb") as cert_file:
+            other_cert = cert_file.read()
+
+        blocked_modules = {
+            "cryptography": None,
+            **{name: None for name in sys.modules if name.startswith("cryptography.")},
+        }
+        with mock.patch.dict(sys.modules, blocked_modules):
+            assert _mtls_helper._read_cert_and_key_files(cert_path, key_path) == (
+                other_cert,
+                pytest.private_key_bytes,
+            )
+        mock_sleep.assert_not_called()
+
     @pytest.mark.skipif(
-        not _mtls_helper._KEY_MATCH_LOAD_KWARGS,
+        not _mtls_helper._get_key_match_load_kwargs(),
         reason="Requires unsafe_skip_rsa_key_validation (cryptography >= 39.0.0)",
     )
     @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
@@ -1028,12 +1046,16 @@ class TestReadCertAndKeyFile(object):
         ],
     )
     def test_get_key_match_load_kwargs(self, signature_side_effect, expected_kwargs):
-        with mock.patch(
-            "google.auth.transport._mtls_helper.inspect.signature",
-            autospec=True,
-            side_effect=signature_side_effect,
-        ):
-            assert _mtls_helper._get_key_match_load_kwargs() == expected_kwargs
+        _mtls_helper._get_key_match_load_kwargs.cache_clear()
+        try:
+            with mock.patch(
+                "google.auth.transport._mtls_helper.inspect.signature",
+                autospec=True,
+                side_effect=signature_side_effect,
+            ):
+                assert _mtls_helper._get_key_match_load_kwargs() == expected_kwargs
+        finally:
+            _mtls_helper._get_key_match_load_kwargs.cache_clear()
 
     @pytest.mark.parametrize(
         "initial_cert, initial_key",
