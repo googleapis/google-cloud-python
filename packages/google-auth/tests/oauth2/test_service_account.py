@@ -1113,6 +1113,49 @@ class TestCredentials(object):
         )
         assert payload["aud"] == f"https://pubsub.{FAKE_UNIVERSE_DOMAIN}/"
 
+    def test_refresh_self_signed_jwt_for_url(self):
+        """_refresh_self_signed_jwt_for_url re-mints cached URL JWTs when applicable."""
+        credentials = service_account.Credentials(
+            SIGNER,
+            self.SERVICE_ACCOUNT_EMAIL,
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain=FAKE_UNIVERSE_DOMAIN,
+        )
+        request = mock.create_autospec(transport.Request, instance=True)
+        target_url = f"https://storage.{FAKE_UNIVERSE_DOMAIN}/storage/v1/b"
+        real_now = _helpers.utcnow()
+        past_time = real_now - datetime.timedelta(seconds=30)
+
+        with mock.patch.object(_helpers, "utcnow", return_value=past_time):
+            first_headers = {}
+            credentials.before_request(request, "GET", target_url, first_headers)
+
+        with mock.patch.object(_helpers, "utcnow", return_value=real_now):
+            assert credentials._refresh_self_signed_jwt_for_url(request, target_url)
+            second_headers = {}
+            credentials.before_request(request, "GET", target_url, second_headers)
+
+        request.assert_not_called()
+        first_token = first_headers["authorization"].split(" ", 1)[1]
+        second_token = second_headers["authorization"].split(" ", 1)[1]
+        assert first_token != second_token
+        first_payload = jwt.decode(first_token, PUBLIC_CERT_BYTES)
+        second_payload = jwt.decode(second_token, PUBLIC_CERT_BYTES)
+        assert first_payload["aud"] == f"https://storage.{FAKE_UNIVERSE_DOMAIN}/"
+        assert second_payload["aud"] == f"https://storage.{FAKE_UNIVERSE_DOMAIN}/"
+        assert second_payload["iat"] > first_payload["iat"]
+
+        # Relative URLs and non-URL-JWT credentials return False.
+        assert not credentials._refresh_self_signed_jwt_for_url(
+            request, "/storage/v1/b"
+        )
+        scoped = credentials.with_scopes(
+            ["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        assert not scoped._refresh_self_signed_jwt_for_url(request, target_url)
+        default_creds = self.make_credentials()
+        assert not default_creds._refresh_self_signed_jwt_for_url(request, target_url)
+
     @pytest.mark.parametrize(
         "url,expected",
         [
