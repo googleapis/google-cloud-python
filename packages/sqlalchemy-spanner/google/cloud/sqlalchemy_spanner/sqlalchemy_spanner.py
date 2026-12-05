@@ -21,6 +21,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import sqlalchemy
 from google.api_core.client_options import ClientOptions
 from google.auth.credentials import AnonymousCredentials
+from google.cloud.spanner_dbapi.batch_dml_executor import BatchMode
+from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
 from google.cloud.spanner_v1 import Client, TransactionOptions, param_types
 from google.cloud.spanner_v1.data_types import JsonObject
 from sqlalchemy import ForeignKeyConstraint, PickleType, TypeDecorator, types
@@ -73,17 +75,104 @@ if USING_SQLACLCHEMY_20:
     from sqlalchemy.engine.reflection import ObjectKind
 
 
+_INITIAL_CONNECTION_STATE_KEY = "_spanner_initial_connection_state"
+
+
+def _unwrap_spanner_connection(dbapi_conn):
+    if isinstance(dbapi_conn, spanner_dbapi.Connection):
+        return dbapi_conn
+    if hasattr(dbapi_conn, "driver_connection"):
+        dbapi_conn = dbapi_conn.driver_connection
+    elif hasattr(dbapi_conn, "connection"):
+        dbapi_conn = dbapi_conn.connection
+    return dbapi_conn if isinstance(dbapi_conn, spanner_dbapi.Connection) else None
+
+
+@listens_for(Pool, "connect")
+def _record_initial_connection_state(dbapi_conn, connection_record):
+    """Capture connect-time defaults for mutable DB-API connection settings."""
+    conn = _unwrap_spanner_connection(dbapi_conn)
+    if (
+        conn is None
+        or connection_record is None
+        or not hasattr(connection_record, "info")
+    ):
+        return
+
+    initial_state = {
+        "autocommit_dml_mode": getattr(
+            conn, "_autocommit_dml_mode", AutocommitDmlMode.TRANSACTIONAL
+        ),
+    }
+    if hasattr(conn, "data_boost_enabled"):
+        initial_state["data_boost_enabled"] = bool(conn.data_boost_enabled)
+    if hasattr(conn, "auto_partition_mode"):
+        initial_state["auto_partition_mode"] = bool(conn.auto_partition_mode)
+    if hasattr(conn, "_connection_variables") and isinstance(
+        conn._connection_variables, dict
+    ):
+        if "ignore_transaction_warnings" in conn._connection_variables:
+            initial_state["ignore_transaction_warnings"] = conn._connection_variables[
+                "ignore_transaction_warnings"
+            ]
+    connection_record.info[_INITIAL_CONNECTION_STATE_KEY] = initial_state
+
+
 @listens_for(Pool, "reset")
 def reset_connection(dbapi_conn, connection_record, reset_state=None):
     """An event of returning a connection back to a pool."""
-    if hasattr(dbapi_conn, "connection"):
-        dbapi_conn = dbapi_conn.connection
-    if isinstance(dbapi_conn, spanner_dbapi.Connection):
-        if dbapi_conn.inside_transaction:
-            dbapi_conn.rollback()
+    dbapi_conn = _unwrap_spanner_connection(dbapi_conn)
+    if dbapi_conn is None or getattr(dbapi_conn, "is_closed", False) is True:
+        return
 
-        dbapi_conn.staleness = None
-        dbapi_conn.read_only = False
+    if getattr(dbapi_conn, "_batch_mode", BatchMode.NONE) != BatchMode.NONE:
+        dbapi_conn.abort_batch()
+
+    has_pending_tx_state = (
+        getattr(dbapi_conn, "_spanner_transaction_started", False) is True
+        or getattr(dbapi_conn, "_transaction_begin_marked", False) is True
+        or bool(getattr(dbapi_conn, "_ddl_statements", None))
+    )
+    if (
+        has_pending_tx_state
+        and getattr(dbapi_conn, "_client_transaction_started", False) is True
+    ):
+        dbapi_conn.rollback()
+
+    initial_state = (
+        connection_record.info.get(_INITIAL_CONNECTION_STATE_KEY, {})
+        if connection_record is not None and hasattr(connection_record, "info")
+        else {}
+    )
+
+    if hasattr(dbapi_conn, "_autocommit_dml_mode"):
+        dbapi_conn._autocommit_dml_mode = initial_state.get(
+            "autocommit_dml_mode", AutocommitDmlMode.TRANSACTIONAL
+        )
+    if hasattr(dbapi_conn, "data_boost_enabled"):
+        dbapi_conn.data_boost_enabled = initial_state.get("data_boost_enabled", False)
+    if hasattr(dbapi_conn, "auto_partition_mode"):
+        dbapi_conn.auto_partition_mode = initial_state.get("auto_partition_mode", False)
+    if hasattr(dbapi_conn, "request_priority"):
+        dbapi_conn.request_priority = None
+    if hasattr(dbapi_conn, "transaction_tag"):
+        dbapi_conn.transaction_tag = None
+    if hasattr(dbapi_conn, "_connection_variables") and isinstance(
+        dbapi_conn._connection_variables, dict
+    ):
+        if "ignore_transaction_warnings" in initial_state:
+            dbapi_conn._connection_variables["ignore_transaction_warnings"] = (
+                initial_state["ignore_transaction_warnings"]
+            )
+        else:
+            dbapi_conn._connection_variables.pop("ignore_transaction_warnings", None)
+    if hasattr(dbapi_conn, "_transaction"):
+        dbapi_conn._transaction = None
+    if hasattr(dbapi_conn, "_snapshot"):
+        dbapi_conn._snapshot = None
+
+    dbapi_conn.staleness = None
+    dbapi_conn.read_only = False
 
 
 # TODO(https://github.com/googleapis/google-cloud-python/issues/19209): Move the
