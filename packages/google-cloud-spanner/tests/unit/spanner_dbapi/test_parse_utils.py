@@ -244,6 +244,62 @@ class TestParseUtils(unittest.TestCase):
             ),
         )
 
+    def test_multi_line_client_side_statements(self):
+        sql = "SELECT s.SongName\nFROM Songs AS s\nWHERE s.SingerId = @id\nLIMIT 10"
+        cases = [
+            ("PARTITION", ClientSideStatementType.PARTITION_QUERY),
+            ("RUN PARTITIONED QUERY", ClientSideStatementType.RUN_PARTITIONED_QUERY),
+            ("PARTITION\n", ClientSideStatementType.PARTITION_QUERY),
+            (
+                "RUN\nPARTITIONED\nQUERY\n",
+                ClientSideStatementType.RUN_PARTITIONED_QUERY,
+            ),
+        ]
+        for prefix, statement_type in cases:
+            with self.subTest(prefix=prefix):
+                query = f"{prefix} {sql}"
+                parsed_statement = classify_statement(query)
+                self.assertEqual(
+                    parsed_statement,
+                    ParsedStatement(
+                        StatementType.CLIENT_SIDE,
+                        Statement(query),
+                        statement_type,
+                        [sql],
+                    ),
+                )
+
+    def test_run_partition_multi_line_id(self):
+        query = "RUN PARTITION abc\ndef"
+        parsed_statement = classify_statement(query)
+        self.assertEqual(parsed_statement.client_side_statement_params, ["abc\ndef"])
+
+    def test_set_statements_multi_line_value(self):
+        cases = [
+            (
+                "SET AUTOCOMMIT_DML_MODE = PARTITIONED_NON_ATOMIC\nTRANSACTIONAL",
+                ClientSideStatementType.SET_AUTOCOMMIT_DML_MODE,
+                "PARTITIONED_NON_ATOMIC\nTRANSACTIONAL",
+            ),
+            (
+                "SET DATA_BOOST_ENABLED = TRUE\nFALSE",
+                ClientSideStatementType.SET_DATA_BOOST_ENABLED,
+                "TRUE\nFALSE",
+            ),
+            (
+                "SET AUTO_PARTITION_MODE = TRUE\nFALSE",
+                ClientSideStatementType.SET_AUTO_PARTITION_MODE,
+                "TRUE\nFALSE",
+            ),
+        ]
+        for query, statement_type, value in cases:
+            with self.subTest(query=query):
+                parsed_statement = classify_statement(query)
+                self.assertEqual(
+                    parsed_statement.client_side_statement_type, statement_type
+                )
+                self.assertEqual(parsed_statement.client_side_statement_params, [value])
+
     def test_set_autocommit_dml_mode_stmt(self):
         parsed_statement = classify_statement(
             "  set autocommit_dml_mode = PARTITIONED_NON_ATOMIC  "
