@@ -522,7 +522,10 @@ def _extract_types(
     operation,
     extra_type_sub=re.compile(
         r"""
-        (%*)          # Extra %s.  We'll deal with these in the replacement code
+        # Only start matching at the beginning of a run of `%` characters so
+        # non-matching runs (e.g. many `%` not followed by `s`) fail in O(N)
+        # rather than retrying from every `%` index in O(N^2) time.
+        (?<!%)(%*)    # Extra %s.  We'll deal with these in the replacement code
 
         %             # Beginning of replacement, %s, %(...)s
 
