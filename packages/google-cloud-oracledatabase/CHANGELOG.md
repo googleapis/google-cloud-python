@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-oracledatabase/#history
 
+## [0.6.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-oracledatabase-v0.6.5...google-cloud-oracledatabase-v0.6.6) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.6.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-oracledatabase-v0.6.4...google-cloud-oracledatabase-v0.6.5) (2026-11-12)
 
 

@@ -21,11 +21,12 @@ from unittest import mock
 
 import pytest
 
-import google.auth.credentials
 from google.api_core import exceptions
 from google.cloud import bigquery
 import google.cloud.bigquery.client
 from google.cloud.bigquery import _job_helpers
+
+from .helpers import make_credentials
 
 
 PROJECT = "test-project"
@@ -42,9 +43,7 @@ def make_response(body, *, status_code: int = 200):
 @pytest.fixture
 def client():
     """A real client object with mocked API requests."""
-    credentials = mock.create_autospec(
-        google.auth.credentials.Credentials, instance=True
-    )
+    credentials = make_credentials()
     http_session = mock.Mock()
     return google.cloud.bigquery.client.Client(
         project=PROJECT,

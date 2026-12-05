@@ -426,6 +426,88 @@ def test_asyncclient_sync_copy():
     assert client._to_sync_copy() is client._to_sync_copy()
 
 
+@pytest.mark.parametrize(
+    "client_options,expected_target",
+    [
+        (None, "firestore.tpc.test"),
+        ({}, "firestore.tpc.test"),
+        ("empty_client_options", "firestore.tpc.test"),
+        ({"api_endpoint": "custom.endpoint.test:443"}, "custom.endpoint.test:443"),
+        ({"universe_domain": "tpc.test"}, "firestore.tpc.test"),
+    ],
+)
+def test_asyncclient_sync_copy_preserves_universe_domain(
+    client_options, expected_target
+):
+    from google.api_core.client_options import ClientOptions
+
+    if client_options == "empty_client_options":
+        client_options = ClientOptions()
+
+    creds = _make_credentials()
+    creds.universe_domain = "tpc.test"
+    with mock.patch.dict(
+        "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "tpc.test"}, clear=True
+    ):
+        async_client = _make_async_client(
+            project=PROJECT, credentials=creds, client_options=client_options
+        )
+
+    with mock.patch.dict("os.environ", {}, clear=True):
+        sync_client = async_client._to_sync_copy()
+
+    assert sync_client.universe_domain == "tpc.test"
+    assert sync_client._target == expected_target
+    if isinstance(client_options, ClientOptions) or client_options == {
+        "api_endpoint": "custom.endpoint.test:443"
+    }:
+        assert async_client._client_options.universe_domain is None
+
+
+@pytest.mark.parametrize(
+    "universe_opt",
+    [None, "tpc.test"],
+)
+def test_asyncclient_sync_copy_clears_credentials_file(universe_opt):
+    creds = _make_credentials()
+    creds.universe_domain = "tpc.test"
+    options = {"credentials_file": "/tmp/fake-creds.json"}
+    if universe_opt is not None:
+        options["universe_domain"] = universe_opt
+
+    with mock.patch(
+        "google.auth.load_credentials_from_file", return_value=(creds, PROJECT)
+    ):
+        with mock.patch.dict(
+            "os.environ", {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "tpc.test"}, clear=True
+        ):
+            async_client = _make_async_client(project=PROJECT, client_options=options)
+
+    with mock.patch.dict("os.environ", {}, clear=True):
+        sync_client = async_client._to_sync_copy()
+
+    assert sync_client.universe_domain == "tpc.test"
+    assert sync_client._credentials is async_client._credentials
+    assert async_client._client_options.credentials_file == "/tmp/fake-creds.json"
+
+
+def test_asyncclient_sync_copy_clears_api_key():
+    pytest.importorskip("google.auth.api_key")
+    with mock.patch.dict("os.environ", {}, clear=True):
+        async_client = _make_async_client(
+            project=PROJECT,
+            client_options={
+                "api_key": "fake-api-key",
+                "universe_domain": "googleapis.com",
+            },
+        )
+        sync_client = async_client._to_sync_copy()
+
+    assert sync_client.universe_domain == "googleapis.com"
+    assert sync_client._credentials is async_client._credentials
+    assert async_client._client_options.api_key == "fake-api-key"
+
+
 @pytest.mark.asyncio
 async def test_asyncclient_recursive_delete():
     from google.cloud.firestore_v1.types import document, firestore
@@ -577,7 +659,9 @@ def test_asyncclient_pipeline():
 def _make_credentials():
     import google.auth.credentials
 
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    return mock.Mock(
+        spec=google.auth.credentials.Credentials, universe_domain="googleapis.com"
+    )
 
 
 def _make_batch_response(**kwargs):
