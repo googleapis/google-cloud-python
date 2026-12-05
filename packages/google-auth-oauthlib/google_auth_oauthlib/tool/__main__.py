@@ -35,6 +35,7 @@ import os
 import os.path
 
 import click
+from google.auth import external_account_authorized_user
 
 import google_auth_oauthlib.flow
 
@@ -93,14 +94,29 @@ def main(client_secrets, scope, save, credentials):
 
     creds = flow.run_local_server()
 
-    creds_data = {
-        "token": creds.token,
-        "refresh_token": creds.refresh_token,
-        "token_uri": creds.token_uri,
-        "client_id": creds.client_id,
-        "client_secret": creds.client_secret,
-        "scopes": creds.scopes,
-    }
+    if isinstance(creds, external_account_authorized_user.Credentials):
+        creds_data = {
+            "token": creds.token,
+            "refresh_token": creds.refresh_token,
+            "token_url": creds.token_url,
+            "token_info_url": creds.token_info_url,
+            "client_id": creds.client_id,
+            "client_secret": creds.client_secret,
+            "scopes": creds.scopes,
+        }
+    else:
+        creds_data = {
+            "token": creds.token,
+            "refresh_token": creds.refresh_token,
+            "token_uri": creds.token_uri,
+            "client_id": creds.client_id,
+            "client_secret": creds.client_secret,
+            "scopes": creds.scopes,
+        }
+
+    universe_domain = getattr(creds, "universe_domain", None)
+    if universe_domain is not None:
+        creds_data["universe_domain"] = universe_domain
 
     if save:
         del creds_data["token"]
