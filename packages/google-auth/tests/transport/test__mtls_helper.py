@@ -919,8 +919,18 @@ class TestReadCertAndKeyFile(object):
                 b"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
                 pytest.private_key_bytes,
             ),
+            # Valid ASN.1 PKCS#8 wrapping a truncated 16-byte Ed25519 key
+            # triggers cryptography.exceptions.InternalError on OpenSSL.
+            (
+                pytest.public_cert_bytes,
+                b"-----BEGIN PRIVATE KEY-----\n"
+                + base64.encodebytes(
+                    bytes.fromhex("301e020100300506032b657004120410") + b"\x01" * 16
+                )
+                + b"-----END PRIVATE KEY-----\n",
+            ),
         ],
-        ids=["encrypted_key", "unparsable_cert"],
+        ids=["encrypted_key", "unparsable_cert", "truncated_ed25519_key"],
     )
     @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
     def test_uninspectable_pair_skips_match_check(

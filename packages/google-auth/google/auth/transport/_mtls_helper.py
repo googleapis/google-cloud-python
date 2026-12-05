@@ -787,7 +787,7 @@ def _has_cert_key_mismatch(cert_chain, key):
     """
     try:
         from cryptography import x509
-        from cryptography.exceptions import UnsupportedAlgorithm
+        from cryptography.exceptions import InternalError, UnsupportedAlgorithm
         from cryptography.hazmat.primitives import serialization
     except ImportError:
         return False
@@ -797,14 +797,19 @@ def _has_cert_key_mismatch(cert_chain, key):
         key_public_key = serialization.load_pem_private_key(
             key, password=None, **_get_key_match_load_kwargs()
         ).public_key()
-    except (ValueError, TypeError, UnsupportedAlgorithm, x509.InvalidVersion):
+        return cert_public_key.public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        ) != key_public_key.public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+    except (
+        ValueError,
+        TypeError,
+        InternalError,
+        UnsupportedAlgorithm,
+        x509.InvalidVersion,
+    ):
         return False
-
-    return cert_public_key.public_bytes(
-        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-    ) != key_public_key.public_bytes(
-        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-    )
 
 
 def _join_cert_chain(cert_match):
