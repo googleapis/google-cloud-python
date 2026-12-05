@@ -73,9 +73,12 @@ specific subject using :meth:`~Credentials.with_subject`.
 import copy
 import datetime
 import logging
+import threading
+import urllib.parse
 from typing import TYPE_CHECKING, Optional
 
 from google.auth import (
+    _cache,
     _helpers,
     _regional_access_boundary_utils,
     _service_account_info,
@@ -93,6 +96,10 @@ if TYPE_CHECKING:  # pragma: NO COVER
 _LOGGER = logging.getLogger(__name__)
 
 _DEFAULT_TOKEN_LIFETIME_SECS = 3600  # 1 hour in seconds
+# Bound the per-audience URL-derived JWT cache so long-lived processes targeting
+# many distinct hosts do not grow memory unboundedly while still avoiding
+# repeated RSA signing when alternating across a handful of service hosts.
+_DEFAULT_URL_JWT_CACHE_SIZE = 100
 _GOOGLE_OAUTH2_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 
@@ -151,7 +158,7 @@ class Credentials(
         quota_project_id=None,
         additional_claims=None,
         always_use_jwt_access=False,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
         trust_boundary=None,
     ):
         """
@@ -198,14 +205,22 @@ class Credentials(
         self._always_use_jwt_access = always_use_jwt_access
         if universe_domain is not None:
             _helpers.validate_universe_domain(universe_domain)
-        self._universe_domain = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        self._universe_domain = universe_domain or None
 
         # Check the normalized universe domain so None falls back to the
         # default universe domain without forcing self-signed JWT access.
-        if self._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
+        if self.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
             self._always_use_jwt_access = True
 
         self._jwt_credentials = None
+        # Keep URL-derived self-signed JWTs in a dedicated per-audience LRU
+        # cache (instead of mutating self._jwt_credentials / self.token) so
+        # shared Credentials instances remain thread- and async-safe when
+        # requests target multiple hosts.
+        self._url_jwt_credentials_cache = _cache.LRUCache(
+            maxsize=_DEFAULT_URL_JWT_CACHE_SIZE
+        )
+        self._url_jwt_credentials_lock = threading.Lock()
 
         if additional_claims is not None:
             self._additional_claims = additional_claims
@@ -213,6 +228,23 @@ class Credentials(
             self._additional_claims = {}
 
         self._trust_boundary = trust_boundary
+
+    def __getstate__(self):
+        # threading.Lock is not picklable, and cached URL-derived JWTs are
+        # short-lived and cheap to re-mint locally on demand after unpickling.
+        state = self.__dict__.copy()
+        state.pop("_url_jwt_credentials_lock", None)
+        state.pop("_url_jwt_credentials_cache", None)
+        return state
+
+    def __setstate__(self, state):
+        # Reconstruct lock and empty cache on unpickle (also keeps instances
+        # pickled by older versions of google-auth forward-compatible).
+        super().__setstate__(state)
+        self._url_jwt_credentials_lock = threading.Lock()
+        self._url_jwt_credentials_cache = _cache.LRUCache(
+            maxsize=_DEFAULT_URL_JWT_CACHE_SIZE
+        )
 
     @classmethod
     def _from_signer_and_info(cls, signer, info, **kwargs):
@@ -351,7 +383,7 @@ class Credentials(
         """
         cred = self._make_copy()
         if (
-            cred._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN
+            cred.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN
             and not always_use_jwt_access
         ):
             raise exceptions.InvalidValue(
@@ -371,12 +403,12 @@ class Credentials(
         cred._universe_domain = universe_domain
         cred._always_use_jwt_access = (
             getattr(cred, "_explicit_always_use_jwt_access", False)
-            or cred._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN
+            or cred.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN
         )
         # Clear cached JWT credentials since audience/universe metadata may change.
         cred._jwt_credentials = None
         # RAB state is only valid for the default universe domain.
-        self._update_regional_access_boundary_for_universe(cred, cred._universe_domain)
+        self._update_regional_access_boundary_for_universe(cred, cred.universe_domain)
         return cred
 
     def with_subject(self, subject):
@@ -471,6 +503,112 @@ class Credentials(
             return metrics.CRED_TYPE_SA_JWT
         return metrics.CRED_TYPE_SA_ASSERTION
 
+    def _derive_self_signed_jwt_audience(self, url):
+        """Derives an AIP-4111 self-signed JWT audience from the request URL.
+
+        When self-signed JWT access is enabled without scopes, default scopes,
+        a domain-wide delegation subject, or explicitly configured JWT
+        credentials (e.g., ``default_host``), derive ``https://{hostname}/``
+        from the outbound request URL.
+
+        Args:
+            url (Optional[str]): The request's URI or the RPC service's URI.
+
+        Returns:
+            Optional[str]: The derived audience URI, or ``None`` if URL-based
+                audience derivation does not apply.
+        """
+        # Only fall back to deriving an audience from the request URL when:
+        # - self-signed JWT access is enabled (always_use_jwt_access=True),
+        # - no scopes, default_scopes, or explicit _jwt_credentials (e.g.,
+        #   default_host) are configured — those take precedence as in
+        #   _create_self_signed_jwt(), since scope-based JWTs and canonical
+        #   service hosts work across regional/custom endpoints whereas raw
+        #   request URLs may not, and
+        # - no domain-wide delegation subject is set (AIP-4111 self-signed JWTs
+        #   require sub == client_email).
+        if (
+            not self._always_use_jwt_access
+            or self._scopes
+            or self._default_scopes
+            or self._subject
+            or self._jwt_credentials is not None
+            or not isinstance(url, str)
+        ):
+            return None
+
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            host = parsed.hostname
+        except ValueError:
+            return None
+        if not host:
+            # Return None for relative or malformed URLs so before_request falls
+            # through to _perform_refresh_token() rather than guessing an
+            # audience.
+            return None
+
+        if ":" in host:
+            host = f"[{host}]"
+        return "https://{}/".format(host)
+
+    def _get_self_signed_jwt_for_audience(
+        self, request, audience, *, force_refresh=False
+    ):
+        """Returns a valid self-signed JWT for ``audience`` from the LRU cache."""
+        # Hold the lock across lookup, validity check, and refresh because
+        # _cache.LRUCache mutates ordering on reads and jwt.Credentials.refresh()
+        # mutates token/expiry. Signing is purely local (no network I/O), so
+        # lock contention is minimal while preventing cross-thread races.
+        with self._url_jwt_credentials_lock:
+            jwt_credentials = self._url_jwt_credentials_cache.get(audience)
+            if jwt_credentials is None:
+                jwt_credentials = jwt.Credentials.from_signing_credentials(
+                    self, audience
+                )
+                self._url_jwt_credentials_cache[audience] = jwt_credentials
+            if force_refresh or not jwt_credentials.valid:
+                jwt_credentials.refresh(request)
+            return _helpers.from_bytes(jwt_credentials.token)
+
+    def _refresh_self_signed_jwt_for_url(self, request, url):
+        """Refreshes the cached URL-derived self-signed JWT for ``url`` if applicable.
+
+        Args:
+            request (google.auth.transport.Request): The object used to make
+                HTTP requests.
+            url (Optional[str]): The request's URI.
+
+        Returns:
+            bool: ``True`` if ``url`` uses a URL-derived self-signed JWT and
+                its cached token was refreshed; ``False`` otherwise.
+        """
+        audience = self._derive_self_signed_jwt_audience(url)
+        if audience is None:
+            return False
+        self._get_self_signed_jwt_for_audience(request, audience, force_refresh=True)
+        return True
+
+    @_helpers.copy_docstring(credentials.Credentials)
+    def before_request(self, request, method, url, headers):
+        audience = self._derive_self_signed_jwt_audience(url)
+        if audience is None:
+            super(Credentials, self).before_request(request, method, url, headers)
+            return
+
+        # Apply the per-audience JWT directly without mutating self.token or
+        # self._jwt_credentials so concurrent requests to different hosts never
+        # overwrite each other's credentials. Skip _after_refresh() because
+        # RAB lookup authenticates with self.token (which stays None on the
+        # URL-derived path); any pre-seeded RAB header is still applied by
+        # self.apply().
+        token = self._get_self_signed_jwt_for_audience(request, audience)
+        # Pass CRED_TYPE_SA_JWT explicitly because self._jwt_credentials stays
+        # None on the URL-derived path (so _metric_header_for_usage() would
+        # otherwise report CRED_TYPE_SA_ASSERTION).
+        metrics.add_metric_header(headers, metrics.CRED_TYPE_SA_JWT)
+        self.apply(headers, token=token)
+
     def _try_refresh_self_signed_jwt(self, request):
         """Refreshes self-signed JWT credentials if applicable.
 
@@ -488,7 +626,7 @@ class Credentials(
             # created, try to create one with scopes
             self._create_self_signed_jwt(None)
 
-        if self._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
+        if self.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
             if self._subject:
                 raise exceptions.RefreshError(
                     "domain wide delegation is not supported for non-default universe domain"
@@ -666,7 +804,7 @@ class IDTokenCredentials(
         target_audience,
         additional_claims=None,
         quota_project_id=None,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
     ):
         """
         Args:
@@ -700,11 +838,11 @@ class IDTokenCredentials(
 
         if universe_domain is not None:
             _helpers.validate_universe_domain(universe_domain)
-        self._universe_domain = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        self._universe_domain = universe_domain or None
         self._iam_id_token_endpoint = iam._build_iam_endpoint(
-            "{}", self._universe_domain, None, "generateIdToken"
+            "{}", self.universe_domain, None, "generateIdToken"
         )
-        if self._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
+        if self.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
             self._use_iam_endpoint = True
 
         if additional_claims is not None:
@@ -824,7 +962,7 @@ class IDTokenCredentials(
         """
         cred = self._make_copy()
         if (
-            cred._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN
+            cred.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN
             and not use_iam_endpoint
         ):
             raise exceptions.InvalidValue(
@@ -921,7 +1059,7 @@ class IDTokenCredentials(
             self.signer_email,
             self._target_audience,
             jwt_credentials.token.decode(),
-            self._universe_domain,
+            self.universe_domain,
         )
 
     @_helpers.copy_docstring(credentials.Credentials)

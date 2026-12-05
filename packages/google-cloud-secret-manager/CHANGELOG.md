@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-secret-manager/#history
 
+## [2.33.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.32.0...google-cloud-secret-manager-v2.33.0) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [2.32.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.31.0...google-cloud-secret-manager-v2.32.0) (2026-11-05)
 
 
