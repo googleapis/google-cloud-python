@@ -16,10 +16,12 @@
 import os
 import re
 from collections import OrderedDict
-from typing import Dict, Optional, Type, Union
+from collections.abc import Mapping
+from typing import Any, Dict, Optional, Type, Union
 
 from google.api_core import client_options as client_options_lib  # type: ignore
 from google.api_core import gapic_v1  # type: ignore
+from google.api_core import universe as universe_lib
 from google.api_core.operations_v1.transports.base import (
     DEFAULT_CLIENT_INFO,
     OperationsTransport,
@@ -128,6 +130,8 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
     DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
         DEFAULT_ENDPOINT
     )
+    _DEFAULT_ENDPOINT_TEMPLATE = "longrunning.{UNIVERSE_DOMAIN}"
+    _DEFAULT_UNIVERSE = universe_lib.DEFAULT_UNIVERSE
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -171,6 +175,16 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 instance.
         """
         return self._transport
+
+    @property
+    def api_endpoint(self) -> str:
+        """Returns the API endpoint used by the client instance."""
+        return self._api_endpoint
+
+    @property
+    def universe_domain(self) -> str:
+        """Returns the universe domain used by the client instance."""
+        return self._universe_domain
 
     @staticmethod
     def common_billing_account_path(
@@ -254,7 +268,9 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
         *,
         credentials: Optional[ga_credentials.Credentials] = None,
         transport: Union[str, OperationsTransport, None] = None,
-        client_options: Optional[client_options_lib.ClientOptions] = None,
+        client_options: Optional[
+            Union[client_options_lib.ClientOptions, Mapping[str, Any]]
+        ] = None,
         client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
     ) -> None:
         """Instantiates the operations client.
@@ -284,6 +300,10 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 not provided, the default SSL client certificate will be used if
                 present. If GOOGLE_API_USE_CLIENT_CERTIFICATE is "false" or not
                 set, no client certificate will be used.
+                (3) The ``universe_domain`` property can be used to override the
+                default "googleapis.com" universe. Note that ``api_endpoint``
+                still takes precedence and ``universe_domain`` is not supported
+                for mTLS.
             client_info (google.api_core.gapic_v1.client_info.ClientInfo):
                 The client info used to send a user-agent string along with
                 API requests. If ``None``, then default info will be used.
@@ -293,11 +313,17 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
         Raises:
             google.auth.exceptions.MutualTLSChannelError: If mutual TLS transport
                 creation failed for any reason.
+            google.api_core.universe.EmptyUniverseError: If the configured
+                universe domain is empty.
+            google.api_core.universe.UniverseMismatchError: If the credentials
+                universe domain does not match the client universe domain.
         """
-        if isinstance(client_options, dict):
+        if isinstance(client_options, Mapping):
             client_options = client_options_lib.from_dict(client_options)
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
+
+        self._universe_domain = universe_lib.resolve_client_universe(client_options)
 
         # Create SSL credentials for mutual TLS if needed.
         if hasattr(mtls, "should_use_client_cert"):
@@ -326,26 +352,6 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 else:
                     client_cert_source_func = None
 
-        # Figure out which api endpoint to use.
-        if client_options.api_endpoint is not None:
-            api_endpoint = client_options.api_endpoint
-        else:
-            use_mtls_env = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
-            if use_mtls_env == "never":
-                api_endpoint = self.DEFAULT_ENDPOINT
-            elif use_mtls_env == "always":
-                api_endpoint = self.DEFAULT_MTLS_ENDPOINT
-            elif use_mtls_env == "auto":
-                if is_mtls:
-                    api_endpoint = self.DEFAULT_MTLS_ENDPOINT
-                else:
-                    api_endpoint = self.DEFAULT_ENDPOINT
-            else:
-                raise MutualTLSChannelError(
-                    "Unsupported GOOGLE_API_USE_MTLS_ENDPOINT value. Accepted "
-                    "values: never, auto, always"
-                )
-
         # Save or instantiate the transport.
         # Ordinarily, we provide the transport, but allowing a custom transport
         # instance provides an extensibility point for unusual situations.
@@ -360,16 +366,47 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 raise ValueError(
                     "When providing a transport instance, provide its scopes directly."
                 )
+            # GAPIC REST transports instantiate AbstractOperationsClient(transport=...)
+            # without forwarding client_options, so self._universe_domain defaults to
+            # googleapis.com even for TPC transports; only validate when explicitly set.
+            if client_options.universe_domain is not None:
+                universe_lib.validate_credentials_universe(
+                    self._universe_domain,
+                    getattr(transport, "_credentials", None),
+                )
             self._transport = transport
+            self._api_endpoint = getattr(transport, "_host", "")
         else:
+            use_mtls_env = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
+            if use_mtls_env not in ("never", "auto", "always"):
+                raise MutualTLSChannelError(
+                    "Unsupported GOOGLE_API_USE_MTLS_ENDPOINT value. Accepted "
+                    "values: never, auto, always"
+                )
+            self._api_endpoint = universe_lib.get_api_endpoint(
+                api_override=client_options.api_endpoint,
+                universe_domain=self._universe_domain,
+                default_universe=self._DEFAULT_UNIVERSE,
+                default_mtls_endpoint=self.DEFAULT_MTLS_ENDPOINT,
+                default_endpoint_template=self._DEFAULT_ENDPOINT_TEMPLATE,
+                use_mtls=use_mtls_env == "always"
+                or (use_mtls_env == "auto" and is_mtls),
+            )
+            universe_lib.validate_credentials_universe(
+                self._universe_domain, credentials
+            )
             Transport = type(self).get_transport_class(transport)
             self._transport = Transport(
                 credentials=credentials,
                 credentials_file=client_options.credentials_file,
-                host=api_endpoint,
+                host=self._api_endpoint,
                 scopes=client_options.scopes,
                 client_cert_source_for_mtls=client_cert_source_func,
                 quota_project_id=client_options.quota_project_id,
                 client_info=client_info,
                 always_use_jwt_access=True,
+            )
+            universe_lib.validate_credentials_universe(
+                self._universe_domain,
+                getattr(self._transport, "_credentials", None),
             )

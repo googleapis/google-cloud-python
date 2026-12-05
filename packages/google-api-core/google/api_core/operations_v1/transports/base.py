@@ -31,6 +31,7 @@ from google.api_core import exceptions as core_exceptions  # type: ignore
 from google.api_core import (
     gapic_v1,  # type: ignore
     general_helpers,
+    universe,
     version,
 )
 from google.api_core import retry as retries  # type: ignore
@@ -120,6 +121,18 @@ class OperationsTransport(abc.ABC):
         if ":" not in host:
             host += ":443"  # pragma: NO COVER
         self._host = host
+        parsed_host = universe._parse_target(self._host)
+        default_host: Optional[str] = parsed_host.host if parsed_host else None
+        if default_host is not None:
+            # Self-signed JWT audiences use the canonical service host rather
+            # than GDU mTLS aliases, and IPv6 literals must be bracketed in URLs.
+            default_host = re.sub(
+                r"^(.+)\.mtls\.((?:sandbox\.)?googleapis\.com)$",
+                r"\1.\2",
+                default_host,
+            )
+            default_host = f"[{default_host}]" if ":" in default_host else default_host
+        self._default_host: Optional[str] = default_host
 
         # Save the scopes.
         self._scopes = scopes
