@@ -24,6 +24,7 @@ from google.cloud.spanner_admin_database_v1 import Database
 from google.cloud.spanner_v1 import (
     BeginTransactionRequest,
     DirectedReadOptions,
+    PartialResultSet,
     RequestOptions,
     TransactionOptions,
     TransactionSelector,
@@ -169,7 +170,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             metadata=metadata,
             precommit_token=None,
             last=last,
-            _pb=None,
+            _pb=PartialResultSet(metadata=metadata)._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
 
@@ -260,7 +261,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             resume_token=b"",
             metadata=None,
             precommit_token=None,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token"],
         )
         raw = _MockIterator(item)
@@ -1719,7 +1720,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         item_two = mock.Mock(
@@ -1728,7 +1729,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         mock_iterator = _MockIterator(item_one, item_two)
@@ -1788,7 +1789,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
                 metadata=None,
                 precommit_token=None,
                 last=True,
-                _pb=None,
+                _pb=PartialResultSet()._pb,
                 spec=["value", "resume_token", "metadata", "precommit_token", "last"],
             )
             with mock.patch(
@@ -1829,7 +1830,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             metadata=None,
             precommit_token=None,
             last=False,
-            _pb=None,
+            _pb=PartialResultSet()._pb,
             spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
         mock_iterator = _MockIterator(
@@ -3544,6 +3545,37 @@ class TestSnapshot(OpenTelemetryBase):
         self.assertEqual(snapshot._transaction_id, TXN_ID)
         self.assertEqual(snapshot._transaction_read_timestamp, timestamp)
         self.assertTrue(snapshot._transaction_begin_event.is_set())
+
+    def test_execute_sql_with_out_of_range_read_timestamp(self):
+        from datetime import timezone
+
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import (
+            ResultSetMetadata,
+            StructType,
+            Type,
+            TypeCode,
+        )
+
+        field = StructType.Field(name="record", type_=Type(code=TypeCode.STRING))
+        metadata = ResultSetMetadata(row_type=StructType(fields=[field]))
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        stream = database.spanner_api.execute_streaming_sql
+        last_second = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+        for seconds, expected in ((253402300799, last_second), (253402300800, None)):
+            with self.subTest(seconds=seconds):
+                part = PartialResultSet(metadata=metadata)
+                part._pb.metadata.transaction.read_timestamp.seconds = seconds
+                part.values.append(Value(string_value="change record"))
+                stream.return_value = _MockIterator(part)
+                snapshot = self._make_one(_Session(database))
+
+                self.assertEqual(
+                    list(snapshot.execute_sql(SQL_QUERY)), [["change record"]]
+                )
+                self.assertEqual(snapshot._transaction_read_timestamp, expected)
 
     def test_execute_sql_twice_single_use_fails(self):
         from google.cloud.spanner_v1 import PartialResultSet

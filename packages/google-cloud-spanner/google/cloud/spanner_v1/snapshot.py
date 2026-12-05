@@ -944,7 +944,8 @@ class _SnapshotBase(_SessionWrapper):
         self, result_set_pb: Union[ResultSet, PartialResultSet]
     ) -> None:
         """Updates the snapshot for the given result set."""
-        if result_set_pb.metadata and result_set_pb.metadata.transaction:
+        pb = result_set_pb._pb
+        if pb.HasField("metadata") and pb.metadata.HasField("transaction"):
             self._update_for_transaction_pb(result_set_pb.metadata.transaction)
 
     def _update_for_transaction_pb(self, transaction_pb: Transaction) -> None:
@@ -1030,5 +1031,8 @@ class Snapshot(_SnapshotBase):
     def _update_for_transaction_pb(self, transaction_pb: Transaction) -> None:
         """Updates the snapshot for the given transaction."""
         super(Snapshot, self)._update_for_transaction_pb(transaction_pb)
-        if transaction_pb.read_timestamp is not None:
-            self._transaction_read_timestamp = transaction_pb.read_timestamp
+        if transaction_pb._pb.HasField("read_timestamp"):
+            try:
+                self._transaction_read_timestamp = transaction_pb.read_timestamp
+            except OverflowError:
+                pass
