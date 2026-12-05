@@ -935,6 +935,9 @@ class TestBigtableDataClientAsync:
 
         async with self._make_client(project="project-id") as client:
             async with client.get_table("instance_1", "table_1") as table_1:
+                assert table_1._register_instance_future is not None
+                await CrossSync.wait([table_1._register_instance_future])
+                table_1._register_instance_future.result()
                 instance_1_path = client._gapic_client.instance_path(
                     client.project, "instance_1"
                 )
@@ -1079,7 +1082,9 @@ class TestBigtableDataClientAsync:
             )
         else:
             raise TypeError(f"unexpected method: {method}")
-        await CrossSync.yield_to_event_loop()
+        assert surface._register_instance_future is not None
+        await CrossSync.wait([surface._register_instance_future])
+        surface._register_instance_future.result()
         if method != "get_materialized_view":
             assert surface.table_id == expected_table_id
             assert (
@@ -1194,7 +1199,9 @@ class TestBigtableDataClientAsync:
                 else:
                     raise TypeError(f"unexpected method: {method}")
                 async with fn() as table:
-                    await CrossSync.yield_to_event_loop()
+                    assert table._register_instance_future is not None
+                    await CrossSync.wait([table._register_instance_future])
+                    table._register_instance_future.result()
                     assert isinstance(table, surface_type)
                     if method != "get_materialized_view":
                         assert table.table_id == expected_table_id
@@ -1597,7 +1604,11 @@ class TestTableAsync:
         expected_read_rows_attempt_timeout = 0.5
         expected_mutate_rows_operation_timeout = 2.5
         expected_mutate_rows_attempt_timeout = 0.75
-        client = self._make_client(use_emulator=use_emulator)
+        with mock.patch.object(
+            CrossSync.DataClient, "_ping_and_warm_instances", CrossSync.Mock()
+        ) as ping_and_warm_mock:
+            client = self._make_client(use_emulator=use_emulator)
+            client._ping_and_warm_instances = ping_and_warm_mock
         assert not client._active_instances
 
         table = self._get_target_class()(
@@ -1612,7 +1623,9 @@ class TestTableAsync:
             default_mutate_rows_operation_timeout=expected_mutate_rows_operation_timeout,
             default_mutate_rows_attempt_timeout=expected_mutate_rows_attempt_timeout,
         )
-        await CrossSync.yield_to_event_loop()
+        assert table._register_instance_future is not None
+        await CrossSync.wait([table._register_instance_future])
+        table._register_instance_future.result()
         assert table.table_id == expected_table_id
         assert table.instance_id == expected_instance_id
         assert (
@@ -1655,13 +1668,9 @@ class TestTableAsync:
             table.default_mutate_rows_attempt_timeout
             == expected_mutate_rows_attempt_timeout
         )
-        if use_emulator:
-            await table._register_instance_future
-            assert table._register_instance_future.done()
-            assert not table._register_instance_future.cancelled()
-            assert table._register_instance_future.exception() is None
-        elif table._register_instance_future:
-            table._register_instance_future.cancel()
+        assert table._register_instance_future.done()
+        assert not table._register_instance_future.cancelled()
+        assert table._register_instance_future.exception() is None
         await client.close()
 
     @CrossSync.pytest
@@ -2043,7 +2052,11 @@ class TestAuthorizedViewsAsync(CrossSync.TestTable):
         expected_read_rows_attempt_timeout = 0.5
         expected_mutate_rows_operation_timeout = 2.5
         expected_mutate_rows_attempt_timeout = 0.75
-        client = self._make_client(use_emulator=use_emulator)
+        with mock.patch.object(
+            CrossSync.DataClient, "_ping_and_warm_instances", CrossSync.Mock()
+        ) as ping_and_warm_mock:
+            client = self._make_client(use_emulator=use_emulator)
+            client._ping_and_warm_instances = ping_and_warm_mock
         assert not client._active_instances
 
         view = self._get_target_class()(
@@ -2059,7 +2072,9 @@ class TestAuthorizedViewsAsync(CrossSync.TestTable):
             default_mutate_rows_operation_timeout=expected_mutate_rows_operation_timeout,
             default_mutate_rows_attempt_timeout=expected_mutate_rows_attempt_timeout,
         )
-        await CrossSync.yield_to_event_loop()
+        assert view._register_instance_future is not None
+        await CrossSync.wait([view._register_instance_future])
+        view._register_instance_future.result()
         assert view.table_id == expected_table_id
         assert (
             view.table_name
@@ -2106,13 +2121,9 @@ class TestAuthorizedViewsAsync(CrossSync.TestTable):
             view.default_mutate_rows_attempt_timeout
             == expected_mutate_rows_attempt_timeout
         )
-        if use_emulator:
-            await view._register_instance_future
-            assert view._register_instance_future.done()
-            assert not view._register_instance_future.cancelled()
-            assert view._register_instance_future.exception() is None
-        elif view._register_instance_future:
-            view._register_instance_future.cancel()
+        assert view._register_instance_future.done()
+        assert not view._register_instance_future.cancelled()
+        assert view._register_instance_future.exception() is None
         await client.close()
 
     @CrossSync.pytest
@@ -2172,7 +2183,11 @@ class TestMaterializedViewsAsync(CrossSync.TestTable):
         expected_read_rows_attempt_timeout = 0.5
         expected_mutate_rows_operation_timeout = 2.5
         expected_mutate_rows_attempt_timeout = 0.75
-        client = self._make_client(use_emulator=use_emulator)
+        with mock.patch.object(
+            CrossSync.DataClient, "_ping_and_warm_instances", CrossSync.Mock()
+        ) as ping_and_warm_mock:
+            client = self._make_client(use_emulator=use_emulator)
+            client._ping_and_warm_instances = ping_and_warm_mock
         assert not client._active_instances
 
         view = self._get_target_class()(
@@ -2187,7 +2202,9 @@ class TestMaterializedViewsAsync(CrossSync.TestTable):
             default_mutate_rows_operation_timeout=expected_mutate_rows_operation_timeout,
             default_mutate_rows_attempt_timeout=expected_mutate_rows_attempt_timeout,
         )
-        await CrossSync.yield_to_event_loop()
+        assert view._register_instance_future is not None
+        await CrossSync.wait([view._register_instance_future])
+        view._register_instance_future.result()
         assert view.instance_id == expected_instance_id
         assert (
             view.instance_name
@@ -2229,13 +2246,9 @@ class TestMaterializedViewsAsync(CrossSync.TestTable):
             view.default_mutate_rows_attempt_timeout
             == expected_mutate_rows_attempt_timeout
         )
-        if use_emulator:
-            await view._register_instance_future
-            assert view._register_instance_future.done()
-            assert not view._register_instance_future.cancelled()
-            assert view._register_instance_future.exception() is None
-        elif view._register_instance_future:
-            view._register_instance_future.cancel()
+        assert view._register_instance_future.done()
+        assert not view._register_instance_future.cancelled()
+        assert view._register_instance_future.exception() is None
         await client.close()
 
     @CrossSync.pytest
