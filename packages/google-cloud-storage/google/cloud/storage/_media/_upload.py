@@ -24,8 +24,8 @@ Supported here are:
 import http.client
 import json
 import os
-import random
 import re
+import secrets
 import sys
 import urllib.parse
 from xml.etree import ElementTree
@@ -1495,7 +1495,7 @@ def get_boundary():
     Returns:
         bytes: The boundary used to separate parts of a multipart request.
     """
-    random_int = random.randrange(sys.maxsize)
+    random_int = secrets.randbelow(sys.maxsize)
     boundary = _BOUNDARY_FORMAT.format(random_int)
     # NOTE: Neither % formatting nor .format() are available for byte strings
     #       in Python 3.4, so we must use unicode strings as templates.
@@ -1517,9 +1517,15 @@ def construct_multipart_request(data, metadata, content_type):
         Tuple[bytes, bytes]: The multipart request body and the boundary used
         between each part.
     """
-    multipart_boundary = get_boundary()
     json_bytes = json.dumps(metadata).encode("utf-8")
     content_type = content_type.encode("utf-8")
+    # The boundary delimits the parts, so a part that contains it can close
+    # itself early and append parts of its own. Keep drawing until the
+    # boundary appears in none of them, as email.generator._make_boundary()
+    # (the source of _BOUNDARY_FORMAT) does for the text it wraps.
+    multipart_boundary = get_boundary()
+    while any(multipart_boundary in part for part in (data, json_bytes, content_type)):
+        multipart_boundary = get_boundary()
     # Combine the two parts into a multipart payload.
     # NOTE: We'd prefer a bytes template but are restricted by Python 3.4.
     boundary_sep = _MULTIPART_SEP + multipart_boundary
