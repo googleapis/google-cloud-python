@@ -198,11 +198,13 @@ libraries:
       - path: google/apps/script/type/sheets
       - path: google/apps/script/type/calendar
       - path: google/apps/script/type/slides
+      - path: google/apps/script/type/meet
     keep:
       - tests/unit/gapic/calendar/test_calendar.py
       - tests/unit/gapic/docs/test_docs.py
       - tests/unit/gapic/drive/test_drive.py
       - tests/unit/gapic/gmail/test_gmail.py
+      - tests/unit/gapic/meet/test_meet.py
       - tests/unit/gapic/sheets/test_sheets.py
       - tests/unit/gapic/slides/test_slides.py
       - tests/unit/gapic/type/test_type.py
@@ -227,6 +229,10 @@ libraries:
           - proto-plus-deps=google.apps.script.type
           - python-gapic-namespace=google.apps.script.type
           - python-gapic-name=gmail
+        google/apps/script/type/meet:
+          - proto-plus-deps=google.apps.script.type
+          - python-gapic-namespace=google.apps.script.type
+          - python-gapic-name=meet
         google/apps/script/type/sheets:
           - proto-plus-deps=google.apps.script.type
           - python-gapic-namespace=google.apps.script.type

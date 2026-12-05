@@ -18,12 +18,14 @@ from unittest import mock
 
 import google.cloud.spanner_v1.types.result_set as result_set
 import google.cloud.spanner_v1.types.type as spanner_type
-from django.db import connection, models
+from django.db import connection, connections, models
+from google.auth.credentials import AnonymousCredentials
 from google.cloud.spanner_v1 import (
     BatchCreateSessionsRequest,
     CommitRequest,
     CreateSessionRequest,
     ExecuteSqlRequest,
+    PingingPool,
     TypeCode,
 )
 
@@ -35,6 +37,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_single_result,
     add_update_count,
 )
+from tests.mockserver_tests.mock_spanner import start_mock_server
 from tests.mockserver_tests.models import Detail, Singer
 from tests.settings import DATABASES
 
@@ -500,3 +503,150 @@ class TestBasics(MockServerTestBase):
             self.assertNotIn("a1", exec_requests[0].param_types)
             self.assertNotIn("a2", exec_requests[0].param_types)
             self.assertEqual(exec_requests[1].params["a1"], -1.5)
+
+    def test_per_alias_project_and_client_options_without_prebuilt_client(self):
+        server_2 = None
+        connections["default"].close()
+        connections["secondary"].close()
+        try:
+            server_2, spanner_service_2, _, port_2 = start_mock_server()
+            endpoint_1 = f"localhost:{MockServerTestBase.port}"
+            endpoint_2 = f"localhost:{port_2}"
+
+            connections["default"].settings_dict["PROJECT"] = "mockserver-project-a"
+            connections["default"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_1},
+                "pool": PingingPool(size=2),
+            }
+            connections["secondary"].settings_dict["PROJECT"] = "mockserver-project-b"
+            connections["secondary"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_2},
+                "pool": PingingPool(size=2),
+            }
+
+            add_select1_result()
+            add_single_result(
+                "select 1",
+                "c",
+                TypeCode.INT64,
+                [("2",)],
+                spanner_service=spanner_service_2,
+            )
+
+            with connections["default"].cursor() as cursor_default:
+                cursor_default.execute("select 1")
+                self.assertEqual(cursor_default.fetchall(), [(1,)])
+
+            execute_requests_1 = [
+                request
+                for request in self.spanner_service.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_1), 1)
+            self.assertIn(
+                "projects/mockserver-project-a/instances/",
+                execute_requests_1[0].session,
+            )
+            self.assertEqual(len(spanner_service_2.requests), 0)
+
+            with connections["secondary"].cursor() as cursor_secondary:
+                cursor_secondary.execute("select 1")
+                self.assertEqual(cursor_secondary.fetchall(), [(2,)])
+
+            self.assertIsNot(
+                connections["default"].instance._client,
+                connections["secondary"].instance._client,
+            )
+            execute_requests_2 = [
+                request
+                for request in spanner_service_2.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_2), 1)
+            self.assertIn(
+                "projects/mockserver-project-b/instances/",
+                execute_requests_2[0].session,
+            )
+
+            # Mutating default's settings and reconnecting switches traffic to server_2.
+            connections["default"].close()
+            connections["default"].settings_dict["PROJECT"] = (
+                "mockserver-project-rebound"
+            )
+            connections["default"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_2},
+                "pool": PingingPool(size=2),
+            }
+            with connections["default"].cursor() as cursor_rebound:
+                cursor_rebound.execute("select 1")
+                self.assertEqual(cursor_rebound.fetchall(), [(2,)])
+
+            execute_requests_1_after = [
+                request
+                for request in self.spanner_service.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_1_after), 1)
+            execute_requests_2_after = [
+                request
+                for request in spanner_service_2.requests
+                if isinstance(request, ExecuteSqlRequest)
+            ]
+            self.assertEqual(len(execute_requests_2_after), 2)
+            self.assertIn(
+                "projects/mockserver-project-rebound/instances/",
+                execute_requests_2_after[1].session,
+            )
+        finally:
+            connections["default"].close()
+            connections["secondary"].close()
+            if server_2 is not None:
+                server_2.stop(grace=None).wait()
+
+    def test_instance_after_close_uses_configured_project_and_endpoint(self):
+        server_2 = None
+        connections["default"].close()
+        try:
+            server_2, _, database_admin_service_2, port_2 = start_mock_server()
+            endpoint_1 = f"localhost:{MockServerTestBase.port}"
+            endpoint_2 = f"localhost:{port_2}"
+
+            connections["default"].settings_dict["PROJECT"] = "mockserver-ddl-project"
+            connections["default"].settings_dict["OPTIONS"] = {
+                "credentials": AnonymousCredentials(),
+                "client_options": {"api_endpoint": endpoint_1},
+                "pool": PingingPool(size=2),
+            }
+
+            add_select1_result()
+            with connections["default"].cursor() as cursor:
+                cursor.execute("select 1")
+                self.assertEqual(cursor.fetchall(), [(1,)])
+
+            # Close connection, mutate both PROJECT and endpoint, and run DDL via .instance.
+            connections["default"].close()
+            connections["default"].settings_dict["PROJECT"] = "mockserver-ddl-rebound"
+            connections["default"].settings_dict["OPTIONS"]["client_options"] = {
+                "api_endpoint": endpoint_2
+            }
+            operation = (
+                connections["default"]
+                .instance.database("test-database")
+                .update_ddl(["CREATE TABLE Dummy (id INT64) PRIMARY KEY (id)"])
+            )
+            operation.result()
+
+            self.assertEqual(len(self.database_admin_service.requests), 0)
+            ddl_requests = database_admin_service_2.requests
+            self.assertEqual(len(ddl_requests), 1)
+            self.assertIn(
+                "projects/mockserver-ddl-rebound/instances/",
+                ddl_requests[0].database,
+            )
+        finally:
+            connections["default"].close()
+            if server_2 is not None:
+                server_2.stop(grace=None).wait()
