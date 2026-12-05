@@ -161,9 +161,47 @@ def _make_default_http():
         return urllib3.PoolManager()
 
 
+class _MutualTlsPoolManager(urllib3.PoolManager):
+    """A :class:`urllib3.PoolManager` that applies a client certificate
+    ``ssl_context`` only to HTTPS mTLS endpoints.
+    """
+
+    def __init__(self, mtls_ssl_context, **kw):
+        self._mtls_ssl_context = mtls_ssl_context
+        self._default_ca_certs = kw.get("ca_certs")
+        super(_MutualTlsPoolManager, self).__init__(**kw)
+
+    def connection_from_context(self, request_context):
+        scheme = (request_context.get("scheme") or "").lower()
+        host = request_context.get("host") or ""
+        if (
+            scheme == "https"
+            and isinstance(host, str)
+            and host
+            and "@" not in host
+            and "/" not in host
+            and _mtls_helper.is_mtls_endpoint("https://{}".format(host))
+            and request_context.get("ssl_context") is None
+            and request_context.get("cert_file") is None
+        ):
+            request_context = request_context.copy()
+            request_context["ssl_context"] = self._mtls_ssl_context
+            if request_context.get("ca_certs") == self._default_ca_certs:
+                request_context.pop("ca_certs", None)
+                request_context.pop("cert_reqs", None)
+        return super(_MutualTlsPoolManager, self).connection_from_context(
+            request_context
+        )
+
+
 def _make_mutual_tls_http(cert, key):
     """Create a mutual TLS HTTP connection with the given client cert and key.
     See https://github.com/urllib3/urllib3/issues/474#issuecomment-253168415
+
+    The client certificate SSL context is applied only to HTTPS mTLS endpoints
+    (such as ``*.mtls.googleapis.com``, ``*.p.googleapis.com``, and
+    ``*.mtls.run.app``). Other HTTPS hosts use standard TLS without the client
+    certificate.
 
     Args:
         cert (bytes): client certificate in PEM format
@@ -179,8 +217,9 @@ def _make_mutual_tls_http(cert, key):
 
     import certifi
 
+    ca_certs = certifi.where()
     ctx = urllib3.util.ssl_.create_urllib3_context()
-    ctx.load_verify_locations(cafile=certifi.where())
+    ctx.load_verify_locations(cafile=ca_certs)
 
     try:
         with _mtls_helper.secure_cert_key_paths(cert, key) as (
@@ -199,7 +238,7 @@ def _make_mutual_tls_http(cert, key):
             "Failed to configure client certificate and key for mTLS."
         ) from exc
 
-    http = urllib3.PoolManager(ssl_context=ctx)
+    http = _MutualTlsPoolManager(ctx, cert_reqs="CERT_REQUIRED", ca_certs=ca_certs)
     return http
 
 

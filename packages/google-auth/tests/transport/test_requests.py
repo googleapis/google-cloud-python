@@ -394,6 +394,51 @@ class TestRequestResponse(compliance.RequestResponseTests):
         )
         assert mock_send.call_args.kwargs["verify"] is False
 
+    @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
+    def test_mtls_skips_http_scheme(self, mock_send, workload_cert_config):
+        mock_send.return_value = make_response()
+        session = requests.Session()
+        request = google.auth.transport.requests.Request(session)
+
+        request("http://iamcredentials.mtls.googleapis.com/v1/token")
+
+        assert "http://iamcredentials.mtls.googleapis.com/" not in session.adapters
+        assert request._mtls_adapter is None
+
+
+class TestIsHttpsMtlsUrl(object):
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://storage.mtls.googleapis.com/v1",
+            "HTTPS://STORAGE.MTLS.GOOGLEAPIS.COM:443/v1",
+            "https://storage.mtls.googleapis.com./v1",
+            "https://iamcredentials.mtls.sandbox.googleapis.com/v1",
+            "https://storage.p.googleapis.com/b/bucket",
+            "https://service-123.us-central1.mtls.run.app/v1",
+        ],
+    )
+    def test_true_cases(self, url):
+        assert google.auth.transport.requests._is_https_mtls_url(url) is True
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://storage.mtls.googleapis.com/v1",
+            "https://storage.googleapis.com/v1",
+            "https://storage.googleapis.com/bucket/mtls.googleapis.com",
+            "https://storage.mtls.googleapis.com.example.com/v1",
+            "https://storage.mtls.googleapis.com@example.com/v1",
+            "https://storage.custom-universe.example/v1",
+            "https://example.com/",
+            "https://[invalid",
+            None,
+            b"https://storage.mtls.googleapis.com/v1",
+        ],
+    )
+    def test_false_cases(self, url):
+        assert google.auth.transport.requests._is_https_mtls_url(url) is False
+
 
 class TestTimeoutGuard(object):
     def make_guard(self, *args, **kwargs):
@@ -934,9 +979,14 @@ class TestAuthorizedSession(object):
             auth_session.configure_mtls_channel(mock_callback)
 
         assert auth_session.is_mtls
+        assert type(auth_session.adapters["https://"]) is requests.adapters.HTTPAdapter
         assert isinstance(
-            auth_session.adapters["https://"],
+            auth_session.get_adapter(self.MTLS_TEST_URL),
             google.auth.transport.requests._MutualTlsAdapter,
+        )
+        assert (
+            type(auth_session.get_adapter("https://example.com/"))
+            is requests.adapters.HTTPAdapter
         )
 
     @mock.patch(
@@ -958,9 +1008,14 @@ class TestAuthorizedSession(object):
             auth_session.configure_mtls_channel()
 
         assert auth_session.is_mtls
+        assert type(auth_session.adapters["https://"]) is requests.adapters.HTTPAdapter
         assert isinstance(
-            auth_session.adapters["https://"],
+            auth_session.get_adapter(self.MTLS_TEST_URL),
             google.auth.transport.requests._MutualTlsAdapter,
+        )
+        assert (
+            type(auth_session.get_adapter("https://example.com/"))
+            is requests.adapters.HTTPAdapter
         )
 
     @mock.patch(
@@ -978,19 +1033,51 @@ class TestAuthorizedSession(object):
         auth_session = google.auth.transport.requests.AuthorizedSession(
             credentials=mock.Mock()
         )
-        old_main_adapter = mock.Mock(spec=requests.adapters.HTTPAdapter)
-        old_auth_adapter = mock.Mock(spec=requests.adapters.HTTPAdapter)
+        plain_main_adapter = auth_session.adapters["https://"]
+        plain_auth_adapter = auth_session._auth_request_session.adapters["https://"]
 
-        auth_session.mount("https://", old_main_adapter)
-        auth_session._auth_request_session.mount("https://", old_auth_adapter)
-
-        with mock.patch.dict(
-            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        with (
+            mock.patch.dict(
+                os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+            ),
+            mock.patch.object(plain_main_adapter, "close") as mock_plain_main_close,
+            mock.patch.object(plain_auth_adapter, "close") as mock_plain_auth_close,
         ):
             auth_session.configure_mtls_channel()
+            first_main_mtls = auth_session._mtls_adapter
+            first_auth_mtls = auth_session._auth_request_session._mtls_adapter
 
-        old_main_adapter.close.assert_called_once()
-        old_auth_adapter.close.assert_called_once()
+            with (
+                mock.patch.object(
+                    first_main_mtls, "close", wraps=first_main_mtls.close
+                ) as mock_first_main_close,
+                mock.patch.object(
+                    first_auth_mtls, "close", wraps=first_auth_mtls.close
+                ) as mock_first_auth_close,
+            ):
+                auth_session.configure_mtls_channel()
+
+            mock_first_main_close.assert_called_once()
+            mock_first_auth_close.assert_called_once()
+            mock_plain_main_close.assert_not_called()
+            mock_plain_auth_close.assert_not_called()
+
+        second_main_mtls = auth_session._mtls_adapter
+        second_auth_mtls = auth_session._auth_request_session._mtls_adapter
+        with (
+            mock.patch.object(
+                second_main_mtls, "close", wraps=second_main_mtls.close
+            ) as mock_second_main_close,
+            mock.patch.object(
+                second_auth_mtls, "close", wraps=second_auth_mtls.close
+            ) as mock_second_auth_close,
+        ):
+            auth_session.close()
+
+        mock_second_main_close.assert_called_once()
+        mock_second_auth_close.assert_called_once()
+        assert auth_session._mtls_adapter is None
+        assert auth_session._auth_request_session._mtls_adapter is None
 
     @mock.patch(
         "google.auth.transport._mtls_helper.get_client_cert_and_key", autospec=True
@@ -1014,19 +1101,34 @@ class TestAuthorizedSession(object):
             auth_session.configure_mtls_channel()
 
         assert auth_session.is_mtls
-        # Main session gets the mTLS adapter
+        # Main session uses the mTLS adapter only for HTTPS mTLS endpoints.
+        main_mtls_adapter = auth_session.get_adapter(self.MTLS_TEST_URL)
+        auth_mtls_adapter = auth_session._auth_request_session.get_adapter(
+            "https://sts.mtls.googleapis.com/v1/token"
+        )
         assert isinstance(
-            auth_session.adapters["https://"],
+            main_mtls_adapter,
             google.auth.transport.requests._MutualTlsAdapter,
         )
-        # _auth_request_session gets a separate adapter instance
+        # _auth_request_session gets a separate adapter instance with its retry settings.
         assert isinstance(
-            auth_session._auth_request_session.adapters["https://"],
+            auth_mtls_adapter,
             google.auth.transport.requests._MutualTlsAdapter,
+        )
+        assert main_mtls_adapter is not auth_mtls_adapter
+        assert auth_mtls_adapter.max_retries.total == 3
+        # Non-mTLS endpoints keep the plain HTTPAdapter on both sessions.
+        assert (
+            type(auth_session.get_adapter("https://example.com/"))
+            is requests.adapters.HTTPAdapter
         )
         assert (
-            auth_session.adapters["https://"]
-            is not auth_session._auth_request_session.adapters["https://"]
+            type(
+                auth_session._auth_request_session.get_adapter(
+                    "https://oauth2.googleapis.com/token"
+                )
+            )
+            is requests.adapters.HTTPAdapter
         )
 
     @mock.patch(
@@ -1045,7 +1147,7 @@ class TestAuthorizedSession(object):
             credentials=mock.Mock()
         )
 
-        # Remove the 'https://' adapter to trigger InvalidSchema
+        # Remove the 'https://' adapter to verify missing default adapter handling.
         auth_session.adapters.pop("https://", None)
         auth_session._auth_request_session.adapters.pop("https://", None)
 
@@ -1055,16 +1157,16 @@ class TestAuthorizedSession(object):
             auth_session.configure_mtls_channel()
 
         assert auth_session.is_mtls
-        # Main session gets the mTLS adapter
         assert isinstance(
-            auth_session.adapters["https://"],
+            auth_session.get_adapter(self.MTLS_TEST_URL),
             google.auth.transport.requests._MutualTlsAdapter,
         )
-        # _auth_request_session gets the exact same adapter
         assert isinstance(
-            auth_session._auth_request_session.adapters["https://"],
+            auth_session._auth_request_session.get_adapter(self.MTLS_TEST_URL),
             google.auth.transport.requests._MutualTlsAdapter,
         )
+        with pytest.raises(requests.exceptions.InvalidSchema):
+            auth_session.get_adapter("https://example.com/")
 
     @mock.patch(
         "google.auth.transport._mtls_helper.get_client_cert_and_key", autospec=True
@@ -1083,20 +1185,22 @@ class TestAuthorizedSession(object):
         )
         assert auth_session._auth_request_session is None
 
-        old_main_adapter = mock.Mock(spec=requests.adapters.HTTPAdapter)
-        auth_session.mount("https://", old_main_adapter)
-
-        with mock.patch.dict(
-            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        plain_main_adapter = auth_session.adapters["https://"]
+        with (
+            mock.patch.dict(
+                os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+            ),
+            mock.patch.object(plain_main_adapter, "close") as mock_plain_close,
         ):
             auth_session.configure_mtls_channel()
 
-        old_main_adapter.close.assert_called_once()
+        mock_plain_close.assert_not_called()
         assert auth_session.is_mtls
         assert isinstance(
-            auth_session.adapters["https://"],
+            auth_session.get_adapter(self.MTLS_TEST_URL),
             google.auth.transport.requests._MutualTlsAdapter,
         )
+        assert auth_session.get_adapter("https://example.com/") is plain_main_adapter
 
     @mock.patch.object(google.auth.transport.requests._MutualTlsAdapter, "__init__")
     @mock.patch(
@@ -1547,8 +1651,9 @@ class TestAuthorizedSession(object):
             auth_session.configure_mtls_channel(mock_callback)
 
         assert auth_session.is_mtls
+        first_adapter = auth_session.get_adapter(self.MTLS_TEST_URL)
         assert isinstance(
-            auth_session.adapters["https://"],
+            first_adapter,
             google.auth.transport.requests._MutualTlsAdapter,
         )
 
@@ -1567,10 +1672,7 @@ class TestAuthorizedSession(object):
 
         # 3. Verify it retains its previous mTLS state and MutualTlsAdapter
         assert auth_session.is_mtls
-        assert isinstance(
-            auth_session.adapters["https://"],
-            google.auth.transport.requests._MutualTlsAdapter,
-        )
+        assert auth_session.get_adapter(self.MTLS_TEST_URL) is first_adapter
 
     def test_configure_mtls_channel_subsequent_disabled(self):
         # 1. Setup successful mTLS configuration
@@ -1600,11 +1702,12 @@ class TestAuthorizedSession(object):
             ):
                 auth_session.configure_mtls_channel()
 
-        # 3. Verify mTLS is disabled and standard HTTPAdapter is restored
+        # 3. Verify mTLS is disabled and standard HTTPAdapter is used for mTLS URLs
         assert not auth_session.is_mtls
-        assert isinstance(
-            auth_session.adapters["https://"],
-            requests.adapters.HTTPAdapter,
+        assert auth_session._mtls_adapter is None
+        assert (
+            type(auth_session.get_adapter(self.MTLS_TEST_URL))
+            is requests.adapters.HTTPAdapter
         )
 
     def test_unauthorized_cert_discovery_exception_proceeds_to_token_refresh(self):
@@ -1771,14 +1874,21 @@ class TestAuthorizedSession(object):
         spy_configure_mtls_channel.assert_called_once()
         assert authed_session.is_mtls
         assert authed_session._cached_cert == pytest.public_cert_bytes
-        new_adapter = authed_session.adapters["https://"]
-        new_auth_adapter = authed_session._auth_request_session.adapters["https://"]
+        new_adapter = authed_session.get_adapter(self.MTLS_TEST_URL)
+        new_auth_adapter = authed_session._auth_request_session.get_adapter(
+            self.MTLS_TEST_URL
+        )
         assert isinstance(new_adapter, google.auth.transport.requests._MutualTlsAdapter)
         assert isinstance(
             new_auth_adapter, google.auth.transport.requests._MutualTlsAdapter
         )
         assert new_adapter is not old_adapter
         assert new_auth_adapter is not old_auth_adapter
+        assert authed_session.get_adapter("https://example.com/") is old_adapter
+        assert (
+            authed_session._auth_request_session.get_adapter("https://example.com/")
+            is old_auth_adapter
+        )
         assert not authed_session._mtls_reauth_lock.locked()
 
     @mock.patch(
@@ -1788,10 +1898,10 @@ class TestAuthorizedSession(object):
         self, mock_get_client_cert_and_key
     ):
         """
-        Tests that configure_mtls_channel replaces the adapters dictionaries of
-        the session and of the auth request session instead of mutating them,
-        so that a thread iterating over them in get_adapter() does not fail
-        with "OrderedDict mutated during iteration".
+        Tests that configure_mtls_channel does not mutate session.adapters in
+        place so that a thread iterating over adapters in get_adapter() does not
+        fail with "OrderedDict mutated during iteration", and scopes the mTLS
+        adapter to HTTPS mTLS endpoints while preserving custom mounts.
         """
         mock_get_client_cert_and_key.return_value = (
             True,
@@ -1824,18 +1934,182 @@ class TestAuthorizedSession(object):
         list(auth_adapters_iter)
         assert adapters_before == adapters_snapshot
         assert auth_adapters_before == auth_adapters_snapshot
-        assert authed_session.adapters is not adapters_before
-        assert auth_session.adapters is not auth_adapters_before
+        assert (
+            type(authed_session.get_adapter("https://example.com/"))
+            is requests.adapters.HTTPAdapter
+        )
+        assert (
+            type(auth_session.get_adapter("https://example.com/"))
+            is requests.adapters.HTTPAdapter
+        )
         assert isinstance(
-            authed_session.get_adapter("https://example.com/"),
+            authed_session.get_adapter("https://storage.mtls.googleapis.com/"),
             google.auth.transport.requests._MutualTlsAdapter,
         )
         assert isinstance(
-            auth_session.get_adapter("https://example.com/"),
+            auth_session.get_adapter("https://sts.mtls.googleapis.com/"),
             google.auth.transport.requests._MutualTlsAdapter,
         )
         # The more specific prefix mounted earlier still takes precedence.
         assert authed_session.get_adapter(self.MTLS_TEST_URL) is custom_adapter
+
+    @pytest.mark.parametrize(
+        "url,expect_mtls",
+        [
+            ("https://storage.mtls.googleapis.com/storage/v1/b", True),
+            ("https://iamcredentials.mtls.sandbox.googleapis.com/v1/projects", True),
+            ("https://storage.p.googleapis.com/storage/v1/b", True),
+            ("https://service-123.us-central1.mtls.run.app/v1", True),
+            ("https://storage.googleapis.com/storage/v1/b", False),
+            ("https://storage.custom-universe.example/storage/v1/b", False),
+            ("https://example.com/", False),
+            ("http://storage.mtls.googleapis.com/storage/v1/b", False),
+            ("https://storage.mtls.googleapis.com.example.com/", False),
+            ("https://storage.mtls.googleapis.com@example.com/", False),
+        ],
+    )
+    def test_configure_mtls_channel_scopes_to_https_mtls_endpoints(
+        self, url, expect_mtls
+    ):
+        auth_session = google.auth.transport.requests.AuthorizedSession(
+            credentials=mock.Mock()
+        )
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        ):
+            auth_session.configure_mtls_channel(
+                lambda: (pytest.public_cert_bytes, pytest.private_key_bytes)
+            )
+
+        main_adapter = auth_session.get_adapter(url)
+        auth_adapter = auth_session._auth_request_session.get_adapter(url)
+        assert (
+            isinstance(main_adapter, google.auth.transport.requests._MutualTlsAdapter)
+            is expect_mtls
+        )
+        assert (
+            isinstance(auth_adapter, google.auth.transport.requests._MutualTlsAdapter)
+            is expect_mtls
+        )
+
+    def test_configure_mtls_channel_preserves_custom_https_adapter(self):
+        auth_session = google.auth.transport.requests.AuthorizedSession(
+            credentials=mock.Mock()
+        )
+        custom_adapter = AdapterStub([])
+        auth_session.mount("https://", custom_adapter)
+
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        ):
+            auth_session.configure_mtls_channel(
+                lambda: (pytest.public_cert_bytes, pytest.private_key_bytes)
+            )
+
+        assert auth_session.get_adapter(self.MTLS_TEST_URL) is custom_adapter
+
+    @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
+    def test_redirect_to_non_mtls_host_uses_standard_adapter(self, mock_send):
+        redirect_response = make_response(status=http_client.FOUND)
+        redirect_response.headers["location"] = "https://other.example.com/target"
+        redirect_response.request = requests.Request(
+            "GET", "https://storage.mtls.googleapis.com/start"
+        ).prepare()
+        final_response = make_response(status=http_client.OK)
+        mock_send.side_effect = [redirect_response, final_response]
+
+        auth_session = google.auth.transport.requests.AuthorizedSession(
+            CredentialsStub()
+        )
+        with mock.patch.dict(
+            os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+        ):
+            auth_session.configure_mtls_channel(
+                lambda: (pytest.public_cert_bytes, pytest.private_key_bytes)
+            )
+
+        response = auth_session.request(
+            "GET", "https://storage.mtls.googleapis.com/start"
+        )
+
+        assert response.status_code == http_client.OK
+        assert mock_send.call_count == 2
+        first_adapter = mock_send.call_args_list[0].args[0]
+        second_adapter = mock_send.call_args_list[1].args[0]
+        assert isinstance(
+            first_adapter, google.auth.transport.requests._MutualTlsAdapter
+        )
+        assert type(second_adapter) is requests.adapters.HTTPAdapter
+
+    def test_configure_mtls_channel_clears_request_mounted_auth_adapters(self):
+        auth_session = google.auth.transport.requests.AuthorizedSession(
+            credentials=mock.Mock()
+        )
+        stale_adapter = google.auth.transport.requests._MutualTlsAdapter(
+            pytest.public_cert_bytes, pytest.private_key_bytes
+        )
+        auth_session._auth_request_session.mount(
+            "https://sts.mtls.googleapis.com/", stale_adapter
+        )
+        auth_session._auth_request_session.mount(
+            "https://iamcredentials.mtls.googleapis.com/", stale_adapter
+        )
+
+        with (
+            mock.patch.dict(
+                os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+            ),
+            mock.patch.object(
+                stale_adapter, "close", wraps=stale_adapter.close
+            ) as mock_stale_close,
+        ):
+            auth_session.configure_mtls_channel(
+                lambda: (pytest.public_cert_bytes, pytest.private_key_bytes)
+            )
+
+        mock_stale_close.assert_called_once()
+        assert (
+            "https://sts.mtls.googleapis.com/"
+            not in auth_session._auth_request_session.adapters
+        )
+        assert (
+            "https://iamcredentials.mtls.googleapis.com/"
+            not in auth_session._auth_request_session.adapters
+        )
+        active_auth_adapter = auth_session._auth_request_session.get_adapter(
+            "https://sts.mtls.googleapis.com/v1/token"
+        )
+        assert isinstance(
+            active_auth_adapter, google.auth.transport.requests._MutualTlsAdapter
+        )
+        assert active_auth_adapter is not stale_adapter
+
+    def test_configure_mtls_channel_closes_main_adapter_if_auth_adapter_fails(self):
+        auth_session = google.auth.transport.requests.AuthorizedSession(
+            credentials=mock.Mock()
+        )
+        created_main_adapter = mock.Mock(
+            spec=google.auth.transport.requests._MutualTlsAdapter
+        )
+
+        with (
+            mock.patch.dict(
+                os.environ, {environment_vars.GOOGLE_API_USE_CLIENT_CERTIFICATE: "true"}
+            ),
+            mock.patch.object(
+                google.auth.transport.requests,
+                "_MutualTlsAdapter",
+                side_effect=[created_main_adapter, OSError("auth adapter failed")],
+            ),
+            pytest.raises(exceptions.MutualTLSChannelError),
+        ):
+            auth_session.configure_mtls_channel(
+                lambda: (pytest.public_cert_bytes, pytest.private_key_bytes)
+            )
+
+        created_main_adapter.close.assert_called_once()
+        assert auth_session.is_mtls is False
+        assert auth_session._mtls_adapter is None
 
 
 class TestMutualTlsOffloadAdapter(object):
