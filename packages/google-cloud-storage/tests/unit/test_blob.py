@@ -4291,6 +4291,37 @@ class Test_Blob(unittest.TestCase):
             _target_object=None,
         )
 
+    def test_get_iam_policy_w_generation(self):
+        from google.api_core.iam import Policy
+
+        blob_name = "blob-name"
+        generation = 1587851377163475
+        path = f"/b/name/o/{blob_name}"
+        api_response = {
+            "resourceId": path,
+            "etag": "DEADBEEF",
+            "version": 1,
+            "bindings": [],
+        }
+        client = mock.Mock(spec=["_get_resource"])
+        client._get_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        blob = self._make_one(blob_name, bucket=bucket, generation=generation)
+
+        policy = blob.get_iam_policy()
+
+        self.assertIsInstance(policy, Policy)
+
+        expected_path = f"{path}/iam"
+        expected_query_params = {"generation": generation}
+        client._get_resource.assert_called_once_with(
+            expected_path,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY,
+            _target_object=None,
+        )
+
     def test_get_iam_policy_w_requested_policy_version(self):
         from google.cloud.storage.iam import STORAGE_OWNER_ROLE
 
@@ -4434,6 +4465,33 @@ class Test_Blob(unittest.TestCase):
             _target_object=None,
         )
 
+    def test_set_iam_policy_w_generation(self):
+        from google.api_core.iam import Policy
+
+        blob_name = "blob-name"
+        generation = 1587851377163475
+        path = f"/b/name/o/{blob_name}"
+        policy = Policy()
+        api_response = {"etag": "DEADBEEF", "version": 1, "bindings": []}
+        client = mock.Mock(spec=["_put_resource"])
+        client._put_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        blob = self._make_one(blob_name, bucket=bucket, generation=generation)
+
+        blob.set_iam_policy(policy)
+
+        expected_path = f"{path}/iam"
+        expected_data = {"resourceId": path}
+        expected_query_params = {"generation": generation}
+        client._put_resource.assert_called_once_with(
+            expected_path,
+            expected_data,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY_IF_ETAG_IN_JSON,
+            _target_object=None,
+        )
+
     def test_test_iam_permissions_defaults(self):
         from google.cloud.storage.iam import (
             STORAGE_BUCKETS_GET,
@@ -4505,6 +4563,35 @@ class Test_Blob(unittest.TestCase):
             query_params=expected_query_params,
             timeout=timeout,
             retry=retry,
+            _target_object=None,
+        )
+
+    def test_test_iam_permissions_w_generation(self):
+        from google.cloud.storage.iam import STORAGE_OBJECTS_GET
+
+        blob_name = "blob-name"
+        generation = 1587851377163475
+        permissions = [STORAGE_OBJECTS_GET]
+        api_response = {"permissions": permissions}
+        client = mock.Mock(spec=["_get_resource"])
+        client._get_resource.return_value = api_response
+        bucket = _Bucket(client=client)
+        blob = self._make_one(blob_name, bucket=bucket, generation=generation)
+
+        found = blob.test_iam_permissions(permissions)
+
+        self.assertEqual(found, permissions)
+
+        expected_path = f"/b/name/o/{blob_name}/iam/testPermissions"
+        expected_query_params = {
+            "permissions": permissions,
+            "generation": generation,
+        }
+        client._get_resource.assert_called_once_with(
+            expected_path,
+            query_params=expected_query_params,
+            timeout=self._get_default_timeout(),
+            retry=DEFAULT_RETRY,
             _target_object=None,
         )
 
