@@ -914,7 +914,8 @@ class BigQueryDDLCompiler(DDLCompiler):
                 if field not in table.c:
                     raise NoSuchColumnError(field)
 
-            clauses.append(f"CLUSTER BY {', '.join(clustering_fields)}")
+            quoted_fields = [self.preparer.quote_identifier(f) for f in clustering_fields]
+            clauses.append(f"CLUSTER BY {', '.join(quoted_fields)}")
 
         if ("description" in bq_opts) or table.comment:
             description = bq_opts.get("description", table.comment)
@@ -1072,7 +1073,8 @@ class BigQueryDDLCompiler(DDLCompiler):
                 f"{allowed_partitions}, received {partitioning_period}."
             )
 
-        return f"PARTITION BY {trunc_fn}({field}, {partitioning_period})"
+        quoted_field = self.preparer.quote_identifier(field)
+        return f"PARTITION BY {trunc_fn}({quoted_field}, {partitioning_period})"
 
     def _process_range_partitioning(
         self, table: Table, range_partitioning: RangePartitioning
@@ -1125,7 +1127,8 @@ class BigQueryDDLCompiler(DDLCompiler):
 
         default_interval = 1
 
-        return f"PARTITION BY RANGE_BUCKET({range_partitioning.field}, GENERATE_ARRAY({range_.start}, {range_.end}, {range_.interval or default_interval}))"
+        quoted_field = self.preparer.quote_identifier(range_partitioning.field)
+        return f"PARTITION BY RANGE_BUCKET({quoted_field}, GENERATE_ARRAY({range_.start}, {range_.end}, {range_.interval or default_interval}))"
 
     def _process_option_value(self, value):
         """
