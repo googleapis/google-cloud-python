@@ -27,7 +27,7 @@ from google.auth import exceptions
 from google.auth.transport import requests
 
 from google.cloud import _helpers
-from google.cloud.storage._helpers import _DEFAULT_UNIVERSE_DOMAIN, _NOW, _UTC
+from google.cloud.storage._helpers import _NOW, _UTC
 from google.cloud.storage.retry import DEFAULT_RETRY
 
 # `google.cloud.storage._signing.NOW` is deprecated.
@@ -350,6 +350,12 @@ def generate_signed_url_v2(
     :type access_token: str
     :param access_token: (Optional) Access token for a service account.
 
+    :type universe_domain: str
+    :param universe_domain:
+        The universe domain of the IAM Credentials endpoint that signs the
+        URL. Required when ``access_token`` and ``service_account_email`` are
+        passed, and not used otherwise.
+
     :type query_parameters: dict
     :param query_parameters:
         (Optional) Additional query parameters to be included as part of the
@@ -357,6 +363,8 @@ def generate_signed_url_v2(
         https://cloud.google.com/storage/docs/xml-api/reference-headers#query
 
     :raises: :exc:`TypeError` when expiration is not a valid type.
+    :raises: :exc:`ValueError` when ``access_token`` and
+            ``service_account_email`` are passed without ``universe_domain``.
     :raises: :exc:`AttributeError` if credentials is not an instance
             of :class:`google.auth.credentials.Signing`.
 
@@ -524,7 +532,15 @@ def generate_signed_url_v4(
     :type access_token: str
     :param access_token: (Optional) Access token for a service account.
 
+    :type universe_domain: str
+    :param universe_domain:
+        The universe domain of the IAM Credentials endpoint that signs the
+        URL. Required when ``access_token`` and ``service_account_email`` are
+        passed, and not used otherwise.
+
     :raises: :exc:`TypeError` when expiration is not a valid type.
+    :raises: :exc:`ValueError` when ``access_token`` and
+            ``service_account_email`` are passed without ``universe_domain``.
     :raises: :exc:`AttributeError` if credentials is not an instance
             of :class:`google.auth.credentials.Signing`.
 
@@ -655,7 +671,7 @@ def _sign_message(
     message,
     access_token,
     service_account_email,
-    universe_domain=_DEFAULT_UNIVERSE_DOMAIN,
+    universe_domain,
 ):
     """Signs a message.
 
@@ -669,12 +685,24 @@ def _sign_message(
     :type service_account_email: str
     :param service_account_email: E-mail address of the service account.
 
+    :type universe_domain: str
+    :param universe_domain:
+        The universe domain of the IAM Credentials endpoint that signs the
+        message. There is no default, so each caller names the universe.
+
+    :raises: :exc:`ValueError` if ``universe_domain`` is not a non-empty string.
     :raises: :exc:`TransportError` if an `access_token` is unauthorized.
 
     :rtype: str
     :returns: The signature of the message.
 
     """
+    if not isinstance(universe_domain, str) or not universe_domain.strip():
+        raise ValueError(
+            f"universe_domain must be a non-empty string, got {universe_domain!r}."
+        )
+    universe_domain = universe_domain.strip()
+
     message = _helpers._to_bytes(message)
 
     method = "POST"
