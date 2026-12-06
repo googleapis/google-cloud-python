@@ -25,7 +25,6 @@ from google.cloud.spanner_v1 import (
 )
 from google.cloud.spanner_v1._async.transaction import Transaction as AsyncTransaction
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
 from google.cloud.spanner_v1.transaction import Transaction
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
@@ -37,6 +36,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_streaming_read_error,
     add_update_count,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 
 def _is_aborted_error(exc):

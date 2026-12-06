@@ -37,6 +37,7 @@ from google.cloud.storage._helpers import (
     _PropertyMixin,
     _scalar_property,
     _validate_name,
+    _validate_signing_credentials_universe_domain,
     _virtual_hosted_style_base_url,
 )
 from google.cloud.storage._signing import generate_signed_url_v2, generate_signed_url_v4
@@ -3923,6 +3924,10 @@ class Bucket(_PropertyMixin):
             Defaults to ``"http"``.
 
         :raises: :exc:`ValueError` when version is invalid or mutually exclusive arguments are used.
+        :raises: :exc:`ValueError` when ``credentials`` sign the URL, report a
+                non-default universe domain that differs from the universe
+                domain of the client, and the URL uses the default endpoint of
+                the client's universe domain.
         :raises: :exc:`TypeError` when expiration is not a valid type.
         :raises: :exc:`AttributeError` if credentials is not an instance
                 of :class:`google.auth.credentials.Signing`.
@@ -3947,6 +3952,12 @@ class Bucket(_PropertyMixin):
         if api_access_endpoint is None:
             client = self._require_client(client)
             api_access_endpoint = client.api_endpoint
+
+        # A bucket-bound hostname replaces the endpoint in the signed URL.
+        if not bucket_bound_hostname:
+            _validate_signing_credentials_universe_domain(
+                self._require_client(client), credentials, api_access_endpoint
+            )
 
         # If you are on Google Compute Engine, you can't generate a signed URL
         # using GCE service account.

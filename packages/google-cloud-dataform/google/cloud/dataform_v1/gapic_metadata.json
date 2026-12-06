@@ -75,6 +75,11 @@
                 "create_workspace"
               ]
             },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
+              ]
+            },
             "DeleteFolder": {
               "methods": [
                 "delete_folder"
@@ -450,6 +455,11 @@
                 "create_workspace"
               ]
             },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
+              ]
+            },
             "DeleteFolder": {
               "methods": [
                 "delete_folder"
@@ -823,6 +833,11 @@
             "CreateWorkspace": {
               "methods": [
                 "create_workspace"
+              ]
+            },
+            "CreateWorkspaceLongRunning": {
+              "methods": [
+                "create_workspace_long_running"
               ]
             },
             "DeleteFolder": {
