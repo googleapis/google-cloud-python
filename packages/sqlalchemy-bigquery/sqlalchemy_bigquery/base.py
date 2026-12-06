@@ -589,6 +589,36 @@ class BigQueryCompiler(vendored_postgresql.PGCompiler, SQLCompiler):
             self._maybe_reescape(binary), operator, **kw
         )
 
+    def visit_icontains_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_icontains_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_icontains_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_icontains_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_istartswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_istartswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_istartswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_istartswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_iendswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_iendswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
+    def visit_not_iendswith_op_binary(self, binary, operator, **kw):
+        return super(BigQueryCompiler, self).visit_not_iendswith_op_binary(
+            self._maybe_reescape(binary), operator, **kw
+        )
+
     ############################################################################
 
     __placeholder = re.compile(r"%\(([^\]:]+)(:[^\]:]+)?\)s$").match

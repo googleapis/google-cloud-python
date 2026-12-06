@@ -30,6 +30,8 @@ import sqlalchemy.sql.schema
 
 import sqlalchemy_bigquery.base
 
+from .conftest import sqlalchemy_2_0_or_higher
+
 
 @pytest.mark.parametrize(
     "raw,escape,expected",
@@ -179,3 +181,33 @@ def test_like_autoescape_repeated_compile_idempotent(build_expr):
     assert "ESCAPE" not in compiled1.string
     assert compiled1.params == compiled2.params
     assert list(compiled1.params.values()) == [r"ab\\\%c\_d\\e"]
+
+
+@sqlalchemy_2_0_or_higher
+@pytest.mark.parametrize(
+    "build_expr",
+    [
+        lambda col: col.icontains(r"ab\%c_d\e", autoescape=True),
+        lambda col: col.istartswith(r"ab\%c_d\e", autoescape=True),
+        lambda col: col.iendswith(r"ab\%c_d\e", autoescape=True),
+        lambda col: ~col.icontains(r"ab\%c_d\e", autoescape=True),
+        lambda col: ~col.istartswith(r"ab\%c_d\e", autoescape=True),
+        lambda col: ~col.iendswith(r"ab\%c_d\e", autoescape=True),
+    ],
+    ids=[
+        "icontains",
+        "istartswith",
+        "iendswith",
+        "not_icontains",
+        "not_istartswith",
+        "not_iendswith",
+    ],
+)
+def test_ilike_autoescape_reescaped(build_expr):
+    dialect = sqlalchemy_bigquery.BigQueryDialect()
+    col = sqlalchemy.sql.schema.Column("c", sqlalchemy.String)
+
+    compiled = build_expr(col).compile(dialect=dialect)
+
+    assert "ESCAPE" not in compiled.string
+    assert list(compiled.params.values()) == [r"ab\\\%c\_d\\e"]
