@@ -1065,6 +1065,54 @@ class Test_AsyncJob(unittest.TestCase):
         assert repr(job) == "_AsyncJob<project=project-foo, location=ABC, id=job-99>"
 
 
+class TestUnknownJob(unittest.TestCase):
+    JOB_ID = "job-id"
+    PROJECT = "test-project-123"
+
+    @staticmethod
+    def _get_target_class():
+        from google.cloud.bigquery import job
+
+        return job.UnknownJob
+
+    def _make_resource(self, status):
+        # A redacted job has no configuration.
+        return {
+            "jobReference": {"projectId": self.PROJECT, "jobId": self.JOB_ID},
+            "status": status,
+        }
+
+    def test_from_api_repr_w_done_state(self):
+        conn = make_connection()
+        client = _make_client(project=self.PROJECT, connection=conn)
+        resource = self._make_resource({"state": "DONE"})
+
+        job = self._get_target_class().from_api_repr(resource, client)
+
+        self.assertIs(job.result(), job)
+        conn.api_request.assert_not_called()
+
+    def test_from_api_repr_w_done_state_w_error_result(self):
+        from google.cloud.exceptions import NotFound
+
+        conn = make_connection()
+        client = _make_client(project=self.PROJECT, connection=conn)
+        # The error result of a redacted job only has a reason.
+        resource = self._make_resource(
+            {
+                "state": "DONE",
+                "errorResult": {"reason": "notFound"},
+                "errors": [{"reason": "notFound", "message": "Not found: Table"}],
+            }
+        )
+
+        job = self._get_target_class().from_api_repr(resource, client)
+
+        with self.assertRaises(NotFound):
+            job.result()
+        conn.api_request.assert_not_called()
+
+
 class Test_JobConfig(unittest.TestCase):
     JOB_TYPE = "testing"
 

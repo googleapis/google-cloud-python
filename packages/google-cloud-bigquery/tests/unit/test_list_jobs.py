@@ -290,3 +290,32 @@ def test_list_jobs_w_parent_job_filter(client, PROJECT):
             timeout=DEFAULT_TIMEOUT,
         )
         conn.api_request.reset_mock()
+
+
+def test_list_jobs_redacted_job_w_statistics(client, PROJECT):
+    from google.cloud.bigquery.job import UnknownJob
+
+    # Another user's job, listed without the bigquery.jobs.listAll permission:
+    # no configuration, and the statistics timestamps as strings.
+    REDACTED_DATA = {
+        "id": "%s:%s" % (PROJECT, "redacted_job"),
+        "jobReference": {"projectId": PROJECT, "jobId": "redacted_job"},
+        "state": "DONE",
+        "status": {"state": "DONE"},
+        "statistics": {
+            "creationTime": "1664900000000",
+            "startTime": "1664900001000",
+            "endTime": "1664900002000",
+        },
+    }
+    client._connection = make_connection({"jobs": [REDACTED_DATA]})
+
+    jobs = list(client.list_jobs(all_users=True))
+
+    assert len(jobs) == 1
+    job = jobs[0]
+    assert isinstance(job, UnknownJob)
+    utc = datetime.timezone.utc
+    assert job.created == datetime.datetime(2022, 10, 4, 16, 13, 20, tzinfo=utc)
+    assert job.started == datetime.datetime(2022, 10, 4, 16, 13, 21, tzinfo=utc)
+    assert job.ended == datetime.datetime(2022, 10, 4, 16, 13, 22, tzinfo=utc)
