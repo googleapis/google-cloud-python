@@ -29,7 +29,7 @@ import pytest
 from google import showcase
 from packaging.version import Version
 
-OPENSSL_MLKEM1024_CONF = textwrap.dedent(
+_OPENSSL_MLKEM1024_CONF = textwrap.dedent(
     """\
     openssl_conf = openssl_init
 
@@ -46,8 +46,9 @@ OPENSSL_MLKEM1024_CONF = textwrap.dedent(
 _MLKEM1024_PROBE_SCRIPT = Path(__file__).resolve().with_name("_pqc_mlkem1024_probe.py")
 
 
-@pytest.fixture(autouse=True)
-def require_tls(use_tls):
+@pytest.fixture(scope="module", autouse=True)
+def require_tls(request):
+    use_tls = request.config.getoption("--tls") or request.config.getoption("--mtls")
     if not use_tls:
         pytest.skip(
             "PQC integration test requires standard TLS (--tls flag) to be enabled."
@@ -92,7 +93,7 @@ def _find_free_ports(count):
 def _ca_cert_ready(ca_cert_path):
     """Returns True once the Auto-TLS CA PEM file has been completely written."""
     try:
-        return "END CERTIFICATE" in ca_cert_path.read_text(encoding="utf-8")
+        return "-----END CERTIFICATE-----" in ca_cert_path.read_text(encoding="utf-8")
     except OSError:
         return False
 
@@ -125,7 +126,7 @@ def _resolve_showcase_binary():
 
 
 @pytest.fixture(scope="module")
-def mlkem1024_showcase_server():
+def mlkem1024_showcase_server(require_tls):
     """Spawns an isolated gapic-showcase server pinned to ML-KEM-1024 (0x0202)."""
     showcase_bin = _resolve_showcase_binary()
     if not showcase_bin:
@@ -313,7 +314,7 @@ def test_pqc_rest_mlkem1024_opt_in(mlkem1024_showcase_server, tmp_path):
     """Verifies REST client negotiates ML-KEM-1024 (0x0202) when opted in via OPENSSL_CONF."""
     host, ca_cert_path = mlkem1024_showcase_server
     openssl_conf = tmp_path / "openssl_mlkem1024.cnf"
-    openssl_conf.write_text(OPENSSL_MLKEM1024_CONF, encoding="utf-8")
+    openssl_conf.write_text(_OPENSSL_MLKEM1024_CONF, encoding="utf-8")
 
     result = _run_rest_mlkem1024_probe(
         host, ca_cert_path, openssl_conf_path=openssl_conf
