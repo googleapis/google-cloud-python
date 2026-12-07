@@ -35,8 +35,9 @@ from google.cloud.documentai_toolbox import constants
 _UNIVERSE_DOMAIN_ENV = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
 
 
-# TODO(universe-domain): Replace with google.api_core.universe.resolve_client_universe
-# once minimum allowed google-api-core version exceeds 2.44.0.
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.api_core.universe.resolve_client_universe once minimum allowed
+# google-api-core version exceeds 2.44.0.
 def _resolve_client_universe(
     client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
 ) -> str:
@@ -68,11 +69,8 @@ def _get_documentai_client_options(
     """Build regional Document AI ClientOptions honoring universe_domain."""
     universe_domain = _resolve_client_universe(client_options)
     if client_options is None:
-        return client_options_lib.ClientOptions(
-            api_endpoint=f"{location}-documentai.{universe_domain}",
-            universe_domain=universe_domain,
-        )
-    if isinstance(client_options, Mapping):
+        opts = client_options_lib.ClientOptions()
+    elif isinstance(client_options, Mapping):
         opts = client_options_lib.from_dict(client_options)
     else:
         opts = copy.copy(client_options)
