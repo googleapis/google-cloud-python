@@ -309,15 +309,10 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             google.api_core.universe.UniverseMismatchError: If the credentials
                 universe domain does not match the client universe domain.
         """
-        if isinstance(client_options, Mapping):
-            client_options = client_options_lib.from_dict(client_options)
-        elif client_options is None:
-            client_options = client_options_lib.ClientOptions()
-        elif not isinstance(client_options, client_options_lib.ClientOptions):
-            raise TypeError(
-                "client_options must be a ClientOptions instance, Mapping, or None; "
-                f"got {type(client_options).__name__}"
-            )
+        client_options = (
+            client_options_lib.normalize_client_options(client_options)
+            or client_options_lib.ClientOptions()
+        )
 
         # Create SSL credentials for mutual TLS if needed.
         if hasattr(mtls, "should_use_client_cert"):
