@@ -72,7 +72,7 @@ def _contains_dot_segment(value: str) -> bool:
     (e.g., ``%2e``, ``%2e%2e``, ``%2E%2E``), percent-encoded separators
     (e.g., ``..%2f..``, ``..%5c..``), and backslash separators (e.g., ``..\\..``).
     """
-    if "." not in value and "%2e" not in value.lower():
+    if "." not in value and "%2e" not in value and "%2E" not in value:
         return False
     if any(seg in (".", "..") for seg in _PATH_SEPARATOR_RE.split(value)):
         return True
