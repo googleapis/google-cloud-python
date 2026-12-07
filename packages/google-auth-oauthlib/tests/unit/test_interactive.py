@@ -223,14 +223,47 @@ def test_get_user_credentials_default_universe_custom_endpoints():
             ["scopes"],
             "some-client-id",
             "shh-secret",
-            auth_uri="https://custom.example.com/auth",
-            token_uri="https://custom.example.com/token",
+            auth_uri=" https://custom.example.com/auth ",
+            token_uri=" https://custom.example.com/token ",
         )
 
     actual = mock_flow.from_client_config.call_args[0][0]["installed"]
     assert actual["auth_uri"] == "https://custom.example.com/auth"
     assert actual["token_uri"] == "https://custom.example.com/token"
     assert "universe_domain" not in actual
+
+
+@pytest.mark.parametrize(
+    "auth_uri,token_uri,match",
+    [
+        ("", None, "auth_uri must be a non-empty string"),
+        ("   ", None, "auth_uri must be a non-empty string"),
+        (123, None, "auth_uri must be a non-empty string"),
+        (None, "", "token_uri must be a non-empty string"),
+        (None, "   ", "token_uri must be a non-empty string"),
+        (None, 123, "token_uri must be a non-empty string"),
+    ],
+)
+def test_get_user_credentials_default_universe_invalid_endpoints_raises(
+    auth_uri, token_uri, match
+):
+    from google_auth_oauthlib import interactive as module_under_test
+
+    with (
+        mock.patch(
+            "google_auth_oauthlib.flow.InstalledAppFlow", autospec=True
+        ) as mock_flow,
+        pytest.raises(ValueError, match=match),
+    ):
+        module_under_test.get_user_credentials(
+            ["scopes"],
+            "some-client-id",
+            "shh-secret",
+            auth_uri=auth_uri,
+            token_uri=token_uri,
+        )
+
+    mock_flow.from_client_config.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -274,9 +307,14 @@ def test_get_user_credentials_non_default_universe_requires_endpoints(
     [
         ("", None),
         ("   ", None),
+        ("bad domain", None),
+        ("example.com/path", None),
+        ("example..com", None),
+        ("exämple.com", None),
         (123, None),
         (None, ""),
         (None, "   "),
+        (None, "bad domain"),
     ],
 )
 def test_get_user_credentials_invalid_universe_domain_raises(
@@ -287,7 +325,9 @@ def test_get_user_credentials_invalid_universe_domain_raises(
     if env_universe is not None:
         monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", env_universe)
 
-    with pytest.raises(ValueError, match="universe_domain must be a non-empty string"):
+    with pytest.raises(
+        ValueError, match="Universe domain must be a valid non-empty domain string."
+    ):
         module_under_test.get_user_credentials(
             ["scopes"],
             "some-client-id",

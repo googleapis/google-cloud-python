@@ -26,6 +26,7 @@ import os
 import socket
 
 import google_auth_oauthlib.flow
+import google_auth_oauthlib.helpers
 
 LOCALHOST = "localhost"
 DEFAULT_PORTS_TO_TRY = 100
@@ -199,9 +200,9 @@ def get_user_credentials(
         else os.getenv(_UNIVERSE_DOMAIN_ENV)
     )
     if raw_universe is not None:
-        if not isinstance(raw_universe, str) or not raw_universe.strip():
-            raise ValueError("universe_domain must be a non-empty string.")
-        effective_universe = raw_universe.strip()
+        effective_universe = google_auth_oauthlib.helpers._validate_universe_domain(
+            raw_universe
+        )
     else:
         effective_universe = _DEFAULT_UNIVERSE_DOMAIN
 
@@ -219,8 +220,19 @@ def get_user_credentials(
         resolved_auth_uri = auth_uri.strip()
         resolved_token_uri = token_uri.strip()
     else:
-        resolved_auth_uri = auth_uri or _DEFAULT_AUTH_URI
-        resolved_token_uri = token_uri or _DEFAULT_TOKEN_URI
+        if auth_uri is not None:
+            if not isinstance(auth_uri, str) or not auth_uri.strip():
+                raise ValueError("auth_uri must be a non-empty string.")
+            resolved_auth_uri = auth_uri.strip()
+        else:
+            resolved_auth_uri = _DEFAULT_AUTH_URI
+
+        if token_uri is not None:
+            if not isinstance(token_uri, str) or not token_uri.strip():
+                raise ValueError("token_uri must be a non-empty string.")
+            resolved_token_uri = token_uri.strip()
+        else:
+            resolved_token_uri = _DEFAULT_TOKEN_URI
 
     installed_config = {
         "client_id": client_id,
