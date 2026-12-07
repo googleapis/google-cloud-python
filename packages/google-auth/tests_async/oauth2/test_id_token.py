@@ -464,6 +464,33 @@ async def test_fetch_id_token_from_explicit_cred_json_file(monkeypatch, bind_id_
 
 
 @pytest.mark.asyncio
+async def test_fetch_id_token_from_custom_universe_service_account_file(
+    monkeypatch, tmp_path
+):
+    with open(test_id_token.SERVICE_ACCOUNT_FILE, "r") as fh:
+        info = json.load(fh)
+    info["universe_domain"] = "example.com"
+    cred_file = tmp_path / "service_account_custom_universe.json"
+    cred_file.write_text(json.dumps(info))
+    monkeypatch.setenv(environment_vars.CREDENTIALS, str(cred_file))
+
+    signer = crypt.RSASigner.from_string(info["private_key"], info["private_key_id"])
+    exp = _helpers.datetime_to_secs(_helpers.utcnow() + _helpers.REFRESH_THRESHOLD * 10)
+    expected_token = jwt.encode(signer, {"exp": exp}).decode("utf-8")
+    request = make_request(200, {"token": expected_token})
+
+    token = await id_token.fetch_id_token(request, "https://service.example.com")
+
+    assert token == expected_token
+    request.assert_awaited_once()
+    assert (
+        request.call_args[1]["url"] == "https://iamcredentials.example.com"
+        f"/v1/projects/-/serviceAccounts/{info['client_email']}:generateIdToken"
+    )
+    assert "oauth2.googleapis.com" not in request.call_args[1]["url"]
+
+
+@pytest.mark.asyncio
 async def test_fetch_id_token_no_cred_exists(monkeypatch):
     monkeypatch.delenv(environment_vars.CREDENTIALS, raising=False)
 
