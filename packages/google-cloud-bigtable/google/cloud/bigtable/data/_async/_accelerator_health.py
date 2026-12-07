@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from grpc import StatusCode
 
@@ -60,6 +60,9 @@ from google.cloud.bigtable.data._accelerator._fallback import (
 )
 from google.cloud.bigtable.data._accelerator._health import ServingStatus
 from google.cloud.bigtable.data._cross_sync import CrossSync
+
+if TYPE_CHECKING:
+    from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
 
 if CrossSync.is_async:
     import asyncio
@@ -117,6 +120,7 @@ class _AsyncAcceleratorHealthMonitor:
         accelerator_client: AcceleratorClientType,
         breaker: AcceleratorBreaker,
         *,
+        daemon: AcceleratorDaemon | None = None,
         interval: float = DEFAULT_PROBE_INTERVAL,
         timeout: float = DEFAULT_PROBE_TIMEOUT,
         unhealthy_threshold: int = DEFAULT_UNHEALTHY_THRESHOLD,
@@ -124,6 +128,7 @@ class _AsyncAcceleratorHealthMonitor:
     ):
         self._client = accelerator_client
         self._breaker = breaker
+        self._daemon = daemon
         self._interval = interval
         self._timeout = timeout
         self._unhealthy_threshold = unhealthy_threshold
@@ -209,6 +214,16 @@ class _AsyncAcceleratorHealthMonitor:
             if self._breaker.is_tripped:
                 # The accelerator has been permanently abandoned for some other
                 # reason; nothing this monitor observes can change that.
+                return
+            if self._daemon is not None and not self._daemon.is_running:
+                # is_running polls the child process (reaping any zombie PID).
+                # A dead daemon will never recover, so permanently trip the
+                # breaker and stop polling.
+                self._breaker.trip()
+                _LOGGER.warning(
+                    "Accelerator daemon subprocess exited unexpectedly; "
+                    "permanently falling back to the native Bigtable client."
+                )
                 return
             healthy = await self._probe()
             if healthy is None:

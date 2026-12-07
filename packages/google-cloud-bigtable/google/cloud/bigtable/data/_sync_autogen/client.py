@@ -56,7 +56,10 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 from grpc import Channel, insecure_channel, intercept_channel
 
-from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
+from google.cloud.bigtable.data._accelerator._daemon import (
+    AcceleratorDaemon,
+    _resolve_startup_timeout,
+)
 from google.cloud.bigtable.data._accelerator._fallback import (
     AcceleratorBreaker,
     _AcceleratorFallback,
@@ -178,11 +181,10 @@ def _normalize_scopes(scopes: Any) -> frozenset[str]:
         return frozenset()
     return frozenset(
         (
-            part.strip()
+            part
             for s in scopes
             if isinstance(s, str)
-            for part in s.split(",")
-            if part.strip()
+            for part in s.replace(",", " ").split()
         )
     )
 
@@ -343,30 +345,36 @@ class BigtableDataClient(ClientWithProject):
         self._accelerator_client: AcceleratorClientType | None = None
         self._accelerator_health: AcceleratorHealthMonitorType | None = None
         self._accelerator_breaker = AcceleratorBreaker()
-        has_event_loop = True
-        if self._emulator_host is None:
-            try:
-                self._start_background_channel_refresh()
-            except RuntimeError:
-                has_event_loop = False
-                warnings.warn(
-                    f"{self.__class__.__name__} should be started in an asyncio event loop. Channel refresh will not be started",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-        if self._use_accelerator is not False:
-            if not has_event_loop:
-                if self._use_accelerator is True:
-                    raise RuntimeError(
-                        "use_accelerator=True is not supported when there is no active asyncio event loop."
+        try:
+            has_event_loop = True
+            if self._emulator_host is None:
+                try:
+                    self._start_background_channel_refresh()
+                except RuntimeError:
+                    has_event_loop = False
+                    warnings.warn(
+                        f"{self.__class__.__name__} should be started in an asyncio event loop. Channel refresh will not be started",
+                        RuntimeWarning,
+                        stacklevel=2,
                     )
-                warnings.warn(
-                    "Accelerator disabled because no asyncio event loop is active; using the native client.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-            else:
-                self._maybe_start_accelerator(explicit=self._use_accelerator is True)
+            if self._use_accelerator is not False:
+                if not has_event_loop:
+                    if self._use_accelerator is True:
+                        raise RuntimeError(
+                            "use_accelerator=True is not supported when there is no active asyncio event loop."
+                        )
+                    warnings.warn(
+                        "Accelerator disabled because no asyncio event loop is active; using the native client.",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                else:
+                    self._maybe_start_accelerator(
+                        explicit=self._use_accelerator is True
+                    )
+        except BaseException:
+            self.close()
+            raise
 
     def _init_accelerator_config(
         self,
@@ -391,6 +399,7 @@ class BigtableDataClient(ClientWithProject):
         self._accelerator_blocked_reason: str | None = None
         self._accelerator_flags: list[str] = []
         self._accelerator_env: dict[str, str] = {}
+        self._accelerator_scopes: list[str] = []
         self._cached_principal: str | None | object = _UNSET
         self._cached_cred_type: str | None | object = _UNSET
         if explicit_credentials:
@@ -403,6 +412,12 @@ class BigtableDataClient(ClientWithProject):
             client_options, "client_cert_source", None
         ):
             self._accelerator_blocked_reason = "client_cert_source (mTLS) cannot be forwarded to the accelerator daemon"
+        elif client_options is not None and getattr(
+            client_options, "api_audience", None
+        ):
+            self._accelerator_blocked_reason = (
+                "api_audience cannot be forwarded to the accelerator daemon"
+            )
         if self._accelerator_blocked_reason:
             return
         self._accelerator_flags += [
@@ -425,7 +440,14 @@ class BigtableDataClient(ClientWithProject):
                 self._accelerator_flags += ["--quota-project", quota_project_id]
             api_endpoint = getattr(client_options, "api_endpoint", None)
             if api_endpoint:
-                normalized = api_endpoint.split("://", 1)[-1]
+                normalized = api_endpoint.split("://", 1)[-1].rstrip("/")
+                has_port = (
+                    "]:" in normalized
+                    if normalized.startswith("[")
+                    else ":" in normalized
+                )
+                if normalized and not has_port:
+                    normalized += ":443"
                 self._accelerator_flags += ["--data-endpoint", normalized]
             credentials_file = getattr(client_options, "credentials_file", None)
             if credentials_file:
@@ -580,6 +602,7 @@ class BigtableDataClient(ClientWithProject):
                 stacklevel=2,
             )
             return
+        _resolve_startup_timeout()
         try:
             self._start_accelerator()
         except _AcceleratorIdentityError as exc:
@@ -620,7 +643,7 @@ class BigtableDataClient(ClientWithProject):
             daemon_finalizer = weakref.finalize(self, server.close)
             try:
                 health = AcceleratorHealthMonitorType(
-                    self._accelerator_client, self._accelerator_breaker
+                    self._accelerator_client, self._accelerator_breaker, daemon=server
                 )
                 self._accelerator_health = health
                 health.start()

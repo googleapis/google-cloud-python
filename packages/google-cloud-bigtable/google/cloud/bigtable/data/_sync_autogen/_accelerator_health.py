@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from grpc import StatusCode
 
@@ -65,6 +65,9 @@ from google.cloud.bigtable.data._accelerator._health import ServingStatus
 from google.cloud.bigtable.data._sync_autogen._accelerator_client import (
     _AcceleratorClient as AcceleratorClientType,
 )
+
+if TYPE_CHECKING:
+    from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
 
 _LOGGER = logging.getLogger(__name__)
 DEFAULT_PROBE_INTERVAL = 5.0
@@ -85,6 +88,7 @@ class _AcceleratorHealthMonitor:
         accelerator_client: AcceleratorClientType,
         breaker: AcceleratorBreaker,
         *,
+        daemon: AcceleratorDaemon | None = None,
         interval: float = DEFAULT_PROBE_INTERVAL,
         timeout: float = DEFAULT_PROBE_TIMEOUT,
         unhealthy_threshold: int = DEFAULT_UNHEALTHY_THRESHOLD,
@@ -92,6 +96,7 @@ class _AcceleratorHealthMonitor:
     ):
         self._client = accelerator_client
         self._breaker = breaker
+        self._daemon = daemon
         self._interval = interval
         self._timeout = timeout
         self._unhealthy_threshold = unhealthy_threshold
@@ -136,6 +141,12 @@ class _AcceleratorHealthMonitor:
             if self._closed.is_set():
                 return
             if self._breaker.is_tripped:
+                return
+            if self._daemon is not None and not self._daemon.is_running:
+                self._breaker.trip()
+                _LOGGER.warning(
+                    "Accelerator daemon subprocess exited unexpectedly; permanently falling back to the native Bigtable client."
+                )
                 return
             healthy = self._probe()
             if healthy is None:

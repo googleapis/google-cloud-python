@@ -67,7 +67,10 @@ from google.protobuf.internal.enum_type_wrapper import EnumTypeWrapper
 from google.protobuf.message import Message
 from grpc import Channel
 
-from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
+from google.cloud.bigtable.data._accelerator._daemon import (
+    AcceleratorDaemon,
+    _resolve_startup_timeout,
+)
 from google.cloud.bigtable.data._accelerator._fallback import (
     AcceleratorBreaker,
     _AcceleratorFallback,
@@ -162,6 +165,10 @@ if CrossSync.is_async:
     from google.cloud.bigtable_v2.services.bigtable.transports import (
         BigtableGrpcAsyncIOTransport as TransportType,
     )
+
+    # Strong references to fire-and-forget async rollback tasks scheduled when
+    # __init__ fails, so GC cannot destroy them before close() finishes.
+    _BACKGROUND_CLEANUP_TASKS: set[asyncio.Task[None]] = set()
 else:
     from typing import Iterable  # noqa: F401
 
@@ -241,11 +248,10 @@ def _normalize_scopes(scopes: Any) -> frozenset[str]:
     if not isinstance(scopes, (list, tuple, set, frozenset)):
         return frozenset()
     return frozenset(
-        part.strip()
+        part
         for s in scopes
         if isinstance(s, str)
-        for part in s.split(",")
-        if part.strip()
+        for part in s.replace(",", " ").split()
     )
 
 
@@ -451,42 +457,57 @@ class BigtableDataClientAsync(ClientWithProject):
         # own health check is bypassed until it recovers. See
         # ``_accelerator/_fallback.py`` and ``_async/_accelerator_health.py``.
         self._accelerator_breaker = AcceleratorBreaker()
-        has_event_loop = True
-        if self._emulator_host is None:
-            # attempt to start background channel refresh tasks
-            try:
-                self._start_background_channel_refresh()
-            except RuntimeError:
-                has_event_loop = False
-                warnings.warn(
-                    f"{self.__class__.__name__} should be started in an "
-                    "asyncio event loop. Channel refresh will not be started",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-        if self._use_accelerator is not False:
-            if CrossSync.is_async:
+        try:
+            has_event_loop = True
+            if self._emulator_host is None:
+                # attempt to start background channel refresh tasks
                 try:
-                    CrossSync.verify_async_event_loop()
+                    self._start_background_channel_refresh()
                 except RuntimeError:
                     has_event_loop = False
-            if not has_event_loop:
-                if self._use_accelerator is True:
-                    raise RuntimeError(
-                        "use_accelerator=True is not supported when "
-                        "there is no active asyncio event loop."
+                    warnings.warn(
+                        f"{self.__class__.__name__} should be started in an "
+                        "asyncio event loop. Channel refresh will not be started",
+                        RuntimeWarning,
+                        stacklevel=2,
                     )
-                warnings.warn(
-                    "Accelerator disabled because no asyncio event loop is active; "
-                    "using the native client.",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
+            if self._use_accelerator is not False:
+                if CrossSync.is_async:
+                    try:
+                        CrossSync.verify_async_event_loop()
+                    except RuntimeError:
+                        has_event_loop = False
+                if not has_event_loop:
+                    if self._use_accelerator is True:
+                        raise RuntimeError(
+                            "use_accelerator=True is not supported when "
+                            "there is no active asyncio event loop."
+                        )
+                    warnings.warn(
+                        "Accelerator disabled because no asyncio event loop is active; "
+                        "using the native client.",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                else:
+                    # None (default) or True: attempt to start. ``True`` is an
+                    # explicit request, so a conflict with the emulator or startup
+                    # failure is a hard error.
+                    self._maybe_start_accelerator(
+                        explicit=self._use_accelerator is True
+                    )
+        except BaseException:
+            if CrossSync.is_async:
+                try:
+                    task = asyncio.get_running_loop().create_task(self.close())
+                    _BACKGROUND_CLEANUP_TASKS.add(task)
+                    task.add_done_callback(_BACKGROUND_CLEANUP_TASKS.discard)
+                except RuntimeError:
+                    self._is_closed.set()
+                    self._metrics.close()
             else:
-                # None (default) or True: attempt to start. ``True`` is an
-                # explicit request, so a conflict with the emulator or startup
-                # failure is a hard error.
-                self._maybe_start_accelerator(explicit=self._use_accelerator is True)
+                self.close()
+            raise
 
     def _init_accelerator_config(
         self,
@@ -512,10 +533,11 @@ class BigtableDataClientAsync(ClientWithProject):
         self._accelerator_blocked_reason: str | None = None
         self._accelerator_flags: list[str] = []
         self._accelerator_env: dict[str, str] = {}
+        self._accelerator_scopes: list[str] = []
         self._cached_principal: str | None | object = _UNSET
         self._cached_cred_type: str | None | object = _UNSET
 
-        # In-memory secrets that cannot be forwarded to a separate process.
+        # In-memory secrets and options that cannot be forwarded to a separate process.
         if explicit_credentials:
             self._accelerator_blocked_reason = (
                 "an explicit credentials= object cannot be forwarded to the "
@@ -531,6 +553,12 @@ class BigtableDataClientAsync(ClientWithProject):
             self._accelerator_blocked_reason = (
                 "client_cert_source (mTLS) cannot be forwarded to the "
                 "accelerator daemon"
+            )
+        elif client_options is not None and getattr(
+            client_options, "api_audience", None
+        ):
+            self._accelerator_blocked_reason = (
+                "api_audience cannot be forwarded to the accelerator daemon"
             )
         if self._accelerator_blocked_reason:
             return
@@ -566,8 +594,16 @@ class BigtableDataClientAsync(ClientWithProject):
 
             api_endpoint = getattr(client_options, "api_endpoint", None)
             if api_endpoint:
-                # Normalize to host[:port]; daemon takes a bare endpoint.
-                normalized = api_endpoint.split("://", 1)[-1]
+                # Normalize to host:port; Go's net.Dial requires an explicit port
+                # and rejects trailing slashes.
+                normalized = api_endpoint.split("://", 1)[-1].rstrip("/")
+                has_port = (
+                    "]:" in normalized
+                    if normalized.startswith("[")
+                    else ":" in normalized
+                )
+                if normalized and not has_port:
+                    normalized += ":443"
                 self._accelerator_flags += ["--data-endpoint", normalized]
 
             credentials_file = getattr(client_options, "credentials_file", None)
@@ -773,6 +809,10 @@ class BigtableDataClientAsync(ClientWithProject):
                 stacklevel=2,
             )
             return
+        # Validate startup timeout config before entering the fallback handler:
+        # a malformed BIGTABLE_ACCELERATOR_STARTUP_TIMEOUT is a deployment
+        # misconfiguration and must raise loudly even in default mode.
+        _resolve_startup_timeout()
         try:
             self._start_accelerator()
         except _AcceleratorIdentityError as exc:
@@ -833,7 +873,7 @@ class BigtableDataClientAsync(ClientWithProject):
             daemon_finalizer = weakref.finalize(self, server.close)
             try:
                 health = AcceleratorHealthMonitorType(
-                    self._accelerator_client, self._accelerator_breaker
+                    self._accelerator_client, self._accelerator_breaker, daemon=server
                 )
                 self._accelerator_health = health
                 health.start()
