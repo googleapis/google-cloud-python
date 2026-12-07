@@ -133,6 +133,9 @@ class BaseClient(ClientWithProject):
     _firestore_api_internal = None
     _database_string_internal = None
     _rpc_metadata_internal = None
+    # The base class declares this as Optional[str]; the constructor here
+    # always resolves it to a string.
+    _universe_domain: str
 
     def __init__(
         self,
