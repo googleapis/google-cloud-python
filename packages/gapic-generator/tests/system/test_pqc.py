@@ -146,14 +146,28 @@ def _ca_cert_ready(ca_cert_path):
 
 
 def _resolve_showcase_binary():
-    """Locates the gapic-showcase binary on PATH or at the standard CI install path."""
+    """Locates a gapic-showcase binary supporting --tls-groups (v0.45.0+)."""
+    candidates = []
     path_bin = shutil.which("gapic-showcase")
     if path_bin:
-        return path_bin
+        candidates.append(path_bin)
 
     ci_bin = Path("/usr/src/showcase/gapic-showcase")
-    if ci_bin.is_file():
-        return str(ci_bin)
+    if ci_bin.is_file() and str(ci_bin) not in candidates:
+        candidates.append(str(ci_bin))
+
+    for candidate in candidates:
+        try:
+            result = subprocess.run(
+                [candidate, "run", "--help"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if "--tls-groups" in result.stdout or "--tls-groups" in result.stderr:
+                return candidate
+        except (OSError, subprocess.SubprocessError):
+            continue
 
     return None
 
