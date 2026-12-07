@@ -1547,6 +1547,8 @@ class TestAuthorizedSession(object):
         authed_session.mount(self.MTLS_TEST_URL, adapter)
         authed_session._is_mtls = True
         authed_session._cached_cert = pytest.public_cert_bytes
+        https_adapter = authed_session.adapters["https://"]
+        auth_https_adapter = authed_session._auth_request_session.adapters["https://"]
 
         result = authed_session.request("GET", self.MTLS_TEST_URL)
 
@@ -1554,6 +1556,11 @@ class TestAuthorizedSession(object):
         credentials.refresh.assert_called_once()
         assert authed_session._cached_cert == pytest.public_cert_bytes
         assert authed_session.get_adapter(self.MTLS_TEST_URL) is adapter
+        assert authed_session.adapters["https://"] is https_adapter
+        assert (
+            authed_session._auth_request_session.adapters["https://"]
+            is auth_https_adapter
+        )
         assert mock_sleep.call_args_list == [mock.call(0.1), mock.call(0.1)]
         mock_warning.assert_called_once()
         assert "do not match after 3 attempts" in (

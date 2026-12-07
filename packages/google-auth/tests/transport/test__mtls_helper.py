@@ -819,22 +819,29 @@ class TestGetWorkloadCertAndKey(object):
 
 class TestReadCertAndKeyFile(object):
     @pytest.mark.parametrize(
-        "cert_name, key_name",
+        "cert_names, key_name",
         [
-            ("public_cert.pem", "privatekey.pem"),
-            ("es256_public_cert.pem", "es256_privatekey.pem"),
+            (["public_cert.pem"], "privatekey.pem"),
+            (["es256_public_cert.pem"], "es256_privatekey.pem"),
+            # The key matches the leaf but not the intermediate.
+            (["public_cert.pem", "other_cert.pem"], "privatekey.pem"),
         ],
+        ids=["rsa", "es256", "leaf_matches_with_intermediate"],
     )
     @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
-    def test_success(self, mock_sleep, cert_name, key_name):
-        cert_path = os.path.join(pytest.data_dir, cert_name)
+    def test_success(self, mock_sleep, tmp_path, cert_names, key_name):
+        cert_file = tmp_path / "cert.pem"
+        cert_chain = b""
+        for cert_name in cert_names:
+            with open(os.path.join(pytest.data_dir, cert_name), "rb") as fh:
+                cert_chain += fh.read()
+        cert_file.write_bytes(cert_chain)
         key_path = os.path.join(pytest.data_dir, key_name)
 
         actual_cert, actual_key = _mtls_helper._read_cert_and_key_files(
-            cert_path, key_path
+            str(cert_file), key_path
         )
-        with open(cert_path, "rb") as cert_file:
-            assert actual_cert == cert_file.read()
+        assert actual_cert == cert_chain
         with open(key_path, "rb") as key_file:
             assert actual_key == key_file.read()
         mock_sleep.assert_not_called()
@@ -884,6 +891,9 @@ class TestReadCertAndKeyFile(object):
         ],
         ids=["key_catches_up", "cert_catches_up"],
     )
+    @pytest.mark.parametrize(
+        "rotate_on_sleep", [1, 2], ids=["second_attempt", "third_attempt"]
+    )
     @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
     def test_key_mismatch_recovers_after_rotation(
         self,
@@ -893,6 +903,7 @@ class TestReadCertAndKeyFile(object):
         initial_key_name,
         lagging_file,
         rotated_bytes,
+        rotate_on_sleep,
     ):
         cert_file = tmp_path / "cert.pem"
         key_file = tmp_path / "key.pem"
@@ -902,14 +913,19 @@ class TestReadCertAndKeyFile(object):
             key_file.write_bytes(fh.read())
 
         target_file = key_file if lagging_file == "key" else cert_file
-        mock_sleep.side_effect = lambda _: target_file.write_bytes(rotated_bytes)
+
+        def rotate(_):
+            if mock_sleep.call_count == rotate_on_sleep:
+                target_file.write_bytes(rotated_bytes)
+
+        mock_sleep.side_effect = rotate
 
         actual_cert, actual_key = _mtls_helper._read_cert_and_key_files(
             str(cert_file), str(key_file)
         )
         assert actual_cert == pytest.public_cert_bytes
         assert actual_key == pytest.private_key_bytes
-        mock_sleep.assert_called_once_with(0.1)
+        assert mock_sleep.call_args_list == [mock.call(0.1)] * rotate_on_sleep
 
     @pytest.mark.parametrize(
         "cert_bytes, key_bytes",
@@ -962,14 +978,17 @@ class TestReadCertAndKeyFile(object):
             + base64.encodebytes(bytes(der))
             + b"-----END CERTIFICATE-----\n"
         )
+        with open(os.path.join(pytest.data_dir, "es256_privatekey.pem"), "rb") as fh:
+            mismatched_key = fh.read()
         cert_file = tmp_path / "cert.pem"
         key_file = tmp_path / "key.pem"
         cert_file.write_bytes(cert_bytes)
-        key_file.write_bytes(pytest.private_key_bytes)
+        # A mismatched key proves the check was skipped rather than passed.
+        key_file.write_bytes(mismatched_key)
 
         assert _mtls_helper._read_cert_and_key_files(str(cert_file), str(key_file)) == (
             cert_bytes,
-            pytest.private_key_bytes,
+            mismatched_key,
         )
         mock_sleep.assert_not_called()
 
