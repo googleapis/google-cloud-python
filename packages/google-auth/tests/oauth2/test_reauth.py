@@ -389,3 +389,106 @@ def test_refresh_grant_reauth_refresh_disabled():
                 MOCK_REQUEST, "token_uri", "refresh_token", "client_id", "client_secret"
             )
         assert excinfo.match(r"Reauthentication is needed")
+
+
+@pytest.mark.parametrize("universe_domain", [None, "googleapis.com", "GOOGLEAPIS.COM"])
+def test__validate_universe_domain_default_allowed(universe_domain):
+    reauth._validate_universe_domain(universe_domain)
+
+
+@pytest.mark.parametrize("invalid_universe", ["", "bad domain", 123])
+def test__validate_universe_domain_invalid(invalid_universe):
+    with pytest.raises(exceptions.InvalidValue):
+        reauth._validate_universe_domain(invalid_universe)
+
+
+def test__validate_universe_domain_non_default_rejected():
+    with pytest.raises(exceptions.ReauthFailError) as excinfo:
+        reauth._validate_universe_domain("custom.example")
+    assert isinstance(excinfo.value, exceptions.RefreshError)
+    assert not excinfo.value.retryable
+    assert excinfo.match(
+        r"Reauthentication is only supported in the default googleapis\.com "
+        r"universe domain, but the current universe domain is custom\.example\."
+    )
+
+
+def test_non_default_universe_domain_blocks_all_reauth_calls():
+    with (
+        mock.patch(
+            "google.oauth2._client._token_endpoint_request"
+        ) as mock_token_request,
+        mock.patch(
+            "google.oauth2._client._token_endpoint_request_no_throw"
+        ) as mock_token_request_no_throw,
+        mock.patch("google.oauth2._client.refresh_grant") as mock_client_refresh_grant,
+    ):
+        with pytest.raises(exceptions.ReauthFailError):
+            reauth._get_challenges(
+                MOCK_REQUEST, ["SAML"], "token", universe_domain="custom.example"
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            reauth._send_challenge_result(
+                MOCK_REQUEST,
+                "123",
+                "1",
+                {"credential": "password"},
+                "token",
+                universe_domain="custom.example",
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            reauth._run_next_challenge(
+                CHALLENGES_RESPONSE_TEMPLATE,
+                MOCK_REQUEST,
+                "token",
+                universe_domain="custom.example",
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            reauth._obtain_rapt(
+                MOCK_REQUEST, "token", None, universe_domain="custom.example"
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            reauth.get_rapt_token(
+                MOCK_REQUEST,
+                "client_id",
+                "client_secret",
+                "refresh_token",
+                "token_uri",
+                universe_domain="custom.example",
+            )
+        with pytest.raises(exceptions.ReauthFailError):
+            reauth.refresh_grant(
+                MOCK_REQUEST,
+                "token_uri",
+                "refresh_token",
+                "client_id",
+                "client_secret",
+                enable_reauth_refresh=True,
+                universe_domain="custom.example",
+            )
+
+        mock_token_request.assert_not_called()
+        mock_token_request_no_throw.assert_not_called()
+        mock_client_refresh_grant.assert_not_called()
+
+
+def test_default_universe_domain_allowed_in_refresh_grant():
+    with mock.patch(
+        "google.oauth2._client._token_endpoint_request_no_throw"
+    ) as mock_token_request:
+        mock_token_request.return_value = (True, {"access_token": "access_token"}, None)
+        assert reauth.refresh_grant(
+            MOCK_REQUEST,
+            "token_uri",
+            "refresh_token",
+            "client_id",
+            "client_secret",
+            enable_reauth_refresh=True,
+            universe_domain="googleapis.com",
+        ) == (
+            "access_token",
+            "refresh_token",
+            None,
+            {"access_token": "access_token"},
+            None,
+        )

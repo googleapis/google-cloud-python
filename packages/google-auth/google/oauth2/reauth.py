@@ -34,7 +34,7 @@ Those steps are:
 
 import sys
 
-from google.auth import exceptions, metrics
+from google.auth import _helpers, credentials, exceptions, metrics
 from google.oauth2 import _client, challenges
 
 _REAUTH_SCOPE = "https://www.googleapis.com/auth/accounts.reauth"
@@ -52,6 +52,31 @@ _CHALLENGE_PENDING = "CHALLENGE_PENDING"
 # Override this global variable to set custom max number of rounds of reauth
 # challenges should be run.
 RUN_CHALLENGE_RETRY_LIMIT = 5
+
+
+def _validate_universe_domain(universe_domain):
+    """Validates that reauth is only attempted in the default universe domain.
+
+    Args:
+        universe_domain (Optional[str]): The universe domain to validate.
+            When ``None``, defaults to
+            ``google.auth.credentials.DEFAULT_UNIVERSE_DOMAIN``.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is not a
+            valid domain string.
+        google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
+            the default ``googleapis.com`` universe domain.
+    """
+    if universe_domain is None:
+        return
+    _helpers.validate_universe_domain(universe_domain)
+    if universe_domain.lower() != credentials.DEFAULT_UNIVERSE_DOMAIN:
+        raise exceptions.ReauthFailError(
+            "Reauthentication is only supported in the default "
+            "googleapis.com universe domain, but the current universe "
+            "domain is {}.".format(universe_domain)
+        )
 
 
 def is_interactive():
@@ -72,7 +97,11 @@ def is_interactive():
 
 
 def _get_challenges(
-    request, supported_challenge_types, access_token, requested_scopes=None
+    request,
+    supported_challenge_types,
+    access_token,
+    requested_scopes=None,
+    universe_domain=None,
 ):
     """Does initial request to reauth API to get the challenges.
 
@@ -83,10 +112,19 @@ def _get_challenges(
             supported by the manager.
         access_token (str): Access token with reauth scopes.
         requested_scopes (Optional(Sequence[str])): Authorized scopes for the credentials.
+        universe_domain (Optional[str]): The universe domain. Must be ``None``
+            or ``googleapis.com`` because Gaia RAPT reauthentication is only
+            supported in the default universe domain.
 
     Returns:
         dict: The response from the reauth API.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
+        google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
+            the default ``googleapis.com`` universe domain.
     """
+    _validate_universe_domain(universe_domain)
     body = {"supportedChallengeTypes": supported_challenge_types}
     if requested_scopes:
         body["oauthScopesForDomainPolicyLookup"] = requested_scopes
@@ -103,7 +141,12 @@ def _get_challenges(
 
 
 def _send_challenge_result(
-    request, session_id, challenge_id, client_input, access_token
+    request,
+    session_id,
+    challenge_id,
+    client_input,
+    access_token,
+    universe_domain=None,
 ):
     """Attempt to refresh access token by sending next challenge result.
 
@@ -115,10 +158,19 @@ def _send_challenge_result(
         client_input: dict with a challenge-specific client input. For example:
             ``{'credential': password}`` for password challenge.
         access_token (str): Access token with reauth scopes.
+        universe_domain (Optional[str]): The universe domain. Must be ``None``
+            or ``googleapis.com`` because Gaia RAPT reauthentication is only
+            supported in the default universe domain.
 
     Returns:
         dict: The response from the reauth API.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
+        google.auth.exceptions.ReauthFailError: If ``universe_domain`` is not
+            the default ``googleapis.com`` universe domain.
     """
+    _validate_universe_domain(universe_domain)
     body = {
         "sessionId": session_id,
         "challengeId": challenge_id,
@@ -137,7 +189,7 @@ def _send_challenge_result(
     )
 
 
-def _run_next_challenge(msg, request, access_token):
+def _run_next_challenge(msg, request, access_token, universe_domain=None):
     """Get the next challenge from msg and run it.
 
     Args:
@@ -148,13 +200,18 @@ def _run_next_challenge(msg, request, access_token):
         request (google.auth.transport.Request): A callable used to make
             HTTP requests.
         access_token (str): reauth access token
+        universe_domain (Optional[str]): The universe domain. Must be ``None``
+            or ``googleapis.com`` because Gaia RAPT reauthentication is only
+            supported in the default universe domain.
 
     Returns:
         dict: The response from the reauth API.
 
     Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.ReauthError: if reauth failed.
     """
+    _validate_universe_domain(universe_domain)
     for challenge in msg["challenges"]:
         if challenge["status"] != "READY":
             # Skip non-activated challenges.
@@ -186,7 +243,7 @@ def _run_next_challenge(msg, request, access_token):
     return None
 
 
-def _obtain_rapt(request, access_token, requested_scopes):
+def _obtain_rapt(request, access_token, requested_scopes, universe_domain=None):
     """Given an http request method and reauth access token, get rapt token.
 
     Args:
@@ -194,13 +251,18 @@ def _obtain_rapt(request, access_token, requested_scopes):
             HTTP requests.
         access_token (str): reauth access token
         requested_scopes (Sequence[str]): scopes required by the client application
+        universe_domain (Optional[str]): The universe domain. Must be ``None``
+            or ``googleapis.com`` because Gaia RAPT reauthentication is only
+            supported in the default universe domain.
 
     Returns:
         str: The rapt token.
 
     Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.ReauthError: if reauth failed
     """
+    _validate_universe_domain(universe_domain)
     msg = _get_challenges(
         request,
         list(challenges.AVAILABLE_CHALLENGES.keys()),
@@ -239,7 +301,13 @@ def _obtain_rapt(request, access_token, requested_scopes):
 
 
 def get_rapt_token(
-    request, client_id, client_secret, refresh_token, token_uri, scopes=None
+    request,
+    client_id,
+    client_secret,
+    refresh_token,
+    token_uri,
+    scopes=None,
+    universe_domain=None,
 ):
     """Given an http request method and refresh_token, get rapt token.
 
@@ -251,12 +319,17 @@ def get_rapt_token(
         refresh_token (str): refresh token to refresh access token
         token_uri (str): uri to refresh access token
         scopes (Optional(Sequence[str])): scopes required by the client application
+        universe_domain (Optional[str]): The universe domain. Must be ``None``
+            or ``googleapis.com`` because Gaia RAPT reauthentication is only
+            supported in the default universe domain.
 
     Returns:
         str: The rapt token.
     Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.RefreshError: If reauth failed.
     """
+    _validate_universe_domain(universe_domain)
     sys.stderr.write("Reauthentication required.\n")
 
     # Get access token for reauth.
@@ -285,6 +358,7 @@ def refresh_grant(
     scopes=None,
     rapt_token=None,
     enable_reauth_refresh=False,
+    universe_domain=None,
 ):
     """Implements the reauthentication flow.
 
@@ -305,6 +379,9 @@ def refresh_grant(
         enable_reauth_refresh (Optional[bool]): Whether reauth refresh flow
             should be used. The default value is False. This option is for
             gcloud only, other users should use the default value.
+        universe_domain (Optional[str]): The universe domain. Must be ``None``
+            or ``googleapis.com`` because Gaia RAPT reauthentication is only
+            supported in the default universe domain.
 
     Returns:
         Tuple[str, Optional[str], Optional[datetime], Mapping[str, str], str]: The
@@ -312,9 +389,12 @@ def refresh_grant(
             returned by the token endpoint, and the rapt token.
 
     Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid.
         google.auth.exceptions.RefreshError: If the token endpoint returned
-            an error.
+            an error or ``universe_domain`` is not the default
+            ``googleapis.com`` universe domain.
     """
+    _validate_universe_domain(universe_domain)
     body = {
         "grant_type": _client._REFRESH_GRANT_TYPE,
         "client_id": client_id,
