@@ -182,6 +182,11 @@ if HAS_OPENTELEMETRY_INSTALLED:
             attributes = self._trace(params, env=self._include())
             assert attributes["db.params"] == params[:100] + ("... 150 more",)
 
+        def test_dict_params_recorded_when_included(self):
+            params = {"uid": "u1", "bio": "x" * 1000}
+            attributes = self._trace(params, env=self._include())
+            assert attributes["db.params"] == ("uid=u1", "bio=" + "x" * 296 + "...")
+
         def test_executemany_rows(self):
             rows = [("u1", "Alice"), ("u2", None)]
             attributes = self._trace(rows, executemany=True, env=self._include())

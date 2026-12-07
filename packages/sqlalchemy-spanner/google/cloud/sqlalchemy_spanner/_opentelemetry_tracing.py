@@ -14,6 +14,7 @@
 
 """Manages OpenTelemetry trace creation and handling"""
 
+import collections.abc
 import os
 from contextlib import contextmanager
 
@@ -62,12 +63,15 @@ def _format_row(row):
 
 
 def _format_query_parameters(params, executemany):
-    if not isinstance(params, (list, tuple)):
-        return None
     if executemany:
         max_items, format_item = MAX_ROWS, _format_row
+    elif isinstance(params, collections.abc.Mapping):
+        params = list(params.items())
+        max_items, format_item = MAX_PARAMS, lambda p: _truncate(f"{p[0]}={p[1]}")
     else:
         max_items, format_item = MAX_PARAMS, lambda p: _truncate(str(p))
+    if not isinstance(params, (list, tuple)):
+        return None
     result = [format_item(p) for p in params[:max_items]]
     if len(params) > max_items:
         result.append(f"... {len(params) - max_items} more")
