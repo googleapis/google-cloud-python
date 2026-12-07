@@ -23,6 +23,7 @@ import responses  # type: ignore
 
 from google.auth import (
     _helpers,
+    credentials as base_credentials,
     environment_vars,
     exceptions,
     iam,
@@ -1927,7 +1928,9 @@ class TestIDTokenCredentials(object):
         get_universe_domain.assert_not_called()
 
     @responses.activate
-    def test_refresh_iam_mode_blocks_gdu_exfiltration_on_tpc_vm(self):
+    def test_refresh_iam_mode_blocks_default_universe_token_uri_in_custom_universe(
+        self,
+    ):
         responses.add(
             responses.GET,
             "http://metadata.google.internal/computeMetadata/v1/instance/"
@@ -2086,7 +2089,7 @@ class TestIDTokenCredentials(object):
         self, id_token_jwt_grant, sign
     ):
         req = mock.create_autospec(transport.Request, instance=True)
-        tpc_signer = iam.Signer(
+        custom_universe_signer = iam.Signer(
             req,
             credentials.Credentials(universe_domain="example.com"),
             FAKE_SERVICE_ACCOUNT_EMAIL,
@@ -2095,7 +2098,7 @@ class TestIDTokenCredentials(object):
             req,
             "https://audience.com",
             service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
-            signer=tpc_signer,
+            signer=custom_universe_signer,
             universe_domain="EXAMPLE.COM",
         )
         assert matching.universe_domain == "EXAMPLE.COM"
@@ -2105,7 +2108,7 @@ class TestIDTokenCredentials(object):
                 req,
                 "https://audience.com",
                 service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
-                signer=tpc_signer,
+                signer=custom_universe_signer,
                 universe_domain="googleapis.com",
             )
 
@@ -2138,7 +2141,13 @@ class TestIDTokenCredentials(object):
             "https://oauth2.googleapis.com/token",
             "https://WWW.GOOGLEAPIS.COM/oauth2/v4/token",
             "https://www.googleapis.com./oauth2/v4/token",
+            "https://www.googleapis.com../oauth2/v4/token",
+            "https://googleapis.com../token",
             "https://googleapis.com/token",
+            "https://.example.com/token",
+            "https://oauth2..example.com/token",
+            "https://oauth2.example.com../token",
+            "https:oauth2.example.com/token",
             "https://x-.googleapis.com/token",
             "https://-x.googleapis.com/token",
             "https://www.%67oogleapis.com/oauth2/v4/token",
@@ -2181,7 +2190,7 @@ class TestIDTokenCredentials(object):
 
     @mock.patch("google.auth.iam.Signer.sign", autospec=True)
     @mock.patch("google.oauth2._client.id_token_jwt_grant", autospec=True)
-    def test_refresh_iam_mode_blocks_switching_back_to_gdu_token_uri(
+    def test_refresh_iam_mode_blocks_switching_back_to_default_universe_token_uri(
         self, id_token_jwt_grant, sign
     ):
         req = mock.create_autospec(transport.Request, instance=True)
@@ -2204,8 +2213,9 @@ class TestIDTokenCredentials(object):
         "universe_domain,token_uri",
         [
             ("example.com", "https://oauth2.example.com/token"),
+            ("example.com", "https://oauth2.example.com./token"),
             ("example.com", "https://oauth2.example.com:8443/token"),
-            ("example.com", "https://evilgoogleapis.com/token"),
+            ("example.com", "https://notgoogleapis.com/token"),
             ("GOOGLEAPIS.COM", "https://www.googleapis.com/oauth2/v4/token"),
         ],
     )
@@ -2231,3 +2241,167 @@ class TestIDTokenCredentials(object):
         assert cred.token == "idtoken"
         sign.assert_called_once()
         id_token_jwt_grant.assert_called_once()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_init_mismatched_signer_universe_fails_before_mds_sa_lookup(
+        self, get_service_account_info
+    ):
+        req = mock.create_autospec(transport.Request, instance=True)
+        custom_signer = iam.Signer(
+            req,
+            credentials.Credentials(universe_domain="example.com"),
+            FAKE_SERVICE_ACCOUNT_EMAIL,
+        )
+        with pytest.raises(exceptions.InvalidValue, match="does not match"):
+            credentials.IDTokenCredentials(
+                req,
+                "https://audience.com",
+                signer=custom_signer,
+                universe_domain="googleapis.com",
+            )
+
+        non_ce_creds = mock.Mock(spec=["universe_domain"])
+        non_ce_creds.universe_domain = "example.com"
+        non_ce_signer = iam.Signer(req, non_ce_creds, FAKE_SERVICE_ACCOUNT_EMAIL)
+        with pytest.raises(exceptions.InvalidValue, match="does not match"):
+            credentials.IDTokenCredentials(
+                req,
+                "https://audience.com",
+                signer=non_ce_signer,
+                universe_domain="googleapis.com",
+            )
+        get_service_account_info.assert_not_called()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
+        return_value="example.com",
+    )
+    @mock.patch("google.auth.iam.Signer.sign", autospec=True)
+    @mock.patch("google.oauth2._client.id_token_jwt_grant", autospec=True)
+    def test_init_with_uncached_iam_signer_defers_mds_lookup_and_guards_refresh(
+        self, id_token_jwt_grant, sign, get_universe_domain
+    ):
+        req = mock.create_autospec(transport.Request, instance=True)
+        uncached_signer = iam.Signer(
+            req,
+            credentials.Credentials(),
+            FAKE_SERVICE_ACCOUNT_EMAIL,
+        )
+        cred = credentials.IDTokenCredentials(
+            req,
+            "https://audience.com",
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            signer=uncached_signer,
+            universe_domain="googleapis.com",
+        )
+        get_universe_domain.assert_not_called()
+
+        with pytest.raises(exceptions.RefreshError, match="does not match") as exc_info:
+            cred.refresh(req)
+        assert isinstance(exc_info.value.__cause__, exceptions.InvalidValue)
+        sign.assert_not_called()
+        id_token_jwt_grant.assert_not_called()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
+        side_effect=[exceptions.TransportError("mds error"), "googleapis.com"],
+    )
+    @mock.patch("google.auth.iam.Signer.sign", autospec=True, return_value=b"sig")
+    @mock.patch("google.oauth2._client.id_token_jwt_grant", autospec=True)
+    def test_uncached_iam_signer_refresh_wraps_transport_error_and_allows_match(
+        self, id_token_jwt_grant, sign, get_universe_domain
+    ):
+        id_token_jwt_grant.return_value = (
+            "idtoken",
+            _helpers.utcfromtimestamp(3600),
+            {},
+        )
+        req = mock.create_autospec(transport.Request, instance=True)
+        uncached_signer = iam.Signer(
+            req,
+            credentials.Credentials(),
+            FAKE_SERVICE_ACCOUNT_EMAIL,
+        )
+        cred = credentials.IDTokenCredentials(
+            req,
+            "https://audience.com",
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            signer=uncached_signer,
+            universe_domain="googleapis.com",
+        )
+        get_universe_domain.assert_not_called()
+
+        with pytest.raises(exceptions.RefreshError, match="mds error") as exc_info:
+            cred.refresh(req)
+        assert isinstance(exc_info.value.__cause__, exceptions.TransportError)
+        sign.assert_not_called()
+        id_token_jwt_grant.assert_not_called()
+
+        cred.refresh(req)
+        assert cred.token == "idtoken"
+        sign.assert_called_once()
+        id_token_jwt_grant.assert_called_once()
+
+    def test_iam_signer_credentials_without_universe_domain_attr(self):
+        req = mock.create_autospec(transport.Request, instance=True)
+        legacy_creds = mock.Mock(spec=[])
+        legacy_signer = iam.Signer(req, legacy_creds, FAKE_SERVICE_ACCOUNT_EMAIL)
+
+        cred = credentials.IDTokenCredentials(
+            req,
+            "https://audience.com",
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            signer=legacy_signer,
+        )
+        assert cred.universe_domain == "googleapis.com"
+
+        explicit_cred = credentials.IDTokenCredentials(
+            req,
+            "https://audience.com",
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            signer=legacy_signer,
+            universe_domain="googleapis.com",
+        )
+        assert explicit_cred.universe_domain == "googleapis.com"
+
+        with pytest.raises(exceptions.InvalidValue, match="does not match"):
+            credentials.IDTokenCredentials(
+                req,
+                "https://audience.com",
+                service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+                signer=legacy_signer,
+                universe_domain="example.com",
+            )
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
+        return_value=None,
+    )
+    def test_iam_mode_preserves_omitted_universe_domain(self, get_universe_domain):
+        req = mock.create_autospec(transport.Request, instance=True)
+        implicit = credentials.IDTokenCredentials(
+            req,
+            "https://audience.com",
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+        )
+        assert implicit.universe_domain == "googleapis.com"
+        assert base_credentials._get_explicit_universe_domain(implicit) is None
+        get_universe_domain.assert_called_once()
+
+        explicit = credentials.IDTokenCredentials(
+            req,
+            "https://audience.com",
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            universe_domain="googleapis.com",
+        )
+        assert explicit.universe_domain == "googleapis.com"
+        assert base_credentials._get_explicit_universe_domain(explicit) == (
+            "googleapis.com"
+        )

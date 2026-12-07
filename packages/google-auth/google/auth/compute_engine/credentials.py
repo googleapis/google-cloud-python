@@ -336,7 +336,11 @@ def _validate_non_default_token_uri(token_uri, universe_domain):
     hostname = (parsed.hostname or "").removesuffix(".")
     if (
         parsed.scheme != "https"
+        or not token_uri[len(parsed.scheme) :].startswith("://")
         or not hostname
+        or hostname.startswith(".")
+        or hostname.endswith(".")
+        or ".." in hostname
         or not hostname.isascii()
         or "%" in hostname
         or "@" in parsed.netloc
@@ -430,7 +434,10 @@ class IDTokenCredentials(
             google.auth.exceptions.InvalidValue:
                 If ``universe_domain`` is invalid or conflicts with the
                 ``universe_domain`` of a provided
-                :class:`~google.auth.iam.Signer`.
+                :class:`~google.auth.iam.Signer` (for an uncached
+                :class:`Credentials` signer, mismatch validation is deferred to
+                :meth:`refresh`, which raises
+                :class:`~google.auth.exceptions.RefreshError`).
         """
         super(IDTokenCredentials, self).__init__()
 
@@ -460,6 +467,21 @@ class IDTokenCredentials(
                 "must not be set"
             )
 
+        if (
+            not use_metadata_identity_endpoint
+            and universe_domain is not None
+            and isinstance(signer, iam.Signer)
+            and not (
+                isinstance(signer._credentials, Credentials)
+                and not getattr(signer._credentials, "_universe_domain_cached", False)
+            )
+        ):
+            signer_universe = (
+                credentials._get_explicit_universe_domain(signer._credentials)
+                or credentials.DEFAULT_UNIVERSE_DOMAIN
+            )
+            _helpers.compare_universe_domains(universe_domain, signer_universe)
+
         if service_account_email is None and request is not None:
             sa_info = _metadata.get_service_account_info(request)
             self._service_account_email = sa_info["email"]
@@ -472,10 +494,6 @@ class IDTokenCredentials(
                     request=request,
                     credentials=Credentials(universe_domain=universe_domain),
                     service_account_email=self._service_account_email,
-                )
-            elif universe_domain is not None and isinstance(signer, iam.Signer):
-                _helpers.compare_universe_domains(
-                    universe_domain, signer._credentials.universe_domain
                 )
             self._signer = signer
             self._token_uri = token_uri or _DEFAULT_TOKEN_URI
@@ -632,7 +650,15 @@ class IDTokenCredentials(
         else:
             try:
                 universe_domain = self.universe_domain
-            except exceptions.TransportError as caught_exc:
+                if isinstance(self._signer, iam.Signer):
+                    signer_universe = (
+                        credentials._get_explicit_universe_domain(
+                            self._signer._credentials
+                        )
+                        or credentials.DEFAULT_UNIVERSE_DOMAIN
+                    )
+                    _helpers.compare_universe_domains(universe_domain, signer_universe)
+            except (exceptions.TransportError, exceptions.InvalidValue) as caught_exc:
                 new_exc = exceptions.RefreshError(caught_exc)
                 raise new_exc from caught_exc
 
@@ -689,12 +715,10 @@ class IDTokenCredentials(
 
         if not self._use_metadata_identity_endpoint:
             if isinstance(self._signer, iam.Signer):
-                self._universe_domain = (
-                    self._signer._credentials.universe_domain
-                    or credentials.DEFAULT_UNIVERSE_DOMAIN
+                self._universe_domain = credentials._get_explicit_universe_domain(
+                    self._signer._credentials
                 )
                 self._universe_domain_cached = True
-                return self._universe_domain
             return (
                 getattr(self, "_universe_domain", None)
                 or credentials.DEFAULT_UNIVERSE_DOMAIN
