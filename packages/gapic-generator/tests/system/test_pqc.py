@@ -43,55 +43,7 @@ OPENSSL_MLKEM1024_CONF = textwrap.dedent(
     Groups = MLKEM1024
     """
 )
-
-_REST_MLKEM1024_PROBE_SCRIPT = textwrap.dedent(
-    """\
-    import json
-    import os
-
-    from google import showcase
-    from google.auth import credentials as ga_credentials
-    from google.showcase import EchoClient
-    from google.showcase_v1beta1.services.echo.transports import EchoRestInterceptor
-
-
-    class _MetadataInterceptor(EchoRestInterceptor):
-        def __init__(self):
-            self.response_metadata = []
-
-        def post_echo_with_metadata(self, response, metadata):
-            self.response_metadata = list(metadata)
-            return response, metadata
-
-
-    interceptor = _MetadataInterceptor()
-    transport_cls = EchoClient.get_transport_class("rest")
-    transport = transport_cls(
-        credentials=ga_credentials.AnonymousCredentials(),
-        host=os.environ["SHOWCASE_HOST"],
-        url_scheme="https",
-        interceptor=interceptor,
-    )
-    transport._session.verify = os.environ["SHOWCASE_CA_CERT"]
-
-    client = EchoClient(transport=transport)
-    response = client.echo(
-        request=showcase.EchoRequest(content="Verify ML-KEM-1024 connection.")
-    )
-    headers = {k.lower(): v for k, v in interceptor.response_metadata}
-    print(
-        json.dumps(
-            {
-                "content": response.content,
-                "x-showcase-tls-group": headers.get("x-showcase-tls-group"),
-                "x-showcase-tls-client-supported-groups": headers.get(
-                    "x-showcase-tls-client-supported-groups"
-                ),
-            }
-        )
-    )
-    """
-)
+_MLKEM1024_PROBE_SCRIPT = Path(__file__).resolve().with_name("_pqc_mlkem1024_probe.py")
 
 
 @pytest.fixture(autouse=True)
@@ -247,10 +199,8 @@ def mlkem1024_showcase_server():
 
 
 def _run_rest_mlkem1024_probe(host, ca_cert_path, openssl_conf_path=None):
-    """Executes the REST Echo probe in a clean subprocess so OpenSSL loads OPENSSL_CONF fresh."""
+    """Runs _pqc_mlkem1024_probe.py in a fresh subprocess so OpenSSL loads OPENSSL_CONF."""
     env = os.environ.copy()
-    env["SHOWCASE_HOST"] = host
-    env["SHOWCASE_CA_CERT"] = ca_cert_path
     # requests prioritizes REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE over session.verify,
     # and local proxies break direct TLS connections to localhost.
     for var in (
@@ -271,7 +221,7 @@ def _run_rest_mlkem1024_probe(host, ca_cert_path, openssl_conf_path=None):
         env.pop("OPENSSL_CONF", None)
 
     return subprocess.run(
-        [sys.executable, "-c", _REST_MLKEM1024_PROBE_SCRIPT],
+        [sys.executable, str(_MLKEM1024_PROBE_SCRIPT), host, ca_cert_path],
         env=env,
         capture_output=True,
         text=True,
