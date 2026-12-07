@@ -70,6 +70,7 @@ else:
     )
 
 
+from google.cloud.spanner_v1._async._database_dialect import _DatabaseDialectCache
 from google.cloud.spanner_v1._async.instance import Instance
 from google.cloud.spanner_v1._helpers import (
     AtomicCounter,
@@ -473,6 +474,7 @@ class Client(ClientWithProject):
         self._default_transaction_options = default_transaction_options
         self._nth_client_id = Client.NTH_CLIENT.increment()
         self._nth_request = AtomicCounter(0)
+        self._database_dialect_cache = _DatabaseDialectCache()
 
         self._host = "spanner.googleapis.com"
         if self._emulator_host:

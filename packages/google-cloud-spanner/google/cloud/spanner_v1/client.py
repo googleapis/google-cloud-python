@@ -56,6 +56,7 @@ from google.cloud.spanner_admin_instance_v1 import (
 from google.cloud.spanner_admin_instance_v1.services.instance_admin.transports.grpc import (
     InstanceAdminGrpcTransport,
 )
+from google.cloud.spanner_v1._database_dialect import _DatabaseDialectCache
 from google.cloud.spanner_v1._helpers import (
     AtomicCounter,
     _merge_query_options,
@@ -416,6 +417,7 @@ class Client(ClientWithProject):
         self._default_transaction_options = default_transaction_options
         self._nth_client_id = Client.NTH_CLIENT.increment()
         self._nth_request = AtomicCounter(0)
+        self._database_dialect_cache = _DatabaseDialectCache()
         self._host = "spanner.googleapis.com"
         if self._emulator_host:
             self._host = self._emulator_host
