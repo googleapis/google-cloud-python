@@ -138,14 +138,24 @@ class AcceleratorTestBase(SystemTestRunner):
     def _project_id(self):
         return _harness.SETTINGS.project_id
 
-    def _make_client(self, use_accelerator=None, **kwargs):
-        return CrossSync._Sync_Impl.DataClient(
+    def _make_client(
+        self, use_accelerator=None, *, allow_native_fallback=False, **kwargs
+    ):
+        if use_accelerator is True:
+            kwargs.setdefault("_accelerator_fallback", False)
+        client = CrossSync._Sync_Impl.DataClient(
             project=self._project_id(), use_accelerator=use_accelerator, **kwargs
         )
+        if use_accelerator is True and (not allow_native_fallback):
+            _harness.forbid_native_fallback(client)
+        return client
 
     def assert_accelerator_active(self, table):
         assert table._accelerator_client is not None, (
             "expected the accelerator to be active (use_accelerator=True) but the target fell back to native. Check ADC principal / identity verification and that the bundled daemon binary can start."
+        )
+        assert not table._accelerator_breaker.bypass(), (
+            "expected the accelerator breaker to be healthy, but it is tripped or degraded."
         )
 
     def assert_native(self, table):
@@ -173,6 +183,9 @@ class AcceleratorTestBase(SystemTestRunner):
         with accel_client.get_table(instance_id, table_id) as table:
             self.assert_accelerator_active(table)
             yield table
+            assert not table._accelerator_breaker.bypass(), (
+                "accelerator breaker tripped or degraded during the test session"
+            )
 
     @pytest.fixture(scope="session")
     def native_table(self, native_client, instance_id, table_id):

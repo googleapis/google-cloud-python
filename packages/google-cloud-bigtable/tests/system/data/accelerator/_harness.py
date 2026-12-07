@@ -244,6 +244,20 @@ def require_real_bigtable_or_skip() -> None:
         pytest.skip("no GOOGLE_CLOUD_PROJECT set for live accelerator tests")
 
 
+def forbid_native_fallback(client: Any) -> None:
+    """Fail immediately if an accelerator client invokes native GAPIC RPCs."""
+    gapic = client._gapic_client
+    for method in ("read_rows", "mutate_row"):
+
+        def _fail(*_args: Any, _method: str = method, **_kwargs: Any) -> Any:
+            raise AssertionError(
+                f"unexpected fallback to native GAPIC {_method}; "
+                "expected RPC to route through the accelerator daemon"
+            )
+
+        setattr(gapic, method, _fail)
+
+
 def accel_tempdirs() -> set[str]:
     return set(glob.glob(os.path.join(tempfile.gettempdir(), "bt-accel-*")))
 

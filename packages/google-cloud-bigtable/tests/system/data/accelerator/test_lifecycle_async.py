@@ -41,7 +41,10 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
         override = _harness.SETTINGS.accelerator_bin
         if override:
             _daemon._resolve_binary_path = lambda: override
-        with BigtableDataClient(project=project, use_accelerator=True) as client:
+        with BigtableDataClient(
+            project=project, use_accelerator=True, _accelerator_fallback=False
+        ) as client:
+            _harness.forbid_native_fallback(client)
             table_kwargs = {"app_profile_id": app_profile_id} if app_profile_id else {}
             with client.get_table(instance_id, table_id, **table_kwargs) as table:
                 key = f"crash-{uuid.uuid4().hex}".encode()
@@ -50,6 +53,7 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
                     key, SetCell(_harness.TEST_FAMILY, b"q", b"v", timestamp_micros=ts)
                 )
                 table.mutate_row(key, DeleteAllFromRow())
+                assert not table._accelerator_breaker.bypass()
                 result_queue.put(
                     (
                         "ok",
@@ -92,6 +96,7 @@ class TestLifecycleAsync(AcceleratorTestBase):
                 )
                 assert (await table.read_row(key)) is not None
                 await table.mutate_row(key, DeleteAllFromRow())
+                assert not table._accelerator_breaker.bypass()
 
     @CrossSync.pytest
     async def test_close_reaps_daemon_and_tempdir(self, instance_id, table_id):

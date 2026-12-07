@@ -198,9 +198,7 @@ class TestFuzzCorrectnessAsync(AcceleratorTestBase):
     async def test_shared_daemon_across_multiple_tables(
         self, instance_id, table_id, second_table_id, janitor
     ):
-        async with CrossSync.DataClient(
-            project=self._project_id(), use_accelerator=True
-        ) as client:
+        async with self._make_client(use_accelerator=True) as client:
             async with (
                 client.get_table(instance_id, table_id) as table_a,
                 client.get_table(instance_id, second_table_id) as table_b,
@@ -263,3 +261,4 @@ class TestFuzzCorrectnessAsync(AcceleratorTestBase):
                         label_b="model",
                         cells_b=verify_state.expected_cells(vkey),
                     )
+                assert not table_a._accelerator_breaker.bypass()
