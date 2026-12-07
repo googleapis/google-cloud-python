@@ -1,0 +1,16 @@
+{
+    "api_description": "Universal Ledger API.",
+    "api_id": "universalledger.googleapis.com",
+    "api_shortname": "universalledger",
+    "client_documentation": "https://cloud.google.com/python/docs/reference/google-cloud-universalledger/latest",
+    "default_version": "v1",
+    "distribution_name": "google-cloud-universalledger",
+    "issue_tracker": "https://issuetracker.google.com/issues/new?component=1674474",
+    "language": "python",
+    "library_type": "GAPIC_AUTO",
+    "name": "google-cloud-universalledger",
+    "name_pretty": "Universal Ledger",
+    "product_documentation": "https://docs.cloud.google.com/universal-ledger/overview",
+    "release_level": "preview",
+    "repo": "googleapis/google-cloud-python"
+}

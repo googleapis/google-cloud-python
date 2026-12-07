@@ -19,6 +19,8 @@ API Reference
     drive/types_
     gmail/services_
     gmail/types_
+    meet/services_
+    meet/types_
     sheets/services_
     sheets/types_
     slides/services_

@@ -33,7 +33,6 @@ from google.cloud.spanner_v1._async.pool import (
 from google.cloud.spanner_v1._async.pool import (
     PingingPool as AsyncPingingPool,
 )
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
 from tests.mockserver_tests.mock_server_test_base import (
     AsyncMockServerTestBase,
     MockServerTestBase,
@@ -42,6 +41,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_select1_result,
     deadline_exceeded_status,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 _SYNC_WAIT_TIMEOUT_SECONDS = 5.0
 
