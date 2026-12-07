@@ -406,40 +406,6 @@ class TestRequestResponse(compliance.RequestResponseTests):
         assert request._mtls_adapter is None
 
 
-class TestIsHttpsMtlsUrl(object):
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "https://storage.mtls.googleapis.com/v1",
-            "HTTPS://STORAGE.MTLS.GOOGLEAPIS.COM:443/v1",
-            "https://storage.mtls.googleapis.com./v1",
-            "https://iamcredentials.mtls.sandbox.googleapis.com/v1",
-            "https://storage.p.googleapis.com/b/bucket",
-            "https://service-123.us-central1.mtls.run.app/v1",
-        ],
-    )
-    def test_true_cases(self, url):
-        assert google.auth.transport.requests._is_https_mtls_url(url) is True
-
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "http://storage.mtls.googleapis.com/v1",
-            "https://storage.googleapis.com/v1",
-            "https://storage.googleapis.com/bucket/mtls.googleapis.com",
-            "https://storage.mtls.googleapis.com.example.com/v1",
-            "https://storage.mtls.googleapis.com@example.com/v1",
-            "https://storage.custom-universe.example/v1",
-            "https://example.com/",
-            "https://[invalid",
-            None,
-            b"https://storage.mtls.googleapis.com/v1",
-        ],
-    )
-    def test_false_cases(self, url):
-        assert google.auth.transport.requests._is_https_mtls_url(url) is False
-
-
 class TestTimeoutGuard(object):
     def make_guard(self, *args, **kwargs):
         return google.auth.transport.requests.TimeoutGuard(*args, **kwargs)

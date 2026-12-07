@@ -116,25 +116,6 @@ class TimeoutGuard(object):
             raise self._timeout_error_type()
 
 
-def _is_https_mtls_url(url):
-    """Checks whether ``url`` targets an HTTPS mTLS endpoint.
-
-    Args:
-        url (str): The request URL.
-
-    Returns:
-        bool: True if ``url`` uses the ``https`` scheme and targets an mTLS
-            endpoint, False otherwise.
-    """
-    if not isinstance(url, str):
-        return False
-    try:
-        parsed = urllib_parse.urlsplit(url)
-    except ValueError:
-        return False
-    return parsed.scheme.lower() == "https" and _mtls_helper.is_mtls_endpoint(url)
-
-
 def _get_adapter_kwargs(adapter):
     """Extracts pool and retry settings from an existing HTTPAdapter.
 
@@ -204,7 +185,7 @@ class _MtlsScopedSession(requests.Session):
 
     def get_adapter(self, url):
         mtls_adapter = getattr(self, "_mtls_adapter", None)
-        if mtls_adapter is not None and _is_https_mtls_url(url):
+        if mtls_adapter is not None and _mtls_helper.is_https_mtls_url(url):
             url_lower = url.lower()
             for prefix, adapter in self.adapters.items():
                 if url_lower.startswith(prefix.lower()):
@@ -310,7 +291,7 @@ class Request(transport.Request):
         Args:
             url (str): The target request URL.
         """
-        if not _is_https_mtls_url(url):
+        if not _mtls_helper.is_https_mtls_url(url):
             return
 
         # Mount on the specific origin rather than globally on "https://" so client
