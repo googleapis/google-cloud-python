@@ -95,6 +95,17 @@ _DEFAULT_STARTUP_TIMEOUT = 20.0
 # that the daemon process is still alive. Doubles as the loop's sleep.
 _READY_POLL_SECONDS = 0.05
 
+# Cap gRPC C-core reconnect backoff on the readiness probe channel so a missed
+# initial attempt (normal while the Go daemon boots) does not hit the default
+# 1s initial / 120s max exponential backoff. C-core clamps both to 100ms; leave
+# grpc.min_reconnect_backoff_ms alone because it sets per-attempt connect
+# timeout (MIN_CONNECT_TIMEOUT), not retry delay.
+_READY_RECONNECT_BACKOFF_MS = 100
+_READY_CHANNEL_OPTIONS = (
+    ("grpc.initial_reconnect_backoff_ms", _READY_RECONNECT_BACKOFF_MS),
+    ("grpc.max_reconnect_backoff_ms", _READY_RECONNECT_BACKOFF_MS),
+)
+
 # Sequence: close stdin, wait this long; SIGTERM, wait again; SIGKILL.
 _STDIN_GRACE_SECONDS = 2.0
 _SIGTERM_GRACE_SECONDS = 2.0
@@ -450,13 +461,16 @@ class AcceleratorDaemon:
         if self._proc is None or self._uds_path is None:
             raise RuntimeError("AcceleratorDaemon._wait_until_ready() before spawn")
         deadline = time.monotonic() + timeout
-        # One channel for the whole wait. gRPC connects lazily and retries
-        # with backoff on its own, so the future below is re-polled rather
-        # than rebuilt; each short wait on it doubles as this loop's sleep.
-        channel = grpc.insecure_channel(_uds_target(self._uds_path))
+        # One channel for the whole wait. gRPC connects lazily and retries on
+        # its own with capped backoff (_READY_CHANNEL_OPTIONS), so the future
+        # below is re-polled rather than rebuilt; each short wait doubles as
+        # this loop's sleep.
+        channel = grpc.insecure_channel(
+            _uds_target(self._uds_path), options=_READY_CHANNEL_OPTIONS
+        )
         ready = grpc.channel_ready_future(channel)
         try:
-            while time.monotonic() < deadline:
+            while True:
                 exit_code = self._proc.poll()
                 if exit_code is not None:
                     log_tail = self._read_log_tail()
@@ -464,8 +478,11 @@ class AcceleratorDaemon:
                         "Accelerator daemon exited during startup "
                         f"(exit code {exit_code}). log: {log_tail!r}"
                     )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 try:
-                    ready.result(timeout=_READY_POLL_SECONDS)
+                    ready.result(timeout=min(_READY_POLL_SECONDS, remaining))
                     return
                 except grpc.FutureTimeoutError:
                     # Not up yet. Nothing distinguishes "still starting" from

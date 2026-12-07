@@ -855,3 +855,111 @@ class TestWindows:
         # UNAVAILABLE means the target resolved and nothing was listening, which
         # is the expected outcome. A malformed target fails earlier, as UNKNOWN.
         assert exc_info.value.code() == grpc.StatusCode.UNAVAILABLE
+
+
+class TestWaitUntilReadyBackoff:
+    def test_passes_capped_reconnect_backoff_options(self, tmp_path, monkeypatch):
+        captured = {}
+        fake_channel = unittest.mock.Mock()
+        fake_future = unittest.mock.Mock()
+
+        def fake_insecure_channel(target, options=None):
+            captured["options"] = dict(options or ())
+            return fake_channel
+
+        monkeypatch.setattr(_daemon.grpc, "insecure_channel", fake_insecure_channel)
+        monkeypatch.setattr(
+            _daemon.grpc, "channel_ready_future", lambda _ch: fake_future
+        )
+        d = _make_daemon(tmp_path)
+        d._proc = unittest.mock.Mock(**{"poll.return_value": None})
+        d._uds_path = str(tmp_path / _daemon._SOCKET_FILENAME)
+
+        d._wait_until_ready(1.0)
+
+        assert captured["options"]["grpc.initial_reconnect_backoff_ms"] == 100
+        assert captured["options"]["grpc.max_reconnect_backoff_ms"] == 100
+        assert "grpc.min_reconnect_backoff_ms" not in captured["options"]
+
+    def test_connects_to_delayed_server_within_short_timeout(self, tmp_path):
+        """A server binding after attempt 1 fails must still connect below the
+        default gRPC 1s (+/-20%, min 0.8s) initial reconnect backoff."""
+        import threading
+        import time
+        from concurrent import futures
+
+        import grpc
+
+        sock = tmp_path / _daemon._SOCKET_FILENAME
+        server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
+        started = threading.Event()
+
+        def _delayed_start():
+            time.sleep(0.05)
+            server.add_insecure_port(_daemon._uds_target(str(sock)))
+            server.start()
+            started.set()
+
+        thread = threading.Thread(target=_delayed_start, daemon=True)
+        thread.start()
+        try:
+            d = _make_daemon(tmp_path)
+            d._proc = unittest.mock.Mock(**{"poll.return_value": None})
+            d._uds_path = str(sock)
+            d._wait_until_ready(0.6)
+        finally:
+            thread.join(timeout=2.0)
+            if started.is_set():
+                server.stop(None)
+
+    def test_reports_exit_occurring_during_final_poll(self, tmp_path, monkeypatch):
+        import grpc
+
+        fake_future = unittest.mock.Mock()
+        fake_future.result.side_effect = grpc.FutureTimeoutError()
+        monkeypatch.setattr(
+            _daemon.grpc, "insecure_channel", lambda *_a, **_kw: unittest.mock.Mock()
+        )
+        monkeypatch.setattr(
+            _daemon.grpc, "channel_ready_future", lambda _ch: fake_future
+        )
+        times = iter([0.0, 0.0, 1.0])
+        monkeypatch.setattr(_daemon.time, "monotonic", lambda: next(times))
+
+        d = _make_daemon(tmp_path)
+        d._proc = unittest.mock.Mock(**{"poll.side_effect": [None, 2]})
+        d._uds_path = str(tmp_path / _daemon._SOCKET_FILENAME)
+
+        with pytest.raises(
+            RuntimeError, match="exited during startup \\(exit code 2\\)"
+        ):
+            d._wait_until_ready(0.5)
+
+    def test_clamps_poll_timeout_to_remaining_deadline(self, tmp_path, monkeypatch):
+        import grpc
+
+        seen_timeouts = []
+        fake_future = unittest.mock.Mock()
+
+        def _timeout(timeout=None):
+            seen_timeouts.append(timeout)
+            raise grpc.FutureTimeoutError()
+
+        fake_future.result.side_effect = _timeout
+        monkeypatch.setattr(
+            _daemon.grpc, "insecure_channel", lambda *_a, **_kw: unittest.mock.Mock()
+        )
+        monkeypatch.setattr(
+            _daemon.grpc, "channel_ready_future", lambda _ch: fake_future
+        )
+        times = iter([10.0, 10.0, 10.02])
+        monkeypatch.setattr(_daemon.time, "monotonic", lambda: next(times))
+
+        d = _make_daemon(tmp_path)
+        d._proc = unittest.mock.Mock(**{"poll.return_value": None})
+        d._uds_path = str(tmp_path / _daemon._SOCKET_FILENAME)
+
+        with pytest.raises(RuntimeError, match="did not become ready"):
+            d._wait_until_ready(0.01)
+
+        assert seen_timeouts == [pytest.approx(0.01)]
