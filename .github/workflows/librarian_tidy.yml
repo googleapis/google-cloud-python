@@ -21,7 +21,7 @@ jobs:
             librarian:
               - 'librarian.yaml'
 
-      -  uses: googleapis/librarian@bb2ee61752bd0f5387195b54c509e4d01a52b41d
+      -  uses: googleapis/librarian@c5f9ca8f43c6a41b63a1092bc0d1fa61c90f0d8f
 
       - name: Run librarian tidy
         if: steps.changes.outputs.librarian == 'true'

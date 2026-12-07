@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 language: python
-version: v0.54.0
+version: v0.55.0
 repo: googleapis/google-cloud-python
 sources:
   googleapis:
@@ -92,7 +92,7 @@ libraries:
     python:
       library_type: INTEGRATION
   - name: gapic-generator
-    version: 1.44.4
+    version: 1.45.0
     python:
       library_type: CORE
   - name: gcp-sphinx-docfx-yaml
@@ -152,7 +152,7 @@ libraries:
       metadata_name_override: analyticsdata
       default_version: v1beta
   - name: google-api-core
-    version: 2.45.0
+    version: 2.46.0
     python:
       library_type: CORE
   - name: google-apps-card
@@ -164,7 +164,7 @@ libraries:
     python:
       default_version: v1
   - name: google-apps-chat
-    version: 0.10.10
+    version: 0.10.11
     apis:
       - path: google/chat/v1
     python:
@@ -189,7 +189,7 @@ libraries:
     python:
       default_version: v2
   - name: google-apps-script-type
-    version: 0.8.1
+    version: 0.8.2
     apis:
       - path: google/apps/script/type
       - path: google/apps/script/type/gmail
@@ -198,11 +198,13 @@ libraries:
       - path: google/apps/script/type/sheets
       - path: google/apps/script/type/calendar
       - path: google/apps/script/type/slides
+      - path: google/apps/script/type/meet
     keep:
       - tests/unit/gapic/calendar/test_calendar.py
       - tests/unit/gapic/docs/test_docs.py
       - tests/unit/gapic/drive/test_drive.py
       - tests/unit/gapic/gmail/test_gmail.py
+      - tests/unit/gapic/meet/test_meet.py
       - tests/unit/gapic/sheets/test_sheets.py
       - tests/unit/gapic/slides/test_slides.py
       - tests/unit/gapic/type/test_type.py
@@ -227,6 +229,10 @@ libraries:
           - proto-plus-deps=google.apps.script.type
           - python-gapic-namespace=google.apps.script.type
           - python-gapic-name=gmail
+        google/apps/script/type/meet:
+          - proto-plus-deps=google.apps.script.type
+          - python-gapic-namespace=google.apps.script.type
+          - python-gapic-name=meet
         google/apps/script/type/sheets:
           - proto-plus-deps=google.apps.script.type
           - python-gapic-namespace=google.apps.script.type
@@ -290,7 +296,7 @@ libraries:
       metadata_name_override: advisorynotifications
       default_version: v1
   - name: google-cloud-agentidentity
-    version: 0.1.2
+    version: 0.1.3
     apis:
       - path: google/cloud/agentidentity/v1
       - path: google/cloud/agentidentity/v1beta
@@ -306,7 +312,7 @@ libraries:
     python:
       default_version: v1
   - name: google-cloud-agentregistry
-    version: 0.1.3
+    version: 0.1.4
     apis:
       - path: google/cloud/agentregistry/v1
     copyright_year: "2026"
@@ -381,7 +387,7 @@ libraries:
       metadata_name_override: apigeeconnect
       default_version: v1
   - name: google-cloud-apihub
-    version: 0.7.2
+    version: 0.7.3
     apis:
       - path: google/cloud/apihub/v1
     python:
@@ -418,7 +424,7 @@ libraries:
       metadata_name_override: appenginelogging
       default_version: v1
   - name: google-cloud-apphub
-    version: 0.5.3
+    version: 0.5.4
     apis:
       - path: google/cloud/apphub/v1
     python:
@@ -482,7 +488,7 @@ libraries:
       metadata_name_override: auditlog
       default_version: apiVersion
   - name: google-cloud-auditmanager
-    version: 0.3.5
+    version: 0.3.6
     apis:
       - path: google/cloud/auditmanager/v1
     python:
@@ -520,7 +526,7 @@ libraries:
       metadata_name_override: baremetalsolution
       default_version: v2
   - name: google-cloud-batch
-    version: 0.22.6
+    version: 0.22.7
     apis:
       - path: google/cloud/batch/v1
       - path: google/cloud/batch/v1alpha
@@ -635,7 +641,7 @@ libraries:
       metadata_name_override: bigquerystorage
       default_version: v1
   - name: google-cloud-bigtable
-    version: 2.51.0
+    version: 2.51.1
     apis:
       - path: google/bigtable/v2
       - path: google/bigtable/admin/v2
@@ -785,7 +791,7 @@ libraries:
       metadata_name_override: compute
       default_version: v1
   - name: google-cloud-compute-v1beta
-    version: 0.12.12
+    version: 0.12.13
     apis:
       - path: google/cloud/compute/v1beta
     python:
@@ -858,7 +864,7 @@ libraries:
       metadata_name_override: contentwarehouse
       default_version: v1
   - name: google-cloud-core
-    version: 2.8.0
+    version: 2.9.0
     python:
       library_type: CORE
   - name: google-cloud-data-fusion
@@ -917,7 +923,7 @@ libraries:
       metadata_name_override: dataflow
       default_version: v1beta3
   - name: google-cloud-dataform
-    version: 0.11.6
+    version: 0.11.7
     apis:
       - path: google/cloud/dataform/v1
       - path: google/cloud/dataform/v1beta1
@@ -939,7 +945,7 @@ libraries:
       metadata_name_override: dataplex
       default_version: v1
   - name: google-cloud-dataproc
-    version: 5.33.0
+    version: 5.34.0
     apis:
       - path: google/cloud/dataproc/v1
     python:
@@ -1034,7 +1040,7 @@ libraries:
       metadata_name_override: dialogflow-cx
       default_version: v3
   - name: google-cloud-discoveryengine
-    version: 0.20.8
+    version: 0.20.9
     apis:
       - path: google/cloud/discoveryengine/v1
       - path: google/cloud/discoveryengine/v1beta
@@ -1074,7 +1080,7 @@ libraries:
       metadata_name_override: documentai
       default_version: v1
   - name: google-cloud-documentai-toolbox
-    version: 0.17.6
+    version: 0.17.7
     python:
       library_type: OTHER
       metadata_name_override: documentai-toolbox
@@ -1273,13 +1279,13 @@ libraries:
       metadata_name_override: gkemulticloud
       default_version: v1
   - name: google-cloud-gkerecommender
-    version: 0.3.3
+    version: 0.3.4
     apis:
       - path: google/cloud/gkerecommender/v1
     python:
       default_version: v1
   - name: google-cloud-gsuiteaddons
-    version: 0.5.3
+    version: 0.5.4
     apis:
       - path: google/cloud/gsuiteaddons/v1
     python:
@@ -1534,7 +1540,7 @@ libraries:
       metadata_name_override: netapp
       default_version: v1
   - name: google-cloud-network-connectivity
-    version: 2.19.0
+    version: 2.20.0
     apis:
       - path: google/cloud/networkconnectivity/v1
       - path: google/cloud/networkconnectivity/v1beta
@@ -1605,7 +1611,7 @@ libraries:
       metadata_name_override: optimization
       default_version: v1
   - name: google-cloud-oracledatabase
-    version: 0.6.6
+    version: 0.6.7
     apis:
       - path: google/cloud/oracledatabase/v1
     python:
@@ -1847,7 +1853,7 @@ libraries:
       metadata_name_override: cloudscheduler
       default_version: v1
   - name: google-cloud-secret-manager
-    version: 2.33.0
+    version: 2.34.0
     apis:
       - path: google/cloud/secretmanager/v1
       - path: google/cloud/secretmanager/v1beta2
@@ -1859,7 +1865,7 @@ libraries:
       metadata_name_override: secretmanager
       default_version: v1
   - name: google-cloud-securesourcemanager
-    version: 0.6.4
+    version: 0.6.5
     apis:
       - path: google/cloud/securesourcemanager/v1
     python:
@@ -2151,6 +2157,13 @@ libraries:
       library_type: GAPIC_COMBO
       metadata_name_override: translate
       default_version: v3
+  - name: google-cloud-universalledger
+    version: 0.0.0
+    apis:
+      - path: google/cloud/universalledger/v1
+    copyright_year: "2026"
+    python:
+      default_version: v1
   - name: google-cloud-vectorsearch
     version: 0.11.6
     apis:
@@ -2314,7 +2327,7 @@ libraries:
           - python-gapic-name=developer_knowledge
       default_version: v1
   - name: google-devicesandservices-health
-    version: 0.1.6
+    version: 0.1.7
     apis:
       - path: google/devicesandservices/health/v4
       - path: google/devicesandservices/health/v4beta
