@@ -262,10 +262,14 @@ class Credentials(
         Raises:
             ValueError: If the info is not in the expected format.
         """
-        # Respect an explicit universe_domain kwarg from the caller; otherwise
-        # forward from info whenever present and not None so empty strings still
-        # fail validation while omitted/null values let cls() apply its default.
-        if "universe_domain" not in kwargs and info.get("universe_domain") is not None:
+        # Respect an explicit non-None universe_domain kwarg from the caller;
+        # otherwise fall back to info whenever present and not None so empty
+        # strings still fail validation while omitted/null values let cls()
+        # apply its default.
+        if (
+            kwargs.get("universe_domain") is None
+            and info.get("universe_domain") is not None
+        ):
             kwargs["universe_domain"] = info["universe_domain"]
         return cls(
             signer,
@@ -868,10 +872,14 @@ class IDTokenCredentials(
         """
         kwargs.setdefault("service_account_email", info["client_email"])
         kwargs.setdefault("token_uri", info["token_uri"])
-        # Respect an explicit universe_domain kwarg from the caller; otherwise
-        # forward from info whenever present and not None so empty strings still
-        # fail validation while omitted/null values let cls() apply its default.
-        if "universe_domain" not in kwargs and info.get("universe_domain") is not None:
+        # Respect an explicit non-None universe_domain kwarg from the caller;
+        # otherwise fall back to info whenever present and not None so empty
+        # strings still fail validation while omitted/null values let cls()
+        # apply its default.
+        if (
+            kwargs.get("universe_domain") is None
+            and info.get("universe_domain") is not None
+        ):
             kwargs["universe_domain"] = info["universe_domain"]
         return cls(signer, **kwargs)
 

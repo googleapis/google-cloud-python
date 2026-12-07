@@ -305,10 +305,10 @@ class TestCredentials(object):
         assert credentials.universe_domain == FAKE_UNIVERSE_DOMAIN
         assert credentials._always_use_jwt_access
 
-    def test_from_service_account_info_explicit_none_universe_domain_overrides_info(
+    def test_from_service_account_info_explicit_none_universe_domain_falls_back_to_info(
         self,
     ):
-        """Explicit None universe_domain kwarg overrides the JSON value and defaults."""
+        """Explicit None universe_domain kwarg falls back to the JSON value."""
         info = SERVICE_ACCOUNT_INFO.copy()
         info["universe_domain"] = FAKE_UNIVERSE_DOMAIN
 
@@ -316,8 +316,8 @@ class TestCredentials(object):
             info, universe_domain=None
         )
 
-        assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
-        assert not credentials._always_use_jwt_access
+        assert credentials.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert credentials._always_use_jwt_access
 
     @pytest.mark.parametrize("empty_ud", ["", "   "])
     def test_from_service_account_info_explicit_empty_universe_domain_raises(
@@ -1563,10 +1563,10 @@ class TestIDTokenCredentials(object):
         call_iam_generate_id_token_endpoint.assert_called_once()
         id_token_jwt_grant.assert_not_called()
 
-    def test_from_service_account_info_explicit_none_universe_domain_overrides_info(
+    def test_from_service_account_info_explicit_none_universe_domain_falls_back_to_info(
         self,
     ):
-        """Explicit None universe_domain kwarg overrides the JSON value and defaults."""
+        """Explicit None universe_domain kwarg falls back to the JSON value."""
         info = SERVICE_ACCOUNT_INFO.copy()
         info["universe_domain"] = FAKE_UNIVERSE_DOMAIN
 
@@ -1576,8 +1576,8 @@ class TestIDTokenCredentials(object):
             universe_domain=None,
         )
 
-        assert credentials.universe_domain == DEFAULT_UNIVERSE_DOMAIN
-        assert not credentials._use_iam_endpoint
+        assert credentials.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert credentials._use_iam_endpoint is True
 
     @pytest.mark.parametrize("empty_ud", ["", "   "])
     def test_id_token_from_service_account_info_explicit_empty_universe_domain_raises(
