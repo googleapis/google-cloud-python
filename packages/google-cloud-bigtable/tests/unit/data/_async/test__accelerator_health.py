@@ -432,3 +432,20 @@ class TestAsyncAcceleratorHealthMonitor:
             await monitor.close()
             await client.close()
             server.stop()
+
+    @CrossSync.pytest
+    async def test_request_stop_interrupts_long_sleep_immediately(self):
+        import threading
+
+        monitor = self._make_monitor(None, AcceleratorBreaker(), interval=60.0)
+        try:
+            monitor.start()
+            await CrossSync.sleep(0.02)
+            assert monitor.is_running
+            # Call from a separate thread to mirror weakref.finalize execution.
+            stopper = threading.Thread(target=monitor.request_stop)
+            stopper.start()
+            stopper.join(timeout=2.0)
+            assert await self._wait_for(lambda: not monitor.is_running, timeout=2.0)
+        finally:
+            await monitor.close()

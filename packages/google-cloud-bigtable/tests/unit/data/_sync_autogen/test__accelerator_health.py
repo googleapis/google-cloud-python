@@ -361,3 +361,18 @@ class TestAcceleratorHealthMonitor:
             monitor.close()
             client.close()
             server.stop()
+
+    def test_request_stop_interrupts_long_sleep_immediately(self):
+        import threading
+
+        monitor = self._make_monitor(None, AcceleratorBreaker(), interval=60.0)
+        try:
+            monitor.start()
+            CrossSync._Sync_Impl.sleep(0.02)
+            assert monitor.is_running
+            stopper = threading.Thread(target=monitor.request_stop)
+            stopper.start()
+            stopper.join(timeout=2.0)
+            assert self._wait_for(lambda: not monitor.is_running, timeout=2.0)
+        finally:
+            monitor.close()

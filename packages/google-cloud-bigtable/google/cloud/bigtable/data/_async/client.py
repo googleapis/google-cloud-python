@@ -143,6 +143,7 @@ from google.cloud.bigtable_v2.types.bigtable import (
 
 if CrossSync.is_async:
     import asyncio
+
     from grpc.aio import insecure_channel
 
     from google.cloud.bigtable.data._async._accelerator_client import (
@@ -1030,9 +1031,15 @@ class BigtableDataClientAsync(ClientWithProject):
         finally:
             if self._accelerator_daemon is not None:
                 try:
-                    self._accelerator_daemon.close()
+                    if CrossSync.is_async:
+                        await asyncio.to_thread(self._accelerator_daemon.close)
+                    else:
+                        self._accelerator_daemon.close()
                 except Exception as exc:
                     _LOGGER.warning("Failed to close accelerator daemon: %s", exc)
+                except BaseException as exc:
+                    if first_exc is None:
+                        first_exc = exc
                 finally:
                     self._accelerator_daemon = None
             if self._channel_refresh_task is not None:

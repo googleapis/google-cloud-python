@@ -105,6 +105,7 @@ class _AcceleratorHealthMonitor:
         self._consecutive_successes = 0
         self._closed = threading.Event()
         self._task: Any = None
+        self._loop: Any = None
 
     def start(self) -> None:
         """Launch the polling task. Idempotent."""

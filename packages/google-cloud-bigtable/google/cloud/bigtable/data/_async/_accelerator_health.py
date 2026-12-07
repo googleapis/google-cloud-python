@@ -65,6 +65,8 @@ if TYPE_CHECKING:
     from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
 
 if CrossSync.is_async:
+    import asyncio
+
     from google.cloud.bigtable.data._async._accelerator_client import (
         _AsyncAcceleratorClient as AcceleratorClientType,
     )
@@ -142,12 +144,14 @@ class _AsyncAcceleratorHealthMonitor:
         self._closed = threading.Event()
         # An asyncio.Task when async; a daemon thread when sync. See start().
         self._task: Any = None
+        self._loop: Any = None
 
     def start(self) -> None:
         """Launch the polling task. Idempotent."""
         if self._task is not None:
             return
         if CrossSync.is_async:
+            self._loop = asyncio.get_running_loop()
             self._task = CrossSync.create_task(
                 self._run, task_name="bigtable-accelerator-health"
             )
@@ -185,6 +189,13 @@ class _AsyncAcceleratorHealthMonitor:
         ``close()`` can cancel the task outright.
         """
         self._closed.set()
+        if CrossSync.is_async:
+            loop, task = self._loop, self._task
+            if loop is not None and task is not None:
+                try:
+                    loop.call_soon_threadsafe(task.cancel)
+                except RuntimeError:
+                    pass
 
     @CrossSync.convert
     async def _run(self) -> None:
