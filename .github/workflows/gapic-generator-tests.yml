@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SHOWCASE_VERSION: 0.44.2
+  SHOWCASE_VERSION: 0.45.0
   PROTOC_VERSION: 33.5
   LATEST_STABLE_PYTHON: 3.14
   OLDEST_PYTHON: '3.10'
