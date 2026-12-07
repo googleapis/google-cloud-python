@@ -17,12 +17,24 @@ import os
 import pathlib
 import re
 import shutil
+import sys
 import warnings
 from typing import Dict, List
 
 import nox
 
-RUFF_VERSION = "ruff==0.14.14"
+CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+REPO_ROOT = next(
+    (p for p in CURRENT_DIRECTORY.parents if (p / "nox_core.py").exists()),
+    CURRENT_DIRECTORY.parent.parent,
+)
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+# Ignore E402 (flake8/ruff) because sys.path must include REPO_ROOT before importing nox_core.
+import nox_core  # noqa: E402
+
+RUFF_VERSION = nox_core.RUFF_VERSION
 
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
@@ -30,30 +42,13 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
-ALL_PYTHON = [
-    "3.10",
-    "3.11",
-    "3.12",
-    "3.13",
-    "3.14",
-    "3.15",
-]
+ALL_PYTHON = nox_core.ALL_PYTHON
 
-DEFAULT_PYTHON_VERSION = "3.14"
+DEFAULT_PYTHON_VERSION = nox_core.DEFAULT_PYTHON_VERSION
 
-PREVIEW_PYTHON_VERSION = "3.15"
+PREVIEW_PYTHON_VERSION = nox_core.PREVIEW_PYTHON_VERSION
 
-CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
-# Path to the centralized mypy configuration file at the repository root.
-# Search upwards to support running nox from both monorepo packages and integration test goldens.
-MYPY_CONFIG_FILE = next(
-    (
-        str(p / "mypy.ini")
-        for p in CURRENT_DIRECTORY.parents
-        if (p / "mypy.ini").exists()
-    ),
-    str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
-)
+MYPY_CONFIG_FILE = nox_core.MYPY_CONFIG_FILE
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (

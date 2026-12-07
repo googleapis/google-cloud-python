@@ -1,0 +1,36 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+"""Centralized nox configuration and shared helpers for google-cloud-python."""
+
+import pathlib
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent
+
+ALL_PYTHON = [
+    "3.10",
+    "3.11",
+    "3.12",
+    "3.13",
+    "3.14",
+    "3.15",
+]
+
+DEFAULT_PYTHON_VERSION = "3.14"
+
+PREVIEW_PYTHON_VERSION = "3.15"
+
+RUFF_VERSION = "ruff==0.14.14"
+
+MYPY_CONFIG_FILE = str(REPO_ROOT / "mypy.ini")
