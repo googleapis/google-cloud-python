@@ -13,7 +13,10 @@
 # limitations under the License.
 
 import warnings
+from typing import Any, Optional
 from unittest import mock
+
+from google.api_core.exceptions import InternalServerError
 
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.exceptions import OperationalError, RetryAborted
@@ -36,6 +39,10 @@ from tests.mockserver_tests.mock_server_test_base import (
     internal_server_error_status,
 )
 from tests.mockserver_tests.mock_spanner import SpannerServicer
+
+
+def _which_oneof(message: Any, oneof_group: str) -> Optional[str]:
+    return type(message).pb(message).WhichOneof(oneof_group)
 
 
 class TestDbapiAutoCommit(MockServerTestBase):
@@ -747,3 +754,142 @@ class TestDbapiAutoCommit(MockServerTestBase):
                 mock_put_session.assert_called_once()
             finally:
                 connection.close()
+
+    def _requests_of_type(self, request_type: type) -> list[Any]:
+        return [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, request_type)
+        ]
+
+    def test_autocommit_enable_with_active_dml_commits_and_uses_single_use(
+        self,
+    ) -> None:
+        connection = Connection(self.instance, self.database)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+                self.assertEqual(cursor.rowcount, 1)
+
+            connection.autocommit = True
+            self.assertIs(connection.autocommit, True)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                cursor.execute("select name from singers")
+                self.assertEqual(cursor.fetchall(), [("Some Singer",)])
+
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 1)
+            self.assertEqual(
+                _which_oneof(execute_requests[0].transaction, "selector"), "single_use"
+            )
+            self.assertEqual(
+                _which_oneof(execute_requests[0].transaction.single_use, "mode"),
+                "read_only",
+            )
+        finally:
+            connection.close()
+
+    def test_autocommit_enable_with_buffered_ddl_flushes_update(self) -> None:
+        ddl_statement = "CREATE TABLE Singers (SingerId INT64) PRIMARY KEY (SingerId)"
+        connection = Connection(self.instance, self.database)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(ddl_statement)
+            self.assertEqual(self.database_admin_service.requests, [])
+
+            connection.autocommit = True
+
+            self.assertIs(connection.autocommit, True)
+            self.assertEqual(self._requests_of_type(CommitRequest), [])
+            self.assertEqual(len(self.database_admin_service.requests), 1)
+            self.assertEqual(
+                self.database_admin_service.requests[0].statements, [ddl_statement]
+            )
+        finally:
+            connection.close()
+
+    def test_autocommit_enable_commit_error_preserves_false(self) -> None:
+        connection = Connection(self.instance, self.database)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+
+            add_error(
+                SpannerServicer.Commit.__name__,
+                internal_server_error_status("commit failed"),
+            )
+            with self.assertRaisesRegex(InternalServerError, "commit failed"):
+                connection.autocommit = True
+
+            self.assertIs(connection.autocommit, False)
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+
+            self.spanner_service.clear_requests()
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "insert into singers (id, name) values (2, 'Other Singer')"
+                )
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 1)
+            self.assertEqual(
+                _which_oneof(execute_requests[0].transaction, "selector"), "begin"
+            )
+            self.assertEqual(self._requests_of_type(CommitRequest), [])
+        finally:
+            connection.close()
+
+    def test_autocommit_enable_while_idle_emits_no_rpcs(self) -> None:
+        connection = Connection(self.instance, self.database)
+        try:
+            self.spanner_service.clear_requests()
+            connection.autocommit = True
+            self.assertIs(connection.autocommit, True)
+            self.assertEqual(self.spanner_service.requests, [])
+        finally:
+            connection.close()
+
+    def test_autocommit_reassign_true_during_explicit_begin_does_not_commit(
+        self,
+    ) -> None:
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            connection.begin()
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "insert into singers (id, name) values (1, 'Some Singer')"
+                )
+            connection.autocommit = True
+            self.assertEqual(self._requests_of_type(CommitRequest), [])
+            connection.commit()
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+        finally:
+            connection.close()
+
+    def test_autocommit_disable_returns_to_inline_begin_transaction(self) -> None:
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = True
+        try:
+            self.spanner_service.clear_requests()
+            connection.autocommit = False
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "insert into singers (id, name) values (2, 'Other Singer')"
+                )
+            execute_requests = self._requests_of_type(ExecuteSqlRequest)
+            self.assertEqual(len(execute_requests), 1)
+            self.assertEqual(
+                _which_oneof(execute_requests[0].transaction, "selector"), "begin"
+            )
+            self.assertEqual(self._requests_of_type(CommitRequest), [])
+            connection.commit()
+            self.assertEqual(len(self._requests_of_type(CommitRequest)), 1)
+        finally:
+            connection.close()

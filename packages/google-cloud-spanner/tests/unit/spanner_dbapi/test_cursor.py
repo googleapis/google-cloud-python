@@ -14,6 +14,7 @@
 
 """Cursor() class unit tests."""
 
+import re
 import sys
 import unittest
 from unittest import mock
@@ -243,19 +244,19 @@ class TestCursor(unittest.TestCase):
         with self.assertRaises(ValueError):
             cursor.execute(sql="SELECT 1")
 
-    def test_execute_autocommit_off(self):
+    def test_execute_autocommit_off(self) -> None:
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
-        cursor.connection._autocommit = False
+        cursor.connection.autocommit = False
         cursor.connection.transaction_checkout = mock.MagicMock(autospec=True)
 
         cursor.execute("sql")
         self.assertIsInstance(cursor._result_set, mock.MagicMock)
 
-    def test_execute_insert_statement_autocommit_off(self):
+    def test_execute_insert_statement_autocommit_off(self) -> None:
         connection = self._make_connection(self.INSTANCE, mock.MagicMock())
         cursor = self._make_one(connection)
-        cursor.connection._autocommit = False
+        cursor.connection.autocommit = False
         cursor.connection.transaction_checkout = mock.MagicMock(autospec=True)
 
         sql = "INSERT INTO django_migrations (app, name, applied) VALUES (%s, %s, %s)"
@@ -266,8 +267,9 @@ class TestCursor(unittest.TestCase):
             with mock.patch(
                 "google.cloud.spanner_dbapi.connection.Connection.run_statement",
                 return_value=(mock.MagicMock()),
-            ):
+            ) as mock_run_statement:
                 cursor.execute(sql)
+                mock_run_statement.assert_called_once()
                 self.assertIsInstance(cursor._result_set, mock.MagicMock)
 
     def test_execute_statement(self):
@@ -1063,7 +1065,7 @@ class TestCursor(unittest.TestCase):
             data_boost_enabled=True,
         )
 
-    def test_execute_query_with_auto_partition_mode_rw_transaction_error(self):
+    def test_execute_query_with_auto_partition_mode_rw_transaction_error(self) -> None:
         from google.cloud.spanner_dbapi.exceptions import ProgrammingError
 
         connection = self._make_connection(
@@ -1072,11 +1074,16 @@ class TestCursor(unittest.TestCase):
             read_only=False,
             auto_partition_mode=True,
         )
-        connection._autocommit = False
-        connection._transaction_begin_marked = True
+        connection.autocommit = False
+        connection.begin()
 
         cursor = self._make_one(connection)
-        with self.assertRaises(ProgrammingError):
+        with self.assertRaisesRegex(
+            ProgrammingError,
+            re.escape(
+                "Partitioned query is not supported, because the connection is in a read/write transaction."
+            ),
+        ):
             cursor.execute("SELECT * FROM table")
 
     def test_handle_dql_database_error(self):

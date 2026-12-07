@@ -54,6 +54,7 @@ from google.cloud.spanner_v1 import (
 from google.cloud.spanner_v1._helpers import _make_value_pb
 from google.cloud.spanner_v1.exceptions import wrap_with_request_id
 from google.cloud.spanner_v1.streamed import StreamedResultSet
+from tests._builders import build_connection
 
 
 def _get_checksum(row):
@@ -646,24 +647,41 @@ class TestTransactionHelper(unittest.TestCase):
             [execute_statement, expected_fetch_statement],
         )
 
-    def test_set_connection_for_retry_preserves_transaction_begin_marked(self):
-        """Verify _set_connection_for_retry preserves client-side begin state."""
-        self._under_test._connection._spanner_transaction_started = True
-        self._under_test._connection._transaction_begin_marked = True
-        self._under_test._connection._transaction_isolation_level = (
-            TransactionOptions.IsolationLevel.REPEATABLE_READ
+    def test_set_connection_for_retry_preserves_transaction_begin_marked(self) -> None:
+        """Verify _set_connection_for_retry preserves begin and isolation level state."""
+        connection = build_connection()
+        connection.autocommit = True
+        connection.isolation_level = TransactionOptions.IsolationLevel.SERIALIZABLE
+        mock_session = mock.MagicMock()
+        mock_session.transaction.side_effect = mock.MagicMock
+        connection._session_checkout = mock.MagicMock(return_value=mock_session)
+
+        connection.begin(
+            isolation_level=TransactionOptions.IsolationLevel.REPEATABLE_READ
         )
-        self._under_test._connection._batch_mode = BatchMode.DML
-
-        self._under_test._set_connection_for_retry()
-
-        self.assertFalse(self._under_test._connection._spanner_transaction_started)
-        self.assertTrue(self._under_test._connection._transaction_begin_marked)
+        first_transaction = connection.transaction_checkout()
         self.assertEqual(
-            self._under_test._connection._transaction_isolation_level,
+            first_transaction.isolation_level,
             TransactionOptions.IsolationLevel.REPEATABLE_READ,
         )
-        self.assertEqual(self._under_test._connection._batch_mode, BatchMode.NONE)
+        connection.start_batch_dml(connection.cursor())
+
+        connection._transaction_helper._set_connection_for_retry()
+
+        self.assertFalse(connection._spanner_transaction_started)
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection._batch_mode, BatchMode.NONE)
+
+        retried_transaction = connection.transaction_checkout()
+        self.assertIsNot(retried_transaction, first_transaction)
+        self.assertEqual(
+            retried_transaction.isolation_level,
+            TransactionOptions.IsolationLevel.REPEATABLE_READ,
+        )
+        self.assertEqual(
+            connection.isolation_level,
+            TransactionOptions.IsolationLevel.SERIALIZABLE,
+        )
 
     def test_add_checksum_iterator_for_retry_when_not_in_transaction(self):
         self._under_test._connection._client_transaction_started = False
