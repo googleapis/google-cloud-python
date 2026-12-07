@@ -17,7 +17,6 @@
 import asyncio
 import logging
 import ssl
-import urllib.parse as urllib_parse
 from typing import TYPE_CHECKING, AsyncGenerator, Mapping, Optional, Union
 
 try:
@@ -44,25 +43,6 @@ else:
 _LOGGER = logging.getLogger(__name__)
 
 
-def _is_https_mtls_url(url: object) -> bool:
-    """Checks whether ``url`` targets an HTTPS mTLS endpoint.
-
-    Args:
-        url (object): The request URL.
-
-    Returns:
-        bool: True if ``url`` uses the ``https`` scheme and targets an mTLS
-            endpoint, False otherwise.
-    """
-    if not isinstance(url, str):
-        return False
-    try:
-        parsed = urllib_parse.urlsplit(url)
-    except ValueError:
-        return False
-    return parsed.scheme.lower() == "https" and _mtls_helper.is_mtls_endpoint(url)
-
-
 class _MutualTlsTCPConnector(aiohttp.TCPConnector):
     """TCPConnector that applies a client certificate SSL context only to
     HTTPS mTLS endpoints.
@@ -86,7 +66,9 @@ class _MutualTlsTCPConnector(aiohttp.TCPConnector):
     ) -> Optional[ssl.SSLContext]:
         if not req.is_ssl():
             return None
-        if (req.ssl is None or req.ssl is True) and _is_https_mtls_url(str(req.url)):
+        if (req.ssl is None or req.ssl is True) and _mtls_helper.is_https_mtls_url(
+            str(req.url)
+        ):
             return self._mtls_ssl_context
         return super()._get_ssl_context(req)
 

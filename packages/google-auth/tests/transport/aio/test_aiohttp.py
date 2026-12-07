@@ -366,45 +366,6 @@ class TestRequest:
         await cloned.close()
 
 
-class TestIsHttpsMtlsUrl:
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "https://storage.mtls.googleapis.com/v1/b",
-            "HTTPS://STORAGE.MTLS.GOOGLEAPIS.COM/v1/b",
-            "https://storage.mtls.googleapis.com:443/v1/b",
-            "https://storage.mtls.googleapis.com./v1/b",
-            "https://storage.mtls.sandbox.googleapis.com/v1/b",
-            "https://storage.p.googleapis.com/v1/b",
-            "https://service.mtls.run.app/v1/b",
-            "https://mtls.googleapis.com/",
-        ],
-    )
-    def test_https_mtls_endpoints(self, url):
-        assert auth_aiohttp._is_https_mtls_url(url) is True
-
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "http://storage.mtls.googleapis.com/v1/b",
-            "wss://storage.mtls.googleapis.com/ws",
-            "https://storage.googleapis.com/v1/b",
-            "https://example.com/v1/b",
-            "https://storage.googleapis.custom-domain.example/v1/b",
-            "https://notmtls.googleapis.com/v1/b",
-            "https://storage.mtls.googleapis.com.example.com/v1/b",
-            "https://storage.mtls.googleapis.com@example.com/v1/b",
-            "https://[::1/path",
-            "",
-            None,
-            123,
-            b"https://storage.mtls.googleapis.com/v1/b",
-        ],
-    )
-    def test_non_https_or_non_mtls_endpoints(self, url):
-        assert auth_aiohttp._is_https_mtls_url(url) is False
-
-
 @pytest.mark.asyncio
 class TestMutualTlsTCPConnector:
     async def test_get_ssl_context_scopes_to_https_mtls_endpoints(self):
@@ -513,9 +474,22 @@ class TestMutualTlsTCPConnector:
             transport.is_closing.return_value = False
             transport.get_write_buffer_size.return_value = 0
 
+            loop = asyncio.get_running_loop()
+            delivered = False
+
             def write(_data):
-                proto.data_received(payload)
-                proto.eof_received()
+                nonlocal delivered
+                if not delivered:
+                    delivered = True
+
+                    # Schedule delivery after aiohttp's request writer task finishes
+                    # so newer aiohttp versions do not treat premature EOF as a
+                    # cancelled write.
+                    def deliver():
+                        proto.data_received(payload)
+                        proto.eof_received()
+
+                    loop.call_soon(loop.call_soon, deliver)
 
             transport.write.side_effect = write
             transport.close.side_effect = lambda: proto.connection_lost(None)
