@@ -285,7 +285,8 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 transport to use. If set to None, a transport is chosen
                 automatically.
             client_options (google.api_core.client_options.ClientOptions): Custom options for the
-                client. It won't take effect if a ``transport`` instance is provided.
+                client. Only ``universe_domain`` (when explicitly set) is validated
+                if a ``transport`` instance is provided.
                 (1) The ``api_endpoint`` property can be used to override the
                 default endpoint provided by the client. GOOGLE_API_USE_MTLS_ENDPOINT
                 environment variable can also be used to override the endpoint:
@@ -320,10 +321,13 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
         """
         if isinstance(client_options, Mapping):
             client_options = client_options_lib.from_dict(client_options)
-        if client_options is None:
+        elif client_options is None:
             client_options = client_options_lib.ClientOptions()
-
-        self._universe_domain = universe_lib.resolve_client_universe(client_options)
+        elif not isinstance(client_options, client_options_lib.ClientOptions):
+            raise TypeError(
+                "client_options must be a ClientOptions instance, Mapping, or None; "
+                f"got {type(client_options).__name__}"
+            )
 
         # Create SSL credentials for mutual TLS if needed.
         if hasattr(mtls, "should_use_client_cert"):
@@ -367,16 +371,22 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                     "When providing a transport instance, provide its scopes directly."
                 )
             # GAPIC REST transports instantiate AbstractOperationsClient(transport=...)
-            # without forwarding client_options, so self._universe_domain defaults to
-            # googleapis.com even for TPC transports; only validate when explicitly set.
+            # without forwarding client_options, so avoid reading
+            # GOOGLE_CLOUD_UNIVERSE_DOMAIN unless universe_domain is explicitly set.
             if client_options.universe_domain is not None:
+                self._universe_domain = universe_lib.resolve_client_universe(
+                    client_options
+                )
                 universe_lib.validate_credentials_universe(
                     self._universe_domain,
                     getattr(transport, "_credentials", None),
                 )
+            else:
+                self._universe_domain = self._DEFAULT_UNIVERSE
             self._transport = transport
             self._api_endpoint = getattr(transport, "_host", "")
         else:
+            self._universe_domain = universe_lib.resolve_client_universe(client_options)
             use_mtls_env = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
             if use_mtls_env not in ("never", "auto", "always"):
                 raise MutualTLSChannelError(
