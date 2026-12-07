@@ -176,16 +176,6 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
         """
         return self._transport
 
-    @property
-    def api_endpoint(self) -> str:
-        """Returns the API endpoint used by the client instance."""
-        return self._api_endpoint
-
-    @property
-    def universe_domain(self) -> str:
-        """Returns the universe domain used by the client instance."""
-        return self._universe_domain
-
     @staticmethod
     def common_billing_account_path(
         billing_account: str,
@@ -374,42 +364,35 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             # without forwarding client_options, so avoid reading
             # GOOGLE_CLOUD_UNIVERSE_DOMAIN unless universe_domain is explicitly set.
             if client_options.universe_domain is not None:
-                self._universe_domain = universe_lib.resolve_client_universe(
-                    client_options
-                )
+                universe_domain = universe_lib.resolve_client_universe(client_options)
                 universe_lib.validate_credentials_universe(
-                    self._universe_domain,
+                    universe_domain,
                     getattr(transport, "_credentials", None),
                 )
-            else:
-                self._universe_domain = self._DEFAULT_UNIVERSE
             self._transport = transport
-            self._api_endpoint = getattr(transport, "_host", "")
         else:
-            self._universe_domain = universe_lib.resolve_client_universe(client_options)
+            universe_domain = universe_lib.resolve_client_universe(client_options)
             use_mtls_env = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
             if use_mtls_env not in ("never", "auto", "always"):
                 raise MutualTLSChannelError(
                     "Unsupported GOOGLE_API_USE_MTLS_ENDPOINT value. Accepted "
                     "values: never, auto, always"
                 )
-            self._api_endpoint = universe_lib.get_api_endpoint(
+            api_endpoint = universe_lib.get_api_endpoint(
                 api_override=client_options.api_endpoint,
-                universe_domain=self._universe_domain,
+                universe_domain=universe_domain,
                 default_universe=self._DEFAULT_UNIVERSE,
                 default_mtls_endpoint=self.DEFAULT_MTLS_ENDPOINT,
                 default_endpoint_template=self._DEFAULT_ENDPOINT_TEMPLATE,
                 use_mtls=use_mtls_env == "always"
                 or (use_mtls_env == "auto" and is_mtls),
             )
-            universe_lib.validate_credentials_universe(
-                self._universe_domain, credentials
-            )
+            universe_lib.validate_credentials_universe(universe_domain, credentials)
             Transport = type(self).get_transport_class(transport)
             self._transport = Transport(
                 credentials=credentials,
                 credentials_file=client_options.credentials_file,
-                host=self._api_endpoint,
+                host=api_endpoint,
                 scopes=client_options.scopes,
                 client_cert_source_for_mtls=client_cert_source_func,
                 quota_project_id=client_options.quota_project_id,
@@ -417,6 +400,6 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 always_use_jwt_access=True,
             )
             universe_lib.validate_credentials_universe(
-                self._universe_domain,
+                universe_domain,
                 getattr(self._transport, "_credentials", None),
             )

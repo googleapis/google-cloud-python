@@ -1536,8 +1536,6 @@ def test_operations_client_universe_domain_resolution(
 
     for cred in (creds, _stub_creds(client_cls, exp_ud)):
         client = client_cls(credentials=cred, client_options=opts)
-        assert client.universe_domain == exp_ud
-        assert client.api_endpoint == f"longrunning.{exp_ud}"
         assert client.transport._host == f"https://longrunning.{exp_ud}"
         assert client.transport._default_host == f"longrunning.{exp_ud}"
 
@@ -1549,8 +1547,7 @@ def test_operations_client_api_endpoint_overrides_universe_template(
     monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "always")
     opts = _CO(api_endpoint=f"custom.{_TPC}:8443", universe_domain=_TPC)
     client = client_cls(credentials=creds, client_options=opts)
-    assert client.universe_domain == _TPC
-    assert client.api_endpoint == f"custom.{_TPC}:8443"
+    assert client.transport._host == f"https://custom.{_TPC}:8443"
     assert client.transport._default_host == f"custom.{_TPC}"
 
 
@@ -1610,7 +1607,7 @@ def test_operations_client_non_default_universe_mtls_auto_and_never(monkeypatch)
         client = AbstractOperationsClient(
             credentials=ga_credentials.AnonymousCredentials(), client_options=opts
         )
-    assert client.api_endpoint == f"longrunning.{_TPC}"
+    assert client.transport._host == f"https://longrunning.{_TPC}"
 
 
 @pytest.mark.parametrize(
@@ -1652,7 +1649,7 @@ def test_operations_client_adc_and_compute_engine_universe_validation(monkeypatc
         credentials=compute_engine.Credentials(),
         client_options=_CO(universe_domain=_TPC),
     )
-    assert client.api_endpoint == f"longrunning.{_TPC}"
+    assert client.transport._host == f"https://longrunning.{_TPC}"
 
     with pytest.raises(universe.UniverseMismatchError):
         AbstractOperationsClient(credentials=_CachedGceCreds(_TPC))
@@ -1667,14 +1664,13 @@ def test_operations_client_prebuilt_transport_universe_handling(
     )
     client = client_cls(transport=prebuilt)
     assert client.transport is prebuilt
-    assert client.api_endpoint == f"https://alloydb.{_TPC}"
     monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "")
-    assert client_cls(transport=prebuilt).universe_domain == universe.DEFAULT_UNIVERSE
+    assert client_cls(transport=prebuilt).transport is prebuilt
     assert (
         client_cls(
             transport=prebuilt, client_options={"universe_domain": _TPC}
-        ).universe_domain
-        == _TPC
+        ).transport
+        is prebuilt
     )
     with pytest.raises(universe.UniverseMismatchError):
         client_cls(transport=prebuilt, client_options={"universe_domain": "other.goog"})
