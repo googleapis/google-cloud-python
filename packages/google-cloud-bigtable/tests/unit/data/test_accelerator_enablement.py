@@ -168,6 +168,8 @@ class TestMaybeStartAccelerator:
         c.project = "p"
         c._accelerator_flags = []
         c._accelerator_env = {}
+        c._cached_principal = "svc@p.iam.gserviceaccount.com"
+        c._cached_cred_type = "service_account"
         c._accelerator_daemon = None
         c._accelerator_client = None
         c._verify_daemon_identity = unittest.mock.MagicMock(

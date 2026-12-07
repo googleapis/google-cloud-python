@@ -853,6 +853,12 @@ class BigtableDataClientAsync(ClientWithProject):
         if isinstance(resolved_universe, str) and resolved_universe:
             flags += ["--universe-domain", resolved_universe]
         server = AcceleratorDaemon(cli_flags=flags, extra_env=self._accelerator_env)
+        # Fail fast before spawning a subprocess when this client's own identity
+        # cannot pass verification (e.g. non-email authorized_user ADC). Runs
+        # after AcceleratorDaemon() so source installs without a bundled binary
+        # skip metadata-server refreshes. Both resolvers cache their results, so
+        # _verify_daemon_identity() reuses them after startup.
+        self._validate_local_identity()
         health: AcceleratorHealthMonitorType | None = None
         daemon_finalizer: weakref.finalize | None = None
         try:
@@ -906,6 +912,28 @@ class BigtableDataClientAsync(ClientWithProject):
             self._accelerator_daemon = None
             self._accelerator_client = None
             raise
+
+    def _validate_local_identity(self) -> tuple[str, str]:
+        """Resolve and validate this client's own principal and credential type.
+
+        Called before ``AcceleratorDaemon.start()`` so credentials that cannot
+        pass daemon identity verification (e.g. plain gcloud ``authorized_user``
+        ADC or direct WIF without an impersonated service account) fail fast
+        without spawning and tearing down the Go daemon.
+        """
+        own_principal = self._resolve_principal()
+        if own_principal is None:
+            raise _AcceleratorIdentityError(
+                "Could not verify daemon identity: principal is unknown on "
+                "this client side"
+            )
+        own_cred_type = self._resolve_credential_type()
+        if own_cred_type is None:
+            raise _AcceleratorIdentityError(
+                "Could not verify daemon identity: credential type is unknown on "
+                "this client side"
+            )
+        return own_principal, own_cred_type
 
     def _verify_daemon_identity(self, server: AcceleratorDaemon) -> None:
         """Confirm the daemon resolved the same identity this client did.
