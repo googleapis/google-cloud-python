@@ -28,7 +28,7 @@ import mock
 import pytest
 from google.cloud.exceptions import NotFound
 
-from google.cloud.storage import _helpers
+from google.cloud.storage import _helpers, constants
 from google.cloud.storage._helpers import (
     _DEFAULT_UNIVERSE_DOMAIN,
     _NOW,
@@ -6789,21 +6789,19 @@ class Test__add_query_parameters(unittest.TestCase):
 
 
 @pytest.mark.parametrize(
-    "constant_name,expected_value",
+    "storage_class,expected_value",
     [
-        ("STANDARD_ENTERPRISE_STORAGE_CLASS", "STANDARD_ENTERPRISE"),
+        (constants.STANDARD_ENTERPRISE_STORAGE_CLASS, "STANDARD_ENTERPRISE"),
         (
-            "STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS",
+            constants.STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
             "STANDARD_FLEXBACKUP_ENTERPRISE",
         ),
-        ("LR_STANDARD_ENTERPRISE_STORAGE_CLASS", "LR_STANDARD_ENTERPRISE"),
+        (constants.LR_STANDARD_ENTERPRISE_STORAGE_CLASS, "LR_STANDARD_ENTERPRISE"),
     ],
 )
-def test_blob_storage_class_enterprise_constants(constant_name, expected_value):
-    from google.cloud.storage import constants
+def test_blob_storage_class_enterprise_constants(storage_class, expected_value):
     from google.cloud.storage.blob import Blob
 
-    storage_class = getattr(constants, constant_name)
     assert storage_class == expected_value
     bucket = _Bucket()
     blob = Blob("blob-name", bucket=bucket)
