@@ -4,6 +4,15 @@
 
 [1]: https://pypi.org/project/google-cloud-apphub/#history
 
+## [0.5.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.5.3...google-cloud-apphub-v0.5.4) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18593](https://github.com/googleapis/google-cloud-python/issues/18593)) ([d0505e8](https://github.com/googleapis/google-cloud-python/commit/d0505e8bc7615f2c649d3e25ebc7e3ccca45f22b))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [0.5.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.5.2...google-cloud-apphub-v0.5.3) (2026-12-03)
 
 
