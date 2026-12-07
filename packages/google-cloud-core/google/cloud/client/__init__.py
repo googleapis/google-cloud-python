@@ -14,11 +14,13 @@
 
 """Base classes for client used to interact with Google Cloud APIs."""
 
+from collections.abc import Mapping
 import io
 import json
 import os
 from pickle import PicklingError
-from typing import Set, Tuple, Union
+from typing import Any, Optional, Set, Tuple, Union
+from urllib.parse import urlsplit
 
 # PEP 0810: Explicit Lazy Imports
 # Python 3.15+ natively intercepts and defers these imports.
@@ -32,23 +34,30 @@ from typing import Set, Tuple, Union
 __lazy_modules__: Set[str] = {
     "google.api_core.client_options",
     "google.api_core.exceptions",
+    "google.api_core.universe",
     "google.auth",
     "google.auth.api_key",
     "google.auth.environment_vars",
     "google.auth.credentials",
     "google.auth.transport.requests",
     "google.cloud._helpers",
+    "google.cloud._helpers._universe",
     "google.oauth2",
     "google.oauth2.service_account",
 }
 
 import google.api_core.client_options
 import google.api_core.exceptions
+import google.api_core.universe
 import google.auth
 from google.auth import environment_vars
 import google.auth.credentials
 import google.auth.transport.requests
 from google.cloud._helpers import _determine_default_project
+from google.cloud._helpers._universe import (
+    resolve_client_universe as _resolve_client_universe,
+    validate_credentials_universe as _validate_credentials_universe,
+)
 from google.oauth2 import service_account
 
 try:
@@ -180,7 +189,13 @@ class Client(_ClientFactoryMixin):
     """
 
     def __init__(self, credentials=None, _http=None, client_options=None):
-        if isinstance(client_options, dict):
+        # Respect subclasses (such as older google-cloud-storage releases) that
+        # resolve and set self._universe_domain before calling super().__init__().
+        if "_universe_domain" not in self.__dict__:
+            self._universe_domain: Optional[str] = _resolve_client_universe(
+                client_options
+            )
+        if isinstance(client_options, Mapping):
             client_options = google.api_core.client_options.from_dict(client_options)
         if client_options is None:
             client_options = google.api_core.client_options.ClientOptions()
@@ -228,6 +243,16 @@ class Client(_ClientFactoryMixin):
 
         self._http_internal = _http
         self._client_cert_source = client_options.client_cert_source
+        self._api_endpoint = client_options.api_endpoint
+
+    @property
+    def universe_domain(self) -> str:
+        """Return the universe domain used by the client instance.
+
+        :rtype: str
+        :returns: The resolved universe domain string.
+        """
+        return self._universe_domain or google.api_core.universe.DEFAULT_UNIVERSE
 
     def __getstate__(self):
         """Explicitly state that clients are not pickleable."""
@@ -240,6 +265,51 @@ class Client(_ClientFactoryMixin):
             )
         )
 
+    def _validate_universe_domain(self) -> bool:
+        """Validate that resolved credentials match :attr:`universe_domain`.
+
+        Runs automatically on lazy :attr:`_http` creation (skipped if a custom
+        ``_http`` session is passed). Subclasses may call it in ``__init__``
+        to fail fast.
+
+        Returns:
+            bool: ``True`` if credentials match or validation is exempted
+            (``None``, ``AnonymousCredentials``, or uncached
+            ``compute_engine.Credentials``).
+
+        Raises:
+            google.api_core.universe.UniverseMismatchError: If credentials are
+                configured for a different universe than :attr:`universe_domain`.
+        """
+        _validate_credentials_universe(self.universe_domain, self._credentials)
+        return True
+
+    def _get_default_host(self) -> Optional[str]:
+        """Extract the default service hostname from an attached connection."""
+        connection = getattr(self, "_connection", None)
+        template = getattr(connection, "DEFAULT_API_ENDPOINT_TEMPLATE", None)
+        api_base_url: Any
+        if (
+            getattr(connection, "_custom_api_endpoint", False)
+            and isinstance(template, str)
+            and template
+        ):
+            api_base_url = template.format(
+                universe_domain=self.universe_domain,
+                UNIVERSE_DOMAIN=self.universe_domain,
+            )
+        else:
+            api_base_url = getattr(connection, "API_BASE_URL", None)
+        if not isinstance(api_base_url, str) or not api_base_url:
+            return None
+        try:
+            parsed = urlsplit(
+                api_base_url if "://" in api_base_url else f"//{api_base_url}"
+            )
+            return parsed.hostname
+        except ValueError:
+            return None
+
     @property
     def _http(self):
         """Getter for object used for HTTP transport.
@@ -248,11 +318,20 @@ class Client(_ClientFactoryMixin):
         :returns: An HTTP object.
         """
         if self._http_internal is None:
+            self._validate_universe_domain()
+            session_kwargs = {"refresh_timeout": _CREDENTIALS_REFRESH_TIMEOUT}
+            default_host = self._get_default_host()
+            if default_host is not None:
+                session_kwargs["default_host"] = default_host
             self._http_internal = google.auth.transport.requests.AuthorizedSession(
                 self._credentials,
-                refresh_timeout=_CREDENTIALS_REFRESH_TIMEOUT,
+                **session_kwargs,
             )
-            self._http_internal.configure_mtls_channel(self._client_cert_source)
+            if (
+                self.universe_domain.lower()
+                == google.api_core.universe.DEFAULT_UNIVERSE
+            ):
+                self._http_internal.configure_mtls_channel(self._client_cert_source)
         return self._http_internal
 
     def close(self):
