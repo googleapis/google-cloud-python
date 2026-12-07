@@ -2137,6 +2137,17 @@ def test_resumable_upload_config_invalid_allowed_upload_hosts(entry, exc_match):
         ResumableUploadConfig(allowed_upload_hosts=[entry])
 
 
+@pytest.mark.parametrize("bad_hosts", ["upload.example.com", b"upload.example.com"])
+def test_allowed_upload_hosts_rejects_single_string_or_bytes(bad_hosts):
+    with pytest.raises(TypeError, match="must be a sequence of strings"):
+        ResumableUploadConfig(allowed_upload_hosts=bad_hosts)
+    with pytest.raises(TypeError, match="must be a sequence of strings"):
+        upload_state._ProtocolState(
+            upload_url="https://api.example.com/start",
+            allowed_upload_hosts=bad_hosts,
+        )
+
+
 @pytest.mark.parametrize(
     ("initial_url", "returned_url", "allowed_hosts", "exc_match"),
     [

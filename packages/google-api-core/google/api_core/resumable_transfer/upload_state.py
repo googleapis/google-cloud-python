@@ -82,8 +82,8 @@ class _ProtocolState(object):
         """
         self._initial_url = upload_url or ""
         self._chunk_size = chunk_size
-        self._allowed_upload_hosts: Tuple[Tuple[str, Optional[int]], ...] = tuple(
-            common._parse_allowed_host(host) for host in (allowed_upload_hosts or ())
+        self._allowed_upload_hosts: Tuple[Tuple[str, Optional[int]], ...] = (
+            common._parse_allowed_hosts(allowed_upload_hosts)
         )
         self._upload_url: Optional[str] = upload_url
         self._chunk_granularity: Optional[int] = None

@@ -140,6 +140,19 @@ def _parse_allowed_host(entry: str) -> Tuple[str, Optional[int]]:
     return parsed.hostname.lower(), port
 
 
+def _parse_allowed_hosts(
+    allowed_upload_hosts: Optional[Sequence[str]],
+) -> Tuple[Tuple[str, Optional[int]], ...]:
+    """Validates and parses an optional sequence of allowed upload hosts."""
+    if allowed_upload_hosts is None:
+        return ()
+    if isinstance(allowed_upload_hosts, (str, bytes)):
+        raise TypeError(
+            "allowed_upload_hosts must be a sequence of strings, not a single string or bytes"
+        )
+    return tuple(_parse_allowed_host(host) for host in allowed_upload_hosts)
+
+
 @dataclasses.dataclass
 class ResumableUploadConfig:
     """Configuration options for a resumable upload.
@@ -175,9 +188,7 @@ class ResumableUploadConfig:
     def __post_init__(self) -> None:
         if self.deadline is not None:
             self.deadline = self.deadline.astimezone(datetime.timezone.utc)
-        if self.allowed_upload_hosts is not None:
-            for host in self.allowed_upload_hosts:
-                _parse_allowed_host(host)
+        _parse_allowed_hosts(self.allowed_upload_hosts)
 
     @property
     def start_headers(self) -> Optional[Sequence[Tuple[str, str]]]:
