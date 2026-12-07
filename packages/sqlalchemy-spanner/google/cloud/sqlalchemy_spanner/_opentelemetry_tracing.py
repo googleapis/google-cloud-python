@@ -15,6 +15,7 @@
 """Manages OpenTelemetry trace creation and handling"""
 
 import collections.abc
+import itertools
 import os
 from contextlib import contextmanager
 
@@ -50,32 +51,47 @@ def _include_query_parameters():
 def _truncate(text):
     if len(text) <= MAX_PARAM_CHARS:
         return text
-    return text[:MAX_PARAM_CHARS] + "..."
+    extra = len(text) - MAX_PARAM_CHARS
+    return f"{text[:MAX_PARAM_CHARS]}... ({extra} more characters)"
+
+
+def _format_values(values, to_text):
+    if isinstance(values, collections.abc.Mapping):
+        items = values.items()
+
+        def format_item(item):
+            return _truncate(f"{item[0]}={to_text(item[1])}")
+
+    elif isinstance(values, (list, tuple)):
+        items = values
+
+        def format_item(item):
+            return _truncate(to_text(item))
+
+    else:
+        return None
+    parts = [format_item(item) for item in itertools.islice(items, MAX_PARAMS)]
+    if len(values) > MAX_PARAMS:
+        parts.append(f"... {len(values) - MAX_PARAMS} more")
+    return parts
 
 
 def _format_row(row):
-    if not isinstance(row, (list, tuple)):
+    parts = _format_values(row, repr)
+    if parts is None:
         return _truncate(str(row))
-    parts = [_truncate(repr(v)) for v in row[:MAX_PARAMS]]
-    if len(row) > MAX_PARAMS:
-        parts.append(f"... {len(row) - MAX_PARAMS} more")
     return "(" + ", ".join(parts) + ")"
 
 
 def _format_query_parameters(params, executemany):
-    if executemany:
-        max_items, format_item = MAX_ROWS, _format_row
-    elif isinstance(params, collections.abc.Mapping):
-        params = list(params.items())
-        max_items, format_item = MAX_PARAMS, lambda p: _truncate(f"{p[0]}={p[1]}")
-    else:
-        max_items, format_item = MAX_PARAMS, lambda p: _truncate(str(p))
+    if not executemany:
+        return _format_values(params, str)
     if not isinstance(params, (list, tuple)):
         return None
-    result = [format_item(p) for p in params[:max_items]]
-    if len(params) > max_items:
-        result.append(f"... {len(params) - max_items} more")
-    return result
+    rows = [_format_row(row) for row in params[:MAX_ROWS]]
+    if len(params) > MAX_ROWS:
+        rows.append(f"... {len(params) - MAX_ROWS} more")
+    return rows
 
 
 @contextmanager
@@ -98,7 +114,10 @@ def trace_call(name, extra_attributes=None, executemany=False):
         if "db.params" in extra_attributes:
             params = extra_attributes.pop("db.params")
             if _include_query_parameters():
-                formatted = _format_query_parameters(params, executemany)
+                try:
+                    formatted = _format_query_parameters(params, executemany)
+                except Exception:
+                    formatted = None
                 if formatted is not None:
                     extra_attributes["db.params"] = formatted
 

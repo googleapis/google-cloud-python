@@ -170,7 +170,10 @@ if HAS_OPENTELEMETRY_INSTALLED:
 
         def test_long_value_truncated(self):
             attributes = self._trace(("x" * 1000, "d42"), env=self._include())
-            assert attributes["db.params"] == ("x" * 300 + "...", "d42")
+            assert attributes["db.params"] == (
+                "x" * 300 + "... (700 more characters)",
+                "d42",
+            )
 
         def test_value_at_limit_not_truncated(self):
             value = "x" * _opentelemetry_tracing.MAX_PARAM_CHARS
@@ -185,7 +188,10 @@ if HAS_OPENTELEMETRY_INSTALLED:
         def test_dict_params_recorded_when_included(self):
             params = {"uid": "u1", "bio": "x" * 1000}
             attributes = self._trace(params, env=self._include())
-            assert attributes["db.params"] == ("uid=u1", "bio=" + "x" * 296 + "...")
+            assert attributes["db.params"] == (
+                "uid=u1",
+                "bio=" + "x" * 296 + "... (704 more characters)",
+            )
 
         def test_executemany_rows(self):
             rows = [("u1", "Alice"), ("u2", None)]
@@ -205,11 +211,33 @@ if HAS_OPENTELEMETRY_INSTALLED:
             expected = (
                 "('"
                 + "x" * 299
-                + "..., "
+                + "... (702 more characters), "
                 + ", ".join(str(i) for i in range(99))
                 + ", ... 50 more)"
             )
             assert attributes["db.params"] == (expected,)
+
+        def test_executemany_dict_rows(self):
+            rows = [{"uid": "u1", "name": "Alice"}]
+            attributes = self._trace(rows, executemany=True, env=self._include())
+            assert attributes["db.params"] == ("(uid='u1', name='Alice')",)
+
+        def test_executemany_wide_dict_row_truncated(self):
+            row = {f"k{i}": i for i in range(150)}
+            attributes = self._trace([row], executemany=True, env=self._include())
+            expected = (
+                "(" + ", ".join(f"k{i}={i}" for i in range(100)) + ", ... 50 more)"
+            )
+            assert attributes["db.params"] == (expected,)
+
+        def test_formatting_error_skips_params(self):
+            class Unprintable:
+                def __str__(self):
+                    raise ValueError("cannot print")
+
+            attributes = self._trace(("u1", Unprintable()), env=self._include())
+            assert "db.params" not in attributes
+            assert attributes["db.statement"] == "SELECT 1"
 
         def test_non_sequence_params_not_consumed(self):
             params = iter([("u1",), ("u2",)])
