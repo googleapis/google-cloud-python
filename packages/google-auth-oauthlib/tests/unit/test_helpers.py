@@ -245,7 +245,19 @@ def test_credentials_from_session_universe_domain_kwarg_forwarding(session, is_3
         assert "universe_domain" not in mock_creds.call_args.kwargs
 
 
-@pytest.mark.parametrize("bad_universe", ["", "   ", 123, ["example.com"]])
+@pytest.mark.parametrize(
+    "bad_universe",
+    [
+        "",
+        "   ",
+        "bad domain",
+        "example.com/path",
+        "example..com",
+        "exämple.com",
+        123,
+        ["example.com"],
+    ],
+)
 def test_credentials_from_session_invalid_universe_domain(session, bad_universe):
     session.token = {
         "access_token": mock.sentinel.access_token,
@@ -258,6 +270,6 @@ def test_credentials_from_session_invalid_universe_domain(session, bad_universe)
     client_secrets_info["universe_domain"] = bad_universe
 
     with pytest.raises(
-        ValueError, match="universe_domain in client_config must be a non-empty string"
+        ValueError, match="Universe domain must be a valid non-empty domain string."
     ):
         helpers.credentials_from_session(session, client_secrets_info)

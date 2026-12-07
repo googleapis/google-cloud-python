@@ -23,12 +23,27 @@ Typically, you'll want to use the higher-level helpers in
 
 import datetime
 import json
+import re
 
 import google.oauth2.credentials
 import requests_oauthlib
 from google.auth import external_account_authorized_user
 
 _REQUIRED_CONFIG_KEYS = frozenset(("auth_uri", "token_uri", "client_id"))
+
+# TODO(universe-domain): Replace with google.auth._helpers.validate_universe_domain
+# once minimum allowed google-auth version exceeds 2.63.1.
+_UNIVERSE_DOMAIN_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def _validate_universe_domain(universe_domain):
+    """Validates and normalizes a universe domain string."""
+    if not isinstance(universe_domain, str):
+        raise ValueError("Universe domain must be a valid non-empty domain string.")
+    normalized = universe_domain.strip()
+    if not _UNIVERSE_DOMAIN_RE.fullmatch(normalized):
+        raise ValueError("Universe domain must be a valid non-empty domain string.")
+    return normalized
 
 
 def session_from_client_config(client_config, scopes, **kwargs):
@@ -130,11 +145,7 @@ def credentials_from_session(session, client_config=None):
     extra_kwargs = {}
     universe_domain = client_config.get("universe_domain")
     if universe_domain is not None:
-        if not isinstance(universe_domain, str) or not universe_domain.strip():
-            raise ValueError(
-                "universe_domain in client_config must be a non-empty string."
-            )
-        extra_kwargs["universe_domain"] = universe_domain.strip()
+        extra_kwargs["universe_domain"] = _validate_universe_domain(universe_domain)
 
     if "3pi" in client_config:
         credentials = external_account_authorized_user.Credentials(
