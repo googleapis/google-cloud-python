@@ -162,11 +162,22 @@ if HAS_OPENTELEMETRY_INSTALLED:
             )
             assert "db.params" not in attributes
 
+        def test_include_accepts_one_and_ignores_case(self):
+            for value in ("1", " TRUE "):
+                self.ot_exporter.clear()
+                attributes = self._trace(
+                    ("u1",),
+                    env={_opentelemetry_tracing.INCLUDE_QUERY_PARAMETERS_ENV: value},
+                )
+                assert attributes["db.params"] == ("u1",)
+
         def test_hide_overrides_include(self):
-            env = self._include()
-            env[_opentelemetry_tracing.HIDE_QUERY_PARAMETERS_ENV] = "true"
-            attributes = self._trace(("u1",), env=env)
-            assert "db.params" not in attributes
+            for value in ("true", "false"):
+                self.ot_exporter.clear()
+                env = self._include()
+                env[_opentelemetry_tracing.HIDE_QUERY_PARAMETERS_ENV] = value
+                attributes = self._trace(("u1",), env=env)
+                assert "db.params" not in attributes
 
         def test_long_value_truncated(self):
             attributes = self._trace(("x" * 1000, "d42"), env=self._include())
@@ -184,6 +195,26 @@ if HAS_OPENTELEMETRY_INSTALLED:
             params = tuple(f"v{i}" for i in range(250))
             attributes = self._trace(params, env=self._include())
             assert attributes["db.params"] == params[:100] + ("... 150 more",)
+
+        def test_exact_limits_not_truncated(self):
+            params = tuple(f"v{i}" for i in range(_opentelemetry_tracing.MAX_PARAMS))
+            attributes = self._trace(params, env=self._include())
+            assert attributes["db.params"] == params
+
+            self.ot_exporter.clear()
+            rows = [(f"u{i}",) for i in range(_opentelemetry_tracing.MAX_ROWS)]
+            attributes = self._trace(rows, executemany=True, env=self._include())
+            assert attributes["db.params"] == tuple(f"('u{i}')" for i in range(10))
+
+        def test_unsupported_params_not_recorded(self):
+            params = iter(["u1"])
+            attributes = self._trace(params, env=self._include())
+            assert "db.params" not in attributes
+            assert list(params) == ["u1"]
+
+            self.ot_exporter.clear()
+            attributes = self._trace(None, env=self._include())
+            assert "db.params" not in attributes
 
         def test_dict_params_recorded_when_included(self):
             params = {"uid": "u1", "bio": "x" * 1000}
@@ -229,6 +260,12 @@ if HAS_OPENTELEMETRY_INSTALLED:
                 "(" + ", ".join(f"k{i}={i}" for i in range(100)) + ", ... 50 more)"
             )
             assert attributes["db.params"] == (expected,)
+
+        def test_executemany_unsupported_row_truncated(self):
+            attributes = self._trace(
+                ["x" * 1000], executemany=True, env=self._include()
+            )
+            assert attributes["db.params"] == ("x" * 300 + "... (700 more characters)",)
 
         def test_formatting_error_skips_params(self):
             class Unprintable:
