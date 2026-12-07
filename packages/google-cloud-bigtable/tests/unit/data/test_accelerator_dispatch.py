@@ -88,6 +88,8 @@ def _bare_target(
     c._accelerator_blocked_reason = None
     c._accelerator_flags = []
     c._accelerator_env = {}
+    c._cached_principal = "svc@p.iam.gserviceaccount.com"
+    c._cached_cred_type = "service_account"
     c._use_accelerator = None
     c._metrics = BigtableClientSideMetricsController(handlers=[])
     c._gapic_client = mock.Mock()
@@ -969,6 +971,62 @@ class TestStartAccelerator:
 
         fake_daemon.close.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "principal,cred_type,expected_msg",
+        [
+            (None, "authorized_user", "principal is unknown on this client side"),
+            (
+                "svc@p.iam.gserviceaccount.com",
+                None,
+                "credential type is unknown on this client side",
+            ),
+        ],
+    )
+    def test_unknown_local_identity_skips_daemon_spawn(
+        self, principal, cred_type, expected_msg
+    ):
+        from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
+
+        t = _bare_target()
+        c = t.client
+        c._cached_principal = principal
+        c._cached_cred_type = cred_type
+        c._accelerator_daemon = None
+        c._accelerator_client = None
+
+        fake_daemon = mock.Mock(spec=AcceleratorDaemon)
+
+        with (
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.AcceleratorDaemon",
+                return_value=fake_daemon,
+            ),
+            pytest.raises(_AcceleratorIdentityError, match=expected_msg),
+        ):
+            c._start_accelerator()
+
+        fake_daemon.start.assert_not_called()
+        fake_daemon.close.assert_not_called()
+        assert c._accelerator_daemon is None
+        assert c._accelerator_client is None
+
+    def test_missing_binary_fails_before_resolving_principal(self):
+        t = _bare_target()
+        c = t.client
+        resolve_spy = mock.Mock(return_value="svc@p.iam.gserviceaccount.com")
+        c._resolve_principal = resolve_spy
+
+        with (
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.AcceleratorDaemon",
+                side_effect=FileNotFoundError("no bundled binary"),
+            ),
+            pytest.raises(FileNotFoundError, match="no bundled binary"),
+        ):
+            c._start_accelerator()
+
+        resolve_spy.assert_not_called()
+
     def test_passes_project_flag(self):
         from google.cloud.bigtable.data._accelerator._daemon import AcceleratorDaemon
 
@@ -1441,6 +1499,8 @@ class TestSharedAcceleratorPerClient:
         c.project = "p"
         c._accelerator_flags = []
         c._accelerator_env = {}
+        c._cached_principal = "svc@p.iam.gserviceaccount.com"
+        c._cached_cred_type = "service_account"
         c._accelerator_daemon = None
         c._accelerator_client = None
         c._accelerator_health = None

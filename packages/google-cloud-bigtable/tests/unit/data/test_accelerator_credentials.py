@@ -969,6 +969,16 @@ class TestCredentialsFileProjectResolution:
             mock.patch(
                 "google.cloud.bigtable.data._sync_autogen.client.AcceleratorHealthMonitorType"
             ),
+            mock.patch.object(
+                BigtableDataClient,
+                "_resolve_principal",
+                return_value="svc@my-project.iam.gserviceaccount.com",
+            ),
+            mock.patch.object(
+                BigtableDataClient,
+                "_resolve_credential_type",
+                return_value="service_account",
+            ),
             mock.patch.object(BigtableDataClient, "_verify_daemon_identity"),
         ):
             client = BigtableDataClient(
