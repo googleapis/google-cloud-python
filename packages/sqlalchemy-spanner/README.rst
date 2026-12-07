@@ -467,8 +467,8 @@ numbers that SQLAlchemy uses in its own logging: each value is shortened
 to 300 characters, at most 100 values are recorded per statement or row,
 and at most 10 rows are recorded for ``executemany``.
 
-Setting ``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` to any value
-always prevents query parameters from being added to spans.
+Setting ``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` to any non-empty
+value always prevents query parameters from being added to spans.
 
 DDL and transactions
 ~~~~~~~~~~~~~~~~~~~~
