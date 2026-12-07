@@ -23,7 +23,6 @@ import responses  # type: ignore
 
 from google.auth import (
     _helpers,
-    credentials as base_credentials,
     environment_vars,
     exceptions,
     iam,
@@ -31,6 +30,7 @@ from google.auth import (
     metrics,
     transport,
 )
+from google.auth import credentials as base_credentials
 from google.auth.compute_engine import credentials
 from google.auth.transport import _http_client, requests
 
