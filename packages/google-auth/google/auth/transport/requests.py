@@ -529,6 +529,7 @@ class AuthorizedSession(requests.Session):
         self._is_mtls = False
         self._default_host = default_host
         self._mtls_reauth_lock = threading.Lock()
+        self._mtls_check_counter = 0
 
         if auth_request is None:
             self._auth_request_session = requests.Session()
@@ -825,6 +826,7 @@ class AuthorizedSession(requests.Session):
                 certificate has changed but the mTLS channel could not be
                 reconfigured.
         """
+        check_counter = self._mtls_check_counter
         with self._mtls_reauth_lock:
             if not self.is_mtls:
                 # mTLS was disabled by another thread while this one waited.
@@ -834,6 +836,13 @@ class AuthorizedSession(requests.Session):
                 _LOGGER.info(
                     "Skipping reconfiguration of mTLS channel because it has already"
                     " been reconfigured with a new client certificate."
+                )
+                return
+
+            if self._mtls_check_counter > check_counter:
+                _LOGGER.info(
+                    "Skipping certificate check because another thread already"
+                    " checked the client certificate."
                 )
                 return
 
@@ -850,6 +859,7 @@ class AuthorizedSession(requests.Session):
                 # Failing to load the current certificate (for example, because
                 # the certificate file is missing or the certificate provider
                 # failed) must not prevent the token refresh that follows.
+                self._mtls_check_counter += 1
                 _LOGGER.warning(
                     "Failed to check whether the client certificate has changed: %s",
                     e,
@@ -857,6 +867,7 @@ class AuthorizedSession(requests.Session):
                 return
 
             if cached_fingerprint == current_cert_fingerprint:
+                self._mtls_check_counter += 1
                 _LOGGER.info(
                     "Skipping reconfiguration of mTLS channel because the client"
                     " certificate has not changed."
@@ -873,6 +884,7 @@ class AuthorizedSession(requests.Session):
                 raise exceptions.MutualTLSChannelError(
                     "Failed to reconfigure mTLS channel"
                 ) from e
+            self._mtls_check_counter += 1
 
     @property
     def is_mtls(self):

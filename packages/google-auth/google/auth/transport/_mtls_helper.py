@@ -704,8 +704,17 @@ def _read_credential_bundle_file(bundle_path):
     )
 
 
+def _is_same_file(path_a, path_b):
+    if path_a == path_b:
+        return True
+    try:
+        return os.path.samefile(path_a, path_b)
+    except OSError:
+        return False
+
+
 def _read_cert_and_key_files(cert_path, key_path):
-    """Reads the certificate chain and private key from separate files.
+    """Reads the certificate chain and private key from the configured files.
 
     A rotation on disk can briefly leave a file missing or incomplete, or one
     file updated before the other, so both files are retried if a file read,
@@ -729,8 +738,11 @@ def _read_cert_and_key_files(cert_path, key_path):
         if attempt:
             time.sleep(_CERT_KEY_MATCH_RETRY_INTERVAL)
         try:
-            cert_data = _read_cert_file(cert_path)
-            key_data = _read_key_file(key_path)
+            if _is_same_file(cert_path, key_path):
+                cert_data, key_data = _read_credential_bundle_file(cert_path)
+            else:
+                cert_data = _read_cert_file(cert_path)
+                key_data = _read_key_file(key_path)
         except (OSError, exceptions.ClientCertError) as exc:
             _LOGGER.debug(
                 "Failed to read certificate %s or private key %s (attempt %d of %d): %s",

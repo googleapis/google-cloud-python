@@ -1712,6 +1712,81 @@ class TestAuthorizedSession(object):
         assert new_auth_adapter is not old_auth_adapter
         assert not authed_session._mtls_reauth_lock.locked()
 
+    @mock.patch.object(requests.adapters.HTTPAdapter, "send", autospec=True)
+    def test_concurrent_unauthorized_responses_failed_cert_check_runs_once(
+        self, mock_send
+    ):
+        num_threads = 5
+        old_cert = b"old_cert"
+        all_queued = threading.Event()
+        entered = 0
+        entered_lock = threading.Lock()
+
+        authed_session = google.auth.transport.requests.AuthorizedSession(
+            CredentialsStub(), refresh_timeout=60
+        )
+        authed_session._is_mtls = True
+        authed_session._cached_cert = old_cert
+        real_lock = authed_session._mtls_reauth_lock
+
+        class _TrackingLock:
+            def __enter__(self):
+                nonlocal entered
+                with entered_lock:
+                    entered += 1
+                    if entered == num_threads:
+                        all_queued.set()
+                real_lock.acquire()
+                return self
+
+            def __exit__(self, *args):
+                real_lock.release()
+
+        authed_session._mtls_reauth_lock = _TrackingLock()
+
+        def send(adapter, request, **kwargs):
+            if request.headers.get("authorization") == "token":
+                return make_response(status=http_client.UNAUTHORIZED)
+            return make_response(status=http_client.OK)
+
+        mock_send.side_effect = send
+
+        def check_params(cached_cert):
+            assert all_queued.wait(timeout=10)
+            raise exceptions.ClientCertError("Certificate and key do not match")
+
+        results = []
+        errors = []
+
+        def make_request():
+            try:
+                results.append(authed_session.request("GET", self.MTLS_TEST_URL))
+            except Exception as exc:  # pragma: NO COVER
+                errors.append(exc)
+
+        with mock.patch.object(
+            google.auth.transport._mtls_helper,
+            "check_parameters_for_unauthorized_response",
+            side_effect=check_params,
+        ) as mock_check_params:
+            threads = [
+                threading.Thread(target=make_request) for _ in range(num_threads)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+
+            assert errors == []
+            assert [r.status_code for r in results] == [http_client.OK] * num_threads
+            mock_check_params.assert_called_once()
+
+            # A subsequent 401 after the burst still re-checks.
+            authed_session._reconfigure_mtls_channel_if_cert_changed(old_cert)
+            assert mock_check_params.call_count == 2
+
+        assert not real_lock.locked()
+
     @mock.patch(
         "google.auth.transport._mtls_helper.get_client_cert_and_key", autospec=True
     )

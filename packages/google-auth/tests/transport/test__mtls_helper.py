@@ -1173,6 +1173,30 @@ class TestReadCertAndKeyFile(object):
         assert actual_cert == pytest.public_cert_bytes + pytest.public_cert_bytes
         assert actual_key == pytest.private_key_bytes
 
+    @pytest.mark.parametrize(
+        "use_alias",
+        [False, True],
+        ids=["identical_path", "aliased_path"],
+    )
+    def test_same_file_combined_bundle_reads_once(self, tmp_path, use_alias):
+        bundle_file = tmp_path / "encrypted_bundle.pem"
+        bundle_file.write_bytes(pytest.public_cert_bytes + ENCRYPTED_EC_PRIVATE_KEY)
+        cert_path = str(bundle_file)
+        key_path = (
+            os.path.join(str(tmp_path), ".", "encrypted_bundle.pem")
+            if use_alias
+            else cert_path
+        )
+
+        with mock.patch("builtins.open", wraps=open) as mock_open:
+            actual_cert, actual_key = _mtls_helper._read_cert_and_key_files(
+                cert_path, key_path
+            )
+
+        assert actual_cert == pytest.public_cert_bytes
+        assert actual_key == ENCRYPTED_EC_PRIVATE_KEY
+        mock_open.assert_called_once_with(cert_path, "rb")
+
     @mock.patch("google.auth.transport._mtls_helper.time.sleep", autospec=True)
     def test_multiple_keys_raises_error(self, mock_sleep, tmp_path):
         cert_path = os.path.join(pytest.data_dir, "public_cert.pem")
