@@ -20,7 +20,7 @@ import os
 import tempfile
 import time
 from dataclasses import dataclass
-from typing import Any, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from google.cloud.bigtable.data import (
     AddToCell,
@@ -242,6 +242,42 @@ def require_real_bigtable_or_skip() -> None:
         pytest.skip("accelerator is not supported against the emulator")
     if not SETTINGS.project_id:
         pytest.skip("no GOOGLE_CLOUD_PROJECT set for live accelerator tests")
+
+
+def enforce_session_only_daemon() -> Callable[[], None]:
+    """Patch ``AcceleratorDaemon.__init__`` to pass ``--fallback=false``.
+
+    Disables the Go daemon's classic ``bigtable.Client`` fallback so succeeding
+    RPCs must traverse the Bigtable session path. Returns a restore callback.
+    """
+    orig_init = _daemon.AcceleratorDaemon.__init__
+
+    def _init_session_only(self: Any, cli_flags: Sequence[str] = (), **kwargs: Any):
+        flags = list(cli_flags)
+        if not any(f == "--fallback" or f.startswith("--fallback=") for f in flags):
+            flags.append("--fallback=false")
+        orig_init(self, cli_flags=flags, **kwargs)
+
+    _daemon.AcceleratorDaemon.__init__ = _init_session_only  # type: ignore[method-assign]
+
+    def _restore() -> None:
+        _daemon.AcceleratorDaemon.__init__ = orig_init  # type: ignore[method-assign]
+
+    return _restore
+
+
+def forbid_native_fallback(client: Any) -> None:
+    """Fail immediately if an accelerator client invokes native GAPIC RPCs."""
+    gapic = client._gapic_client
+    for method in ("read_rows", "mutate_row"):
+
+        def _fail(*_args: Any, _method: str = method, **_kwargs: Any) -> Any:
+            raise AssertionError(
+                f"unexpected fallback to native GAPIC {_method}; "
+                "expected RPC to route through the accelerator daemon"
+            )
+
+        setattr(gapic, method, _fail)
 
 
 def accel_tempdirs() -> set[str]:

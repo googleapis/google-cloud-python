@@ -114,7 +114,9 @@ class TestErrorHandlingAsync(AcceleratorTestBase):
         idempotent workload must trip the breaker, fall back to native, and keep
         all rows consistent with ExpectedState and native reads across repeated runs."""
         for iteration in range(self.CRASH_ITERATIONS):
-            async with self._make_client(use_accelerator=True) as client:
+            async with self._make_client(
+                use_accelerator=True, allow_native_fallback=True
+            ) as client:
                 async with client.get_table(instance_id, table_id) as table:
                     self.assert_accelerator_active(table)
                     assert not table._accelerator_breaker.bypass()
@@ -156,7 +158,9 @@ class TestErrorHandlingAsync(AcceleratorTestBase):
         ts = _harness.ms_ts(1000)
         expected_state = _harness.ExpectedState()
 
-        async with self._make_client(use_accelerator=True) as client:
+        async with self._make_client(
+            use_accelerator=True, allow_native_fallback=True
+        ) as client:
             async with client.get_table(instance_id, table_id) as table:
                 self.assert_accelerator_active(table)
 
@@ -227,7 +231,9 @@ class TestErrorHandlingAsync(AcceleratorTestBase):
     async def test_shared_daemon_crash_falls_back_across_all_client_tables(
         self, instance_id, table_id, second_table_id, native_table, janitor
     ):
-        async with self._make_client(use_accelerator=True) as client:
+        async with self._make_client(
+            use_accelerator=True, allow_native_fallback=True
+        ) as client:
             async with (
                 client.get_table(instance_id, table_id) as table_a,
                 client.get_table(instance_id, second_table_id) as table_b,

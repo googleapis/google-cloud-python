@@ -98,7 +98,9 @@ class TestErrorHandling(AcceleratorTestBase):
         idempotent workload must trip the breaker, fall back to native, and keep
         all rows consistent with ExpectedState and native reads across repeated runs."""
         for iteration in range(self.CRASH_ITERATIONS):
-            with self._make_client(use_accelerator=True) as client:
+            with self._make_client(
+                use_accelerator=True, allow_native_fallback=True
+            ) as client:
                 with client.get_table(instance_id, table_id) as table:
                     self.assert_accelerator_active(table)
                     assert not table._accelerator_breaker.bypass()
@@ -136,7 +138,9 @@ class TestErrorHandling(AcceleratorTestBase):
         srv_key = janitor.track(f"crash-srv-{uuid.uuid4().hex}".encode())
         ts = _harness.ms_ts(1000)
         expected_state = _harness.ExpectedState()
-        with self._make_client(use_accelerator=True) as client:
+        with self._make_client(
+            use_accelerator=True, allow_native_fallback=True
+        ) as client:
             with client.get_table(instance_id, table_id) as table:
                 self.assert_accelerator_active(table)
                 table.mutate_row(
@@ -193,7 +197,9 @@ class TestErrorHandling(AcceleratorTestBase):
     def test_shared_daemon_crash_falls_back_across_all_client_tables(
         self, instance_id, table_id, second_table_id, native_table, janitor
     ):
-        with self._make_client(use_accelerator=True) as client:
+        with self._make_client(
+            use_accelerator=True, allow_native_fallback=True
+        ) as client:
             with (
                 client.get_table(instance_id, table_id) as table_a,
                 client.get_table(instance_id, second_table_id) as table_b,
@@ -222,9 +228,9 @@ class TestErrorHandling(AcceleratorTestBase):
     def test_operation_timeout_enforced_as_deadline(self, accel_table, native_table):
         key = f"errtest-{uuid.uuid4().hex}".encode()
         with pytest.raises(core_exceptions.DeadlineExceeded):
-            accel_table.read_row(key, operation_timeout=1e-6)
+            accel_table.read_row(key, operation_timeout=1e-06)
         with pytest.raises(core_exceptions.DeadlineExceeded):
-            native_table.read_row(key, operation_timeout=1e-6)
+            native_table.read_row(key, operation_timeout=1e-06)
         assert not accel_table._accelerator_breaker.bypass()
         assert accel_table._accelerator_client is not None
 

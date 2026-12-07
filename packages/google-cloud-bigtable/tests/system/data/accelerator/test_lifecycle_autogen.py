@@ -34,11 +34,13 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
     """Start a daemon, report ("ok", (pid, tempdir)) or ("error", repr), then block."""
     from google.cloud.bigtable.data import BigtableDataClient
 
+    restore_session_only = _harness.enforce_session_only_daemon()
     try:
         override = _harness.SETTINGS.accelerator_bin
         if override:
             _daemon._resolve_binary_path = lambda: override
         with BigtableDataClient(project=project, use_accelerator=True) as client:
+            _harness.forbid_native_fallback(client)
             table_kwargs = {"app_profile_id": app_profile_id} if app_profile_id else {}
             with client.get_table(instance_id, table_id, **table_kwargs) as table:
                 key = f"crash-{uuid.uuid4().hex}".encode()
@@ -47,6 +49,7 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
                     key, SetCell(_harness.TEST_FAMILY, b"q", b"v", timestamp_micros=ts)
                 )
                 table.mutate_row(key, DeleteAllFromRow())
+                assert not table._accelerator_breaker.bypass()
                 result_queue.put(
                     (
                         "ok",
@@ -61,6 +64,8 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
     except Exception as exc:
         result_queue.put(("error", repr(exc)))
         raise
+    finally:
+        restore_session_only()
 
 
 class TestLifecycle(AcceleratorTestBase):
@@ -84,6 +89,7 @@ class TestLifecycle(AcceleratorTestBase):
                 )
                 assert table.read_row(key) is not None
                 table.mutate_row(key, DeleteAllFromRow())
+                assert not table._accelerator_breaker.bypass()
 
     def test_close_reaps_daemon_and_tempdir(self, instance_id, table_id):
         with self._make_client(use_accelerator=True) as client:
