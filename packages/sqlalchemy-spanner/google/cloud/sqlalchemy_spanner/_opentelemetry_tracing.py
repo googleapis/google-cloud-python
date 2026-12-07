@@ -14,7 +14,6 @@
 
 """Manages OpenTelemetry trace creation and handling"""
 
-import collections.abc
 import os
 from contextlib import contextmanager
 
@@ -37,7 +36,7 @@ HIDE_QUERY_PARAMETERS_ENV = "SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS"
 # Same limits that SQLAlchemy uses when it logs bound parameters.
 MAX_PARAM_CHARS = 300
 MAX_PARAMS = 100
-MAX_PARAM_SETS = 10
+MAX_ROWS = 10
 
 
 def _include_query_parameters():
@@ -50,64 +49,28 @@ def _include_query_parameters():
 def _truncate(text):
     if len(text) <= MAX_PARAM_CHARS:
         return text
-    half = MAX_PARAM_CHARS // 2
-    truncated = len(text) - MAX_PARAM_CHARS
-    return f"{text[:half]} ... ({truncated} characters truncated) ... {text[-half:]}"
+    return text[:MAX_PARAM_CHARS] + "..."
 
 
-def _split(items, head, tail):
-    if len(items) <= head + tail:
-        return items, [], 0
-    return items[:head], items[-tail:], len(items) - head - tail
-
-
-def _format_param_set(params):
-    if isinstance(params, collections.abc.Mapping):
-        values = list(params.items())
-        open_char, close_char = "{", "}"
-
-        def format_value(item):
-            return f"{item[0]!r}: {_truncate(repr(item[1]))}"
-
-    elif isinstance(params, (list, tuple)):
-        values = params
-        open_char, close_char = ("[", "]") if isinstance(params, list) else ("(", ")")
-
-        def format_value(value):
-            return _truncate(repr(value))
-
-    else:
-        return _truncate(repr(params))
-
-    head, tail, omitted = _split(values, MAX_PARAMS // 2, MAX_PARAMS // 2)
-    parts = [format_value(v) for v in head]
-    if omitted:
-        parts.append(f"... {omitted} parameters truncated ...")
-        parts.extend(format_value(v) for v in tail)
-    return open_char + ", ".join(parts) + close_char
+def _format_row(row):
+    if not isinstance(row, (list, tuple)):
+        return _truncate(str(row))
+    parts = [_truncate(repr(v)) for v in row[:MAX_PARAMS]]
+    if len(row) > MAX_PARAMS:
+        parts.append(f"... {len(row) - MAX_PARAMS} more")
+    return "(" + ", ".join(parts) + ")"
 
 
 def _format_query_parameters(params, executemany):
     if not isinstance(params, (list, tuple)):
         return None
     if executemany:
-        head, tail, omitted = _split(params, MAX_PARAM_SETS - 2, 2)
-        format_value = _format_param_set
-        marker = (
-            f"... displaying {MAX_PARAM_SETS} of {len(params)} "
-            "total bound parameter sets ..."
-        )
+        max_items, format_item = MAX_ROWS, _format_row
     else:
-        head, tail, omitted = _split(params, MAX_PARAMS // 2, MAX_PARAMS // 2)
-
-        def format_value(value):
-            return _truncate(str(value))
-
-        marker = f"... {omitted} parameters truncated ..."
-    result = [format_value(v) for v in head]
-    if omitted:
-        result.append(marker)
-        result.extend(format_value(v) for v in tail)
+        max_items, format_item = MAX_PARAMS, lambda p: _truncate(str(p))
+    result = [format_item(p) for p in params[:max_items]]
+    if len(params) > max_items:
+        result.append(f"... {len(params) - max_items} more")
     return result
 
 

@@ -462,9 +462,9 @@ attribute, set the following environment variable:
 
    export SQLALCHEMY_SPANNER_TRACE_INCLUDE_QUERY_PARAMETERS=true
 
-When query parameters are included, they are limited in the same way as
-SQLAlchemy limits them in its own logging: each value is shortened to
-300 characters, at most 100 values are recorded per statement or row,
+When query parameters are included, they are limited using the same
+numbers that SQLAlchemy uses in its own logging: each value is shortened
+to 300 characters, at most 100 values are recorded per statement or row,
 and at most 10 rows are recorded for ``executemany``.
 
 Setting ``SQLALCHEMY_SPANNER_TRACE_HIDE_QUERY_PARAMETERS`` to any value
