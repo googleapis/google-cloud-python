@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-cloud-network-connectivity/#history
 
+## [2.19.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.18.0...google-cloud-network-connectivity-v2.19.0) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
 ## [2.18.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.17.0...google-cloud-network-connectivity-v2.18.0) (2026-10-01)
 
 

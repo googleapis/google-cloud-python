@@ -1,0 +1,103 @@
+ {
+  "comment": "This file maps proto services/RPCs to the corresponding library clients/methods",
+  "language": "python",
+  "libraryPackage": "google.cloud.agentregistryendpoint_v1",
+  "protoPackage": "google.cloud.agentregistryendpoint.v1",
+  "schema": "1.0",
+  "services": {
+    "AgentRegistryEndpoint": {
+      "clients": {
+        "grpc": {
+          "libraryClient": "AgentRegistryEndpointClient",
+          "rpcs": {
+            "GetAiApplicationEndpoint": {
+              "methods": [
+                "get_ai_application_endpoint"
+              ]
+            },
+            "GetAiApplicationMcpServer": {
+              "methods": [
+                "get_ai_application_mcp_server"
+              ]
+            },
+            "ListAiApplicationAgents": {
+              "methods": [
+                "list_ai_application_agents"
+              ]
+            },
+            "ListAiApplicationEndpoints": {
+              "methods": [
+                "list_ai_application_endpoints"
+              ]
+            },
+            "ListAiApplicationMcpServers": {
+              "methods": [
+                "list_ai_application_mcp_servers"
+              ]
+            }
+          }
+        },
+        "grpc-async": {
+          "libraryClient": "AgentRegistryEndpointAsyncClient",
+          "rpcs": {
+            "GetAiApplicationEndpoint": {
+              "methods": [
+                "get_ai_application_endpoint"
+              ]
+            },
+            "GetAiApplicationMcpServer": {
+              "methods": [
+                "get_ai_application_mcp_server"
+              ]
+            },
+            "ListAiApplicationAgents": {
+              "methods": [
+                "list_ai_application_agents"
+              ]
+            },
+            "ListAiApplicationEndpoints": {
+              "methods": [
+                "list_ai_application_endpoints"
+              ]
+            },
+            "ListAiApplicationMcpServers": {
+              "methods": [
+                "list_ai_application_mcp_servers"
+              ]
+            }
+          }
+        },
+        "rest": {
+          "libraryClient": "AgentRegistryEndpointClient",
+          "rpcs": {
+            "GetAiApplicationEndpoint": {
+              "methods": [
+                "get_ai_application_endpoint"
+              ]
+            },
+            "GetAiApplicationMcpServer": {
+              "methods": [
+                "get_ai_application_mcp_server"
+              ]
+            },
+            "ListAiApplicationAgents": {
+              "methods": [
+                "list_ai_application_agents"
+              ]
+            },
+            "ListAiApplicationEndpoints": {
+              "methods": [
+                "list_ai_application_endpoints"
+              ]
+            },
+            "ListAiApplicationMcpServers": {
+              "methods": [
+                "list_ai_application_mcp_servers"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

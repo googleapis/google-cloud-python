@@ -3,7 +3,7 @@ Python Client for GKE Recommender
 
 |preview| |pypi| |versions|
 
-`GKE Recommender`_: GKE Recommender API
+`GKE Recommender`_: GKE Recommender API.
 
 - `Client Library Documentation`_
 - `Product Documentation`_

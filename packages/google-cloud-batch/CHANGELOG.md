@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-batch/#history
 
+## [0.22.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-batch-v0.22.5...google-cloud-batch-v0.22.6) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.22.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-batch-v0.22.4...google-cloud-batch-v0.22.5) (2026-11-05)
+
+
+### Features
+
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+
 ## [0.22.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-batch-v0.22.3...google-cloud-batch-v0.22.4) (2026-10-01)
 
 

@@ -548,18 +548,7 @@ class MemoryLayer(proto.Message):
         DISABLED = 4
 
     class MemoryConfig(proto.Message):
-        r"""Configuration of a memory layer.
-
-        Attributes:
-            storage_size_gib (int):
-                Output only. Reporting the current size of
-                the memory layer in GiB.
-        """
-
-        storage_size_gib: int = proto.Field(
-            proto.INT32,
-            number=2,
-        )
+        r"""Configuration of a memory layer."""
 
     name: str = proto.Field(
         proto.STRING,
