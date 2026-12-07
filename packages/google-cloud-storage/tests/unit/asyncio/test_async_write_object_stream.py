@@ -434,6 +434,48 @@ class TestAsyncWriteObjectStream:
         assert not stream.is_stream_open
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            exceptions.InvalidArgument("checksum mismatch"),
+            exceptions.FailedPrecondition("stream ended"),
+        ],
+        ids=["invalid_argument", "failed_precondition"],
+    )
+    async def test_close_closes_rpc_when_requests_done_fails(self, mock_client, error):
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        stream._is_stream_open = True
+        stream.socket_like_rpc = AsyncMock()
+        stream.socket_like_rpc.send = AsyncMock()
+        stream.socket_like_rpc.recv = AsyncMock(side_effect=error)
+        stream.socket_like_rpc.close = AsyncMock()
+
+        with pytest.raises(type(error)):
+            await stream.close()
+
+        stream.socket_like_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_close_keeps_error_when_rpc_close_fails(self, mock_client):
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        stream._is_stream_open = True
+        stream.socket_like_rpc = AsyncMock()
+        stream.socket_like_rpc.send = AsyncMock()
+        stream.socket_like_rpc.recv = AsyncMock(
+            side_effect=exceptions.InvalidArgument("checksum mismatch")
+        )
+        stream.socket_like_rpc.close = AsyncMock(
+            side_effect=RuntimeError("close failed")
+        )
+
+        with pytest.raises(exceptions.InvalidArgument, match="checksum mismatch"):
+            await stream.close()
+
+        stream.socket_like_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+
+    @pytest.mark.asyncio
     async def test_methods_require_open_raises(self, mock_client):
         stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
         with pytest.raises(ValueError, match="Stream is not open"):

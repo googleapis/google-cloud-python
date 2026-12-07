@@ -207,9 +207,11 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         """Closes the bidi-gRPC connection."""
         if not self._is_stream_open:
             raise ValueError("Stream is not open")
-        await self.requests_done()
-        await self.socket_like_rpc.close()
-        self._is_stream_open = False
+        try:
+            await self.requests_done()
+        finally:
+            self._is_stream_open = False
+            await self._close_socket_like_rpc()
 
     async def requests_done(self):
         """Signals that all requests have been sent."""
