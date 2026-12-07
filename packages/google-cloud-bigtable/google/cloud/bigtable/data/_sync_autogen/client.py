@@ -255,6 +255,10 @@ class BigtableDataClient(ClientWithProject):
             Optional[client_options_lib.ClientOptions], client_options
         )
         self._init_accelerator_config(credentials is not None, client_options)
+        if kwargs.get("_accelerator_fallback") is False and (
+            not self._accelerator_blocked_reason
+        ):
+            self._accelerator_flags.append("--fallback=false")
         self._emulator_host = os.getenv(BIGTABLE_EMULATOR)
         if self._emulator_host is not None:
             warnings.warn(
@@ -284,8 +288,7 @@ class BigtableDataClient(ClientWithProject):
                 )
             if project is None:
                 raise EnvironmentError(
-                    "Project was not passed and could not be determined from "
-                    "the environment or client_options.credentials_file."
+                    "Project was not passed and could not be determined from the environment or client_options.credentials_file."
                 )
         ClientWithProject.__init__(
             self,
@@ -446,7 +449,7 @@ class BigtableDataClient(ClientWithProject):
                     if normalized.startswith("[")
                     else ":" in normalized
                 )
-                if normalized and not has_port:
+                if normalized and (not has_port):
                     normalized += ":443"
                 self._accelerator_flags += ["--data-endpoint", normalized]
             credentials_file = getattr(client_options, "credentials_file", None)

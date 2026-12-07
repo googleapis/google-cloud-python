@@ -344,6 +344,13 @@ class BigtableDataClientAsync(ClientWithProject):
         # client_options are still in scope and before the emulator block below
         # can reassign credentials. Reads only client_options fields.
         self._init_accelerator_config(credentials is not None, client_options)
+        # Private argument, for testing only: disable the Go daemon's classic
+        # fallback so RPCs must use the session path.
+        if (
+            kwargs.get("_accelerator_fallback") is False
+            and not self._accelerator_blocked_reason
+        ):
+            self._accelerator_flags.append("--fallback=false")
         self._emulator_host = os.getenv(BIGTABLE_EMULATOR)
         if self._emulator_host is not None:
             warnings.warn(

@@ -35,11 +35,9 @@ class AcceleratorTestBaseAsync(SystemTestRunner):
         orig_resolve = _daemon._resolve_binary_path
         if _harness.SETTINGS.accelerator_bin:
             _daemon._resolve_binary_path = lambda: path
-        restore_session_only = _harness.enforce_session_only_daemon()
         try:
             yield
         finally:
-            restore_session_only()
             _daemon._resolve_binary_path = orig_resolve
 
     @pytest.fixture(scope="session")
@@ -142,6 +140,8 @@ class AcceleratorTestBaseAsync(SystemTestRunner):
     def _make_client(
         self, use_accelerator=None, *, allow_native_fallback=False, **kwargs
     ):
+        if use_accelerator is True:
+            kwargs.setdefault("_accelerator_fallback", False)
         client = CrossSync.DataClient(
             project=self._project_id(), use_accelerator=use_accelerator, **kwargs
         )

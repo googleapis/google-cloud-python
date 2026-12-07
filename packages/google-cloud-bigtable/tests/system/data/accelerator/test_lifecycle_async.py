@@ -37,12 +37,13 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
     """Start a daemon, report ("ok", (pid, tempdir)) or ("error", repr), then block."""
     from google.cloud.bigtable.data import BigtableDataClient
 
-    restore_session_only = _harness.enforce_session_only_daemon()
     try:
         override = _harness.SETTINGS.accelerator_bin
         if override:
             _daemon._resolve_binary_path = lambda: override
-        with BigtableDataClient(project=project, use_accelerator=True) as client:
+        with BigtableDataClient(
+            project=project, use_accelerator=True, _accelerator_fallback=False
+        ) as client:
             _harness.forbid_native_fallback(client)
             table_kwargs = {"app_profile_id": app_profile_id} if app_profile_id else {}
             with client.get_table(instance_id, table_id, **table_kwargs) as table:
@@ -67,8 +68,6 @@ def _daemon_owner_process(project, instance_id, table_id, app_profile_id, result
     except Exception as exc:
         result_queue.put(("error", repr(exc)))
         raise
-    finally:
-        restore_session_only()
 
 
 @CrossSync.convert_class(sync_name="TestLifecycle")
