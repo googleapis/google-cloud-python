@@ -22,7 +22,9 @@ import mock
 def _make_credentials():
     import google.auth.credentials
 
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+    credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+    credentials.universe_domain = "googleapis.com"
+    return credentials
 
 
 class TestClient(unittest.TestCase):

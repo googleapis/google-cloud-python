@@ -15,6 +15,7 @@ import base64
 import datetime
 import json
 import re
+import sys
 from unittest import mock
 
 import pytest  # type: ignore
@@ -22,13 +23,14 @@ import responses  # type: ignore
 
 from google.auth import (
     _helpers,
+    environment_vars,
     exceptions,
     jwt,
     metrics,
     transport,
 )
 from google.auth.compute_engine import credentials
-from google.auth.transport import requests
+from google.auth.transport import _http_client, requests
 
 SAMPLE_ID_TOKEN_EXP = 1584393400
 
@@ -89,8 +91,8 @@ class TestCredentials(object):
         assert self.credentials.service_account_email == "default"
         # No quota project
         assert not self.credentials._quota_project_id
-        # Universe domain is the default and not cached
-        assert self.credentials._universe_domain == "googleapis.com"
+        # Universe domain is unset and not cached
+        assert self.credentials._universe_domain is None
         assert not self.credentials._universe_domain_cached
 
     @mock.patch(
@@ -261,7 +263,7 @@ class TestCredentials(object):
         assert creds._universe_domain_cached
 
     @mock.patch(
-        "google.auth.compute_engine._metadata.get_universe_domain",
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
         return_value="googleapis.com",
     )
     def test_token_usage_metrics(self, mock_get_universe_domain):
@@ -274,13 +276,13 @@ class TestCredentials(object):
         assert headers["x-goog-api-client"] == "cred-type/mds"
 
     @mock.patch(
-        "google.auth.compute_engine._metadata.get_universe_domain",
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
         return_value="fake_universe_domain",
     )
     def test_universe_domain(self, get_universe_domain):
         # Check the default state
         assert not self.credentials._universe_domain_cached
-        assert self.credentials._universe_domain == "googleapis.com"
+        assert self.credentials._universe_domain is None
 
         # calling the universe_domain property should trigger a call to
         # get_universe_domain to fetch the value. The value should be cached.
@@ -294,7 +296,7 @@ class TestCredentials(object):
         assert self.credentials.universe_domain == "fake_universe_domain"
         get_universe_domain.assert_called_once()
 
-    @mock.patch("google.auth.compute_engine._metadata.get_universe_domain")
+    @mock.patch("google.auth.compute_engine._metadata._get_explicit_universe_domain")
     def test_user_provided_universe_domain(self, get_universe_domain):
         assert self.credentials_with_all_fields.universe_domain == FAKE_UNIVERSE_DOMAIN
         assert self.credentials_with_all_fields._universe_domain_cached
@@ -346,7 +348,8 @@ class TestCredentials(object):
         "google.auth.compute_engine._metadata.get_service_account_info", autospec=True
     )
     @mock.patch(
-        "google.auth.compute_engine._metadata.get_universe_domain", autospec=True
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
     )
     def test_build_regional_access_boundary_lookup_url_explicit_email_standard(
         self, mock_get_universe_domain, mock_get_service_account_info, monkeypatch
@@ -371,7 +374,8 @@ class TestCredentials(object):
         "google.auth.compute_engine._metadata.get_service_account_info", autospec=True
     )
     @mock.patch(
-        "google.auth.compute_engine._metadata.get_universe_domain", autospec=True
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
     )
     def test_build_regional_access_boundary_lookup_url_explicit_email_mtls(
         self, mock_get_universe_domain, mock_get_service_account_info, monkeypatch
@@ -393,7 +397,8 @@ class TestCredentials(object):
         assert url == expected_url
 
     @mock.patch(
-        "google.auth.compute_engine._metadata.get_universe_domain", autospec=True
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
     )
     @mock.patch(
         "google.auth.compute_engine._metadata.get_service_account_info", autospec=True
@@ -424,8 +429,13 @@ class TestCredentials(object):
         url = creds._build_regional_access_boundary_lookup_url()
         assert url is None
 
-    def test_is_regional_access_boundary_lookup_required(self):
+    def test_is_regional_access_boundary_lookup_required(self, monkeypatch):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
         creds = self.credentials
+        creds._universe_domain = "googleapis.com"
         creds._universe_domain_cached = True
 
         # Valid email formats should pass.
@@ -443,6 +453,45 @@ class TestCredentials(object):
         creds._service_account_email = "principal://iam.googleapis.com/projects/1234567890/locations/global/workloadIdentityPools/my-project.svc.id.goog/subject/ns/my-namespace/sa/my-kubernetes-sa"
         assert creds._is_regional_access_boundary_lookup_required() is False
 
+    @mock.patch(
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
+    )
+    def test_rab_lookup_skipped_when_metadata_universe_domain_missing(
+        self, mock_get_universe_domain, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        mock_get_universe_domain.return_value = None
+        creds = credentials.Credentials()
+
+        assert creds._is_regional_access_boundary_lookup_required() is False
+        assert creds.universe_domain == "googleapis.com"
+        assert (
+            creds.with_scopes(["scope"])._is_regional_access_boundary_lookup_required()
+            is False
+        )
+        mock_get_universe_domain.assert_called_once()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
+    )
+    def test_rab_lookup_allowed_when_metadata_confirms_default_universe(
+        self, mock_get_universe_domain, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        mock_get_universe_domain.return_value = "googleapis.com"
+        creds = credentials.Credentials()
+
+        assert creds._is_regional_access_boundary_lookup_required() is True
+        mock_get_universe_domain.assert_called_once()
+
     def test_build_regional_access_boundary_lookup_url_with_invalid_email(self):
         creds = self.credentials
         creds._universe_domain_cached = True
@@ -456,13 +505,18 @@ class TestCredentials(object):
         "google.auth.compute_engine._metadata.get_service_account_info", autospec=True
     )
     def test_regional_access_boundary_disabled_state_transitions(
-        self, mock_get_service_account_info
+        self, mock_get_service_account_info, monkeypatch
     ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
         mock_get_service_account_info.return_value = {
             "email": "spiffe://trust-domain/ns/ns/sa/sa",
             "scopes": ["one", "two"],
         }
         creds = self.credentials
+        creds._universe_domain = "googleapis.com"
         creds._universe_domain_cached = True
         creds._service_account_email = "default"
 
@@ -587,6 +641,48 @@ class TestCredentials(object):
         new_creds = creds._set_blocking_regional_access_boundary_lookup()
         assert creds._rab_manager._use_blocking_regional_access_boundary_lookup
         assert new_creds is creds
+
+    @responses.activate
+    def test_before_request_skips_rab_when_disabled_by_env_var(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv(environment_vars.CLOUD_SDK_CONFIG_DIR, str(tmp_path))
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "false",
+        )
+        responses.add(
+            responses.GET,
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            "service-accounts/default/?recursive=true",
+            status=200,
+            content_type="application/json",
+            json={"email": "service-account@project.iam.gserviceaccount.com"},
+        )
+        responses.add(
+            responses.GET,
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            "service-accounts/default/token",
+            status=200,
+            content_type="application/json",
+            json={"access_token": "mds-token", "expires_in": 500},
+        )
+
+        creds = credentials.Credentials()
+        creds._set_blocking_regional_access_boundary_lookup()
+        headers = {}
+        creds.before_request(
+            requests.Request(), "GET", "https://storage.googleapis.com", headers
+        )
+
+        assert headers["authorization"] == "Bearer mds-token"
+        assert "x-allowed-locations" not in headers
+        assert [call.request.url for call in responses.calls] == [
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            "service-accounts/default/?recursive=true",
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            "service-accounts/default/token",
+        ]
 
 
 class TestIDTokenCredentials(object):
@@ -1623,3 +1719,205 @@ class TestIDTokenCredentials(object):
                     use_metadata_identity_endpoint=False,
                     bind_id_token=bind_id_token,
                 )
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_metadata_mode_lazy_and_cached(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+        assert not cred._universe_domain_cached
+        get_universe_domain.assert_not_called()
+
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain_cached
+        get_universe_domain.assert_called_once()
+
+        # Subsequent access uses the cached value.
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "status,body,expected",
+        [
+            (200, "example.com", "example.com"),
+            (404, "", "googleapis.com"),
+            (200, "", "googleapis.com"),
+        ],
+    )
+    @responses.activate
+    def test_universe_domain_metadata_mode_http(self, status, body, expected):
+        responses.add(
+            responses.GET,
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            "service-accounts/default/?recursive=true",
+            status=200,
+            content_type="application/json",
+            json={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+        )
+        responses.add(
+            responses.GET,
+            "http://metadata.google.internal/computeMetadata/v1/universe/"
+            "universe-domain",
+            status=status,
+            content_type="text/plain",
+            body=body,
+        )
+
+        cred = credentials.IDTokenCredentials(
+            requests.Request(), "audience", use_metadata_identity_endpoint=True
+        )
+        assert len(responses.calls) == 1
+
+        assert cred.universe_domain == expected
+        assert cred.universe_domain == expected
+        assert len(responses.calls) == 2
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        side_effect=[exceptions.TransportError("mds error"), FAKE_UNIVERSE_DOMAIN],
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_metadata_mode_transport_error_not_cached(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+
+        with pytest.raises(exceptions.TransportError, match="mds error"):
+            _ = cred.universe_domain
+
+        assert not cred._universe_domain_cached
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain_cached
+        assert get_universe_domain.call_count == 2
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_metadata_mode_http_client_fallback(
+        self, get_service_account_info, get_universe_domain, monkeypatch
+    ):
+        monkeypatch.setitem(sys.modules, "google.auth.transport.requests", None)
+        monkeypatch.delattr(transport, "requests", raising=False)
+
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+        assert isinstance(get_universe_domain.call_args[0][0], _http_client.Request)
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_preserved_across_copy_in_metadata_mode(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+
+        # Copying before resolution does not trigger a metadata lookup.
+        uncached_copy = cred.with_target_audience("new_audience")
+        assert not uncached_copy._universe_domain_cached
+        get_universe_domain.assert_not_called()
+
+        # Resolving on the original caches the value for subsequent copies.
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+
+        audience_copy = cred.with_target_audience("new_audience")
+        quota_copy = cred.with_quota_project("project-foo")
+        assert audience_copy._universe_domain_cached
+        assert audience_copy.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert quota_copy._universe_domain_cached
+        assert quota_copy.universe_domain == FAKE_UNIVERSE_DOMAIN
+        get_universe_domain.assert_called_once()
+
+        # Uncached copy still resolves lazily on access.
+        assert uncached_copy.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert get_universe_domain.call_count == 2
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+        return_value=FAKE_UNIVERSE_DOMAIN,
+    )
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_service_account_info",
+        autospec=True,
+        return_value={"email": FAKE_SERVICE_ACCOUNT_EMAIL},
+    )
+    def test_universe_domain_unpickled_missing_cached_attr(
+        self, get_service_account_info, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            mock.Mock(), "audience", use_metadata_identity_endpoint=True
+        )
+        # Simulate credentials unpickled from an older version.
+        del cred._universe_domain_cached
+        del cred._universe_domain
+
+        copied = cred.with_target_audience("new_audience")
+        assert not copied._universe_domain_cached
+        get_universe_domain.assert_not_called()
+
+        assert cred.universe_domain == FAKE_UNIVERSE_DOMAIN
+        assert cred._universe_domain_cached
+        get_universe_domain.assert_called_once()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata.get_universe_domain",
+        autospec=True,
+    )
+    def test_universe_domain_non_metadata_mode_does_not_query_mds(
+        self, get_universe_domain
+    ):
+        cred = credentials.IDTokenCredentials(
+            request=mock.create_autospec(transport.Request, instance=True),
+            signer=mock.Mock(),
+            service_account_email=FAKE_SERVICE_ACCOUNT_EMAIL,
+            target_audience="https://audience.com",
+            use_metadata_identity_endpoint=False,
+        )
+
+        assert cred.universe_domain == "googleapis.com"
+        get_universe_domain.assert_not_called()
+
+        # Missing _universe_domain (older pickled instance) still falls back safely.
+        del cred._universe_domain
+        assert cred.universe_domain == "googleapis.com"
+        get_universe_domain.assert_not_called()
