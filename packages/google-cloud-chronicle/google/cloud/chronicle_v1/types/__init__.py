@@ -22,6 +22,12 @@ from .big_query_export import (
     ProvisionBigQueryExportRequest,
     UpdateBigQueryExportRequest,
 )
+from .curated_rule import (
+    CuratedRule,
+    CuratedRulePrecision,
+    MitreTactic,
+    MitreTechnique,
+)
 from .dashboard_chart import (
     AxisType,
     BatchGetDashboardChartsRequest,
@@ -112,12 +118,16 @@ from .data_table import (
 from .entity import (
     CreateWatchlistRequest,
     DeleteWatchlistRequest,
+    Entity,
     GetWatchlistRequest,
     ListWatchlistsRequest,
     ListWatchlistsResponse,
     UpdateWatchlistRequest,
     Watchlist,
     WatchlistUserPreferences,
+)
+from .event import (
+    Event,
 )
 from .featured_content_metadata import (
     FeaturedContentMetadata,
@@ -129,6 +139,13 @@ from .featured_content_native_dashboard import (
     InstallFeaturedContentNativeDashboardResponse,
     ListFeaturedContentNativeDashboardsRequest,
     ListFeaturedContentNativeDashboardsResponse,
+)
+from .featured_content_rule import (
+    FeaturedContentRule,
+    ListFeaturedContentRulesRequest,
+    ListFeaturedContentRulesResponse,
+    RuleEntitlement,
+    RuleSet,
 )
 from .feed import (
     AdditionalS3AccessKeySecretAuth,
@@ -391,6 +408,33 @@ from .rule_execution_error import (
     ListRuleExecutionErrorsResponse,
     RuleExecutionError,
 )
+from .search import (
+    ColumnNames,
+    ColumnSchema,
+    ColumnType,
+    DataTableExportMetadata,
+    DataTableRecord,
+    DetectionRecord,
+    EntityContextRecord,
+    EventRecord,
+    JoinRecord,
+    ListSearchedResultsRequest,
+    ListSearchedResultsResponse,
+    QueryDialect,
+    ResultRow,
+    SearchDataTableRowCell,
+    SearchedResult,
+    SearchOperationMetadata,
+    SearchRequest,
+    SearchSession,
+    SearchSessionMetadata,
+    StatsColumnData,
+    StatsRecord,
+    TableMetadata,
+)
+from .simulated_data import (
+    SimulatedDataVisibility,
+)
 
 __all__ = (
     "BigQueryExport",
@@ -400,6 +444,10 @@ __all__ = (
     "UpdateBigQueryExportRequest",
     "BigQueryExportPackage",
     "LatestExportJobState",
+    "CuratedRule",
+    "MitreTactic",
+    "MitreTechnique",
+    "CuratedRulePrecision",
     "BatchGetDashboardChartsRequest",
     "BatchGetDashboardChartsResponse",
     "Button",
@@ -481,12 +529,14 @@ __all__ = (
     "DataTableUpdateSource",
     "CreateWatchlistRequest",
     "DeleteWatchlistRequest",
+    "Entity",
     "GetWatchlistRequest",
     "ListWatchlistsRequest",
     "ListWatchlistsResponse",
     "UpdateWatchlistRequest",
     "Watchlist",
     "WatchlistUserPreferences",
+    "Event",
     "FeaturedContentMetadata",
     "FeaturedContentNativeDashboard",
     "GetFeaturedContentNativeDashboardRequest",
@@ -494,6 +544,11 @@ __all__ = (
     "InstallFeaturedContentNativeDashboardResponse",
     "ListFeaturedContentNativeDashboardsRequest",
     "ListFeaturedContentNativeDashboardsResponse",
+    "FeaturedContentRule",
+    "ListFeaturedContentRulesRequest",
+    "ListFeaturedContentRulesResponse",
+    "RuleSet",
+    "RuleEntitlement",
     "AdditionalS3AccessKeySecretAuth",
     "AmazonKinesisFirehoseSettings",
     "AmazonS3Settings",
@@ -741,4 +796,27 @@ __all__ = (
     "ListRuleExecutionErrorsRequest",
     "ListRuleExecutionErrorsResponse",
     "RuleExecutionError",
+    "ColumnNames",
+    "ColumnSchema",
+    "ColumnType",
+    "DataTableExportMetadata",
+    "DataTableRecord",
+    "DetectionRecord",
+    "EntityContextRecord",
+    "EventRecord",
+    "JoinRecord",
+    "ListSearchedResultsRequest",
+    "ListSearchedResultsResponse",
+    "ResultRow",
+    "SearchDataTableRowCell",
+    "SearchedResult",
+    "SearchOperationMetadata",
+    "SearchRequest",
+    "SearchSession",
+    "SearchSessionMetadata",
+    "StatsColumnData",
+    "StatsRecord",
+    "TableMetadata",
+    "QueryDialect",
+    "SimulatedDataVisibility",
 )
