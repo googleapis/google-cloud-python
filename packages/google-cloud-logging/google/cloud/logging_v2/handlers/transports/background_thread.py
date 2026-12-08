@@ -112,6 +112,7 @@ class _Worker(object):
         self._queue = queue.Queue(0)
         self._operational_lock = threading.Lock()
         self._stop_event = threading.Event()
+        self._dropped_on_stop = 0
         self._thread = None
 
     @property
@@ -167,12 +168,34 @@ class _Worker(object):
                 self._queue.task_done()
 
             if commit_failed and not done:
+                if self._stop_event.is_set():
+                    # stop() was requested and the API is still failing. Discard
+                    # the backlog instead of sending it with no delay.
+                    self._dropped_on_stop = self._drop_pending()
+                    break
                 sleep_generator = sleep_generator or exponential_sleep_generator(
                     _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
                 )
                 self._stop_event.wait(timeout=next(sleep_generator))
 
         _LOGGER.debug("Background thread exited gracefully.")
+
+    def _drop_pending(self):
+        """Discards queued entries, up to the stop signal queued by stop().
+
+        Returns:
+            int: The number of log entries discarded.
+        """
+        dropped = 0
+        # Bounded by the queue size when called, which already includes the
+        # terminator queued by stop(). Only this thread removes items.
+        for _ in range(self._queue.qsize()):
+            item = self._queue.get_nowait()
+            self._queue.task_done()
+            if item is _WORKER_TERMINATOR:
+                break
+            dropped += 1
+        return dropped
 
     def start(self):
         """Starts the background thread.
@@ -185,6 +208,7 @@ class _Worker(object):
                 return
 
             self._stop_event.clear()
+            self._dropped_on_stop = 0
             self._thread = threading.Thread(
                 target=self._thread_main, name=_WORKER_THREAD_NAME
             )
@@ -242,7 +266,13 @@ class _Worker(object):
         if threading.main_thread().is_alive() and self.stop(
             grace_period=self._grace_period
         ):
-            print("Sent all pending logs.", file=sys.stderr)
+            if self._dropped_on_stop:
+                print(
+                    "Failed to send %d pending logs." % (self._dropped_on_stop,),
+                    file=sys.stderr,
+                )
+            else:
+                print("Sent all pending logs.", file=sys.stderr)
         elif not self._queue.empty():
             print(
                 "Failed to send %d pending logs." % (self._queue.qsize(),),
