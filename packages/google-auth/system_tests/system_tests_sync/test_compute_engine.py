@@ -70,9 +70,17 @@ def test_refresh(http_request, token_info):
 
     info = token_info(credentials.token)
     info_scopes = _helpers.string_to_scopes(info["scope"])
-    # tokeninfo may expand userinfo.email to also include the OIDC shorthand 'email'.
-    assert set(credentials.scopes).issubset(set(info_scopes))
-    assert set(info_scopes) - set(credentials.scopes) <= {"email"}
+    # Normalize 'https://www.googleapis.com/auth/userinfo.email' to 'email'
+    # as tokeninfo may return either or both representations.
+    normalized_creds_scopes = {
+        "email" if s == "https://www.googleapis.com/auth/userinfo.email" else s
+        for s in credentials.scopes
+    }
+    normalized_info_scopes = {
+        "email" if s == "https://www.googleapis.com/auth/userinfo.email" else s
+        for s in info_scopes
+    }
+    assert normalized_creds_scopes == normalized_info_scopes
 
 
 def test_default(verify_refresh):
