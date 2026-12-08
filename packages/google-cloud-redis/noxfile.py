@@ -40,6 +40,8 @@ if _spec is not None and _spec.loader is not None:
 else:
     raise ImportError(f"Could not load nox_core from {REPO_ROOT}")
 
+nox_core.register_sessions(globals())
+
 RUFF_VERSION = nox_core.RUFF_VERSION
 
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
@@ -237,13 +239,6 @@ def format(session):
         "--line-length=88",  # Standard Black line length
         *LINT_PATHS,
     )
-
-
-@nox.session(python=DEFAULT_PYTHON_VERSION)
-def lint_setup_py(session):
-    """Verify that setup.py is valid (including RST check)."""
-    session.install("setuptools", "docutils", "pygments")
-    session.run("python", "setup.py", "check", "--restructuredtext", "--strict")
 
 
 def install_unittest_dependencies(session, *constraints):
