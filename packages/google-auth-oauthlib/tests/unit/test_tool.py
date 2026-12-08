@@ -177,6 +177,7 @@ class TestMain(object):
         assert creds.universe_domain == "example.com"
 
     def test_3pi_credentials_defaults(self, runner):
+        """Tests defaults for Third-Party Identity (3pi) credentials."""
         three_pi_creds = external_account_authorized_user.Credentials(
             token="dummy_access_token",
             refresh_token="dummy_refresh_token",
@@ -215,6 +216,7 @@ class TestMain(object):
         reason="Requires google-auth with universe_domain support",
     )
     def test_3pi_credentials_save_preserves_universe_domain(self, runner):
+        """Tests saving Third-Party Identity (3pi) creds preserves universe_domain."""
         three_pi_creds = external_account_authorized_user.Credentials(
             token="dummy_access_token",
             refresh_token="dummy_refresh_token",
