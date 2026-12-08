@@ -32,7 +32,14 @@ import google.auth.credentials
 import google.auth.transport._custom_tls_signer
 import google.auth.transport._mtls_helper
 import google.auth.transport.requests
-from google.auth import _agent_identity_utils, _helpers, crypt, environment_vars, exceptions, jwt
+from google.auth import (
+    _agent_identity_utils,
+    _helpers,
+    crypt,
+    environment_vars,
+    exceptions,
+    jwt,
+)
 from google.oauth2 import service_account
 from tests.transport import compliance
 
