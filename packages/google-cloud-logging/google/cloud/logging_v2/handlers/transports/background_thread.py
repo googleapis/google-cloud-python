@@ -130,6 +130,8 @@ class _Worker(object):
         self._dropped_on_stop = 0
         # True while the most recent commit failed.
         self._failing = False
+        # Entries dropped by enqueue() because the queue was full.
+        self._overflow_dropped = 0
         self._thread = None
 
     @property
@@ -192,6 +194,16 @@ class _Worker(object):
             for it in items:
                 self._queue.task_done()
 
+            # Reset the count before logging, so drops during the log call
+            # are kept for the next report.
+            dropped, self._overflow_dropped = self._overflow_dropped, 0
+            if dropped:
+                _LOGGER.error(
+                    "Dropped %d new log entries: the queue was full while "
+                    "writes were failing.",
+                    dropped,
+                )
+
             if commit_failed and not done:
                 if self._stop_event.is_set():
                     # stop() was requested and the API is still failing. Discard
@@ -202,10 +214,6 @@ class _Worker(object):
                     _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
                 )
                 self._stop_event.wait(timeout=next(sleep_generator))
-                if self._queue.qsize() >= self._backoff_queue_limit:
-                    _LOGGER.error(
-                        "Log queue is full; dropping new entries until writes succeed."
-                    )
 
         _LOGGER.debug("Background thread exited gracefully.")
 
@@ -239,6 +247,7 @@ class _Worker(object):
             self._stop_event.clear()
             self._dropped_on_stop = 0
             self._failing = False
+            self._overflow_dropped = 0
             self._thread = threading.Thread(
                 target=self._thread_main, name=_WORKER_THREAD_NAME
             )
@@ -335,6 +344,8 @@ class _Worker(object):
         if self._failing and self._queue.qsize() >= self._backoff_queue_limit:
             # The queue drains slowly while the worker backs off. Drop new
             # entries so it cannot grow until the process runs out of memory.
+            # The worker reports the count after its next commit attempt.
+            self._overflow_dropped += 1
             return
         # set python logger name as label if missing
         labels = kwargs.pop("labels", {})

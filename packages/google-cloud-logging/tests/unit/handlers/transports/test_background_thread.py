@@ -1156,6 +1156,8 @@ class Test_Worker(unittest.TestCase):
         dropped_messages = [line for line in logs.output if "Dropped" in line]
         self.assertEqual(len(dropped_messages), 1)
         self.assertIn("Dropped 3 new log entries", dropped_messages[0])
+        # The count starts again from zero once it has been reported.
+        self.assertEqual(worker._overflow_dropped, 0)
 
     def test_enqueue_accepts_again_after_successful_commit(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
