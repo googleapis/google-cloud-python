@@ -362,7 +362,8 @@ class Client(ClientWithProject):
     @property
     def universe_domain(self) -> str:
         """The universe domain used by the client instance."""
-        return self._universe_domain or _DEFAULT_UNIVERSE
+        # __init__ always assigns a non-empty str; base Client types it Optional[str].
+        return typing.cast(str, self._universe_domain)
 
     @property
     def default_job_creation_mode(self):
