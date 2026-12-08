@@ -230,7 +230,7 @@ class Client(google_client.ClientWithProject):
                 ],
             )
         else:
-            _validate_credentials_universe(self._universe_domain, self._credentials)
+            _validate_credentials_universe(universe_domain, self._credentials)
             user_agent = self.client_info.to_user_agent()
             channel = _helpers.make_secure_channel(
                 self._credentials, user_agent, self.host
