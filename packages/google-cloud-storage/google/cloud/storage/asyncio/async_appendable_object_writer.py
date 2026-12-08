@@ -415,17 +415,23 @@ class AsyncAppendableObjectWriter:
     async def state_lookup(self) -> int:
         """Returns the persisted_size
 
+        If an earlier ``append()`` failed, this first reconnects and resends
+        the appended bytes the server dropped.
+
         :rtype: int
         :returns: persisted size.
 
         :raises ValueError: If the stream is not open (i.e., `open()` has not
             been called).
+        :raises google.api_core.exceptions.DataLoss: If that reconnect reveals
+            the server lost bytes the writer no longer holds, or persisted part
+            of the failed ``append()``. The writer is closed.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before state_lookup().")
 
-        await self._reconnect_if_dropped()
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.stateLookup"):
+            await self._reconnect_if_dropped()
             await self.write_obj_stream.send(
                 _storage_v2.BidiWriteObjectRequest(
                     state_lookup=True,
@@ -530,16 +536,19 @@ class AsyncAppendableObjectWriter:
             await self.append(lost_bytes, retry_policy=retry_policy)
         self._raise_if_offset_lost(expected_offset)
 
-    @staticmethod
     def _remaining_retry_policy(
-        retry_policy: Optional[AsyncRetry], deadline_at: Optional[float]
+        self, retry_policy: Optional[AsyncRetry], deadline_at: Optional[float]
     ) -> AsyncRetry:
-        """The caller's retry policy, limited to the time left before deadline_at."""
-        if retry_policy is None:
-            retry_policy = AsyncRetry(predicate=_is_write_retryable)
+        """The merged retry policy, limited to the time left before deadline_at.
+
+        Like ``_merge_retry_policy()``, it retries redirects and other
+        resumable errors, so the reopen and tail replay in ``close()`` and
+        ``finalize()`` retry the same errors as the rest of the call.
+        """
+        merged = self._merge_retry_policy(retry_policy)
         if deadline_at is None:
-            return retry_policy
-        return retry_policy.with_timeout(max(0.0, deadline_at - time.monotonic()))
+            return merged
+        return merged.with_timeout(max(0.0, deadline_at - time.monotonic()))
 
     async def _drop_stream_after_failed_append(self, start_offset: int) -> None:
         """Forgets the stream after append() failed, so the next call reconnects.
@@ -568,8 +577,8 @@ class AsyncAppendableObjectWriter:
             return
         expected_offset = self.offset
         self._is_stream_open = False
-        await self.open(retry_policy=retry_policy)
         try:
+            await self.open(retry_policy=retry_policy)
             if (self.persisted_size or 0) > (expected_offset or 0):
                 raise exceptions.DataLoss(
                     f"The server persisted {self.persisted_size} bytes, more than "
@@ -579,6 +588,12 @@ class AsyncAppendableObjectWriter:
             await self._replay_lost_tail(expected_offset, retry_policy)
         except exceptions.DataLoss:
             await self._abort_stream()
+            raise
+        except BaseException:
+            # Stay dropped at the acknowledged offset, so the next call
+            # reconnects and replays the tail again instead of continuing from
+            # the lower offset a failed replay left behind.
+            await self._drop_stream_after_failed_append(expected_offset)
             raise
 
     def _raise_if_offset_lost(self, expected_offset: Optional[int]) -> None:
@@ -857,12 +872,14 @@ class AsyncAppendableObjectWriter:
 
         :raises ValueError: If the stream is not open (i.e., `open()` has not
             been called).
+        :raises google.api_core.exceptions.DataLoss: If reconnecting after a
+            failed ``append()`` reveals that the server lost appended bytes.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before simple_flush().")
 
-        await self._reconnect_if_dropped()
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.simpleFlush"):
+            await self._reconnect_if_dropped()
             await self.write_obj_stream.send(
                 _storage_v2.BidiWriteObjectRequest(
                     flush=True,
@@ -878,12 +895,14 @@ class AsyncAppendableObjectWriter:
 
         :raises ValueError: If the stream is not open (i.e., `open()` has not
             been called).
+        :raises google.api_core.exceptions.DataLoss: If reconnecting after a
+            failed ``append()`` reveals that the server lost appended bytes.
         """
         if not self._is_stream_open:
             raise ValueError("Stream is not open. Call open() before flush().")
 
-        await self._reconnect_if_dropped()
         async with self._trace_span("Storage.AsyncAppendableObjectWriter.flush"):
+            await self._reconnect_if_dropped()
             await self.write_obj_stream.send(
                 _storage_v2.BidiWriteObjectRequest(
                     flush=True,
@@ -904,6 +923,11 @@ class AsyncAppendableObjectWriter:
         retry_policy: Optional[AsyncRetry] = None,
     ) -> Union[int, _storage_v2.Object]:
         """Closes the underlying bidi-gRPC stream.
+
+        If an earlier ``append()`` failed, this first reconnects and resends
+        the appended bytes the server dropped. With ``finalize_on_close=False``
+        and nothing left to resend, it marks the writer closed without
+        reconnecting.
 
         :type finalize_on_close: bool
         :param finalize_on_close: Finalizes the Appendable Object. No more data
@@ -974,13 +998,23 @@ class AsyncAppendableObjectWriter:
             def remaining_retry_policy():
                 return self._remaining_retry_policy(caller_retry_policy, deadline_at)
 
+            if self.write_obj_stream is None and not self._tail:
+                # A failed append() dropped the stream and left nothing to
+                # replay, so don't open a new stream just to close it.
+                self._is_stream_open = False
+                return self.persisted_size
+
             attempt_count = 0
+            expected_offset = self.offset
 
             async def _do_close():
                 nonlocal attempt_count
                 attempt_count += 1
 
-                if attempt_count > 1:
+                if self.write_obj_stream is None:
+                    # Dropped by a failed append() or reconnect.
+                    await self._reconnect_if_dropped(remaining_retry_policy())
+                elif attempt_count > 1:
                     logger.info(
                         f"Re-opening the stream for close retry attempt: {attempt_count}"
                     )
@@ -994,8 +1028,6 @@ class AsyncAppendableObjectWriter:
                 return self.persisted_size
 
             try:
-                await self._reconnect_if_dropped(remaining_retry_policy())
-                expected_offset = self.offset
                 return await retry_policy(_do_close)()
             finally:
                 # Closes a stream reopened by a retry that then failed.
@@ -1077,12 +1109,16 @@ class AsyncAppendableObjectWriter:
                 return self._remaining_retry_policy(caller_retry_policy, deadline_at)
 
             attempt_count = 0
+            expected_offset = self.offset
 
             async def _do_finalize():
                 nonlocal attempt_count
                 attempt_count += 1
 
-                if attempt_count > 1:
+                if self.write_obj_stream is None:
+                    # Dropped by a failed append() or reconnect.
+                    await self._reconnect_if_dropped(remaining_retry_policy())
+                elif attempt_count > 1:
                     logger.info(
                         f"Re-opening the stream for finalize retry attempt: {attempt_count}"
                     )
@@ -1099,8 +1135,6 @@ class AsyncAppendableObjectWriter:
                 return self.object_resource
 
             try:
-                await self._reconnect_if_dropped(remaining_retry_policy())
-                expected_offset = self.offset
                 return await retry_policy(_do_finalize)()
             finally:
                 self._tail.clear()
