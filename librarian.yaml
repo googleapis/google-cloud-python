@@ -2158,7 +2158,7 @@ libraries:
       metadata_name_override: translate
       default_version: v3
   - name: google-cloud-universalledger
-    version: 0.0.0
+    version: 0.1.0
     apis:
       - path: google/cloud/universalledger/v1
     copyright_year: "2026"
