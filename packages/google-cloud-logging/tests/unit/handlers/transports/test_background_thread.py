@@ -236,6 +236,32 @@ class Test_Worker(unittest.TestCase):
         self.assertFalse(worker.is_alive)
         self.assertIsNone(worker._thread)
 
+    def test_constructor_backoff_queue_limit(self):
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        worker = self._make_one(_Logger(self.NAME))
+        self.assertEqual(
+            worker._backoff_queue_limit, background_thread._DEFAULT_BACKOFF_QUEUE_LIMIT
+        )
+
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=1)
+        self.assertEqual(worker._backoff_queue_limit, 1)
+
+        for invalid in (0, -1, None):
+            with self.assertRaises(ValueError):
+                self._make_one(_Logger(self.NAME), backoff_queue_limit=invalid)
+
+    def test_start_resets_failure_state(self):
+        worker = self._make_one(_Logger(self.NAME))
+        worker._failing = True
+        worker._overflow_dropped = 4
+
+        with self._init_atexit_mock():
+            self._start_with_thread_patch(worker)
+
+        self.assertFalse(worker._failing)
+        self.assertEqual(worker._overflow_dropped, 0)
+
     def test_start(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
 
@@ -1024,6 +1050,7 @@ class Test_Worker(unittest.TestCase):
             self._enqueue_record(worker, str(i))
 
         self.assertEqual(worker._queue.qsize(), 2)
+        self.assertEqual(worker._overflow_dropped, 3)
 
     def test_enqueue_unbounded_while_healthy(self):
         worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=2)
@@ -1032,26 +1059,103 @@ class Test_Worker(unittest.TestCase):
             self._enqueue_record(worker, str(i))
 
         self.assertEqual(worker._queue.qsize(), 5)
+        self.assertEqual(worker._overflow_dropped, 0)
 
-    def test__thread_main_logs_when_queue_full_while_failing(self):
+    def test_enqueue_drops_when_backlog_already_over_limit(self):
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=2)
+        # A backlog builds up while writes are healthy, then a commit fails.
+        for i in range(5):
+            self._enqueue_record(worker, str(i))
+        worker._failing = True
+
+        for i in range(2):
+            self._enqueue_record(worker, "late-%d" % i)
+
+        # Nothing already queued is discarded, and nothing new is admitted.
+        self.assertEqual(worker._queue.qsize(), 5)
+        self.assertEqual(worker._overflow_dropped, 2)
+
+    def test_enqueue_admits_entries_as_room_reopens_while_failing(self):
+        worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=4)
+        worker._failing = True
+        for i in range(6):
+            self._enqueue_record(worker, str(i))
+        self.assertEqual(worker._queue.qsize(), 4)
+
+        # The worker takes a batch of 2, which fails, so writes are still failing.
+        for _ in range(2):
+            worker._queue.get_nowait()
+
+        for i in range(5):
+            self._enqueue_record(worker, "late-%d" % i)
+
+        # Exactly 2 more were admitted.
+        self.assertEqual(worker._queue.qsize(), 4)
+        self.assertEqual(worker._overflow_dropped, 2 + 3)
+
+    def test_enqueue_limit_applies_again_after_success_then_failure(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
 
-        # With a limit of 3, the queue is full after the first failed batch
-        # (3 items left) and below the limit after the second (2 left).
-        worker = self._make_one(
-            _Logger(self.NAME), max_batch_size=1, backoff_queue_limit=3
-        )
-        worker._cloud_logger._batch_cls = _RaisingBatch
+        logger = _Logger(self.NAME)
+        outcomes = [None, ValueError("commit failed")]
+
+        class _SequenceBatch(_Batch):
+            def commit(self):
+                outcome = outcomes.pop(0)
+                if outcome is not None:
+                    raise outcome
+                del self.entries[:]
+
+        logger._batch_cls = _SequenceBatch
+        worker = self._make_one(logger, max_batch_size=2, backoff_queue_limit=1)
+        # Two batches: ["a", "b"] succeeds, then ["c", terminator] fails.
+        for message in ("a", "b", "c"):
+            self._enqueue_record(worker, message)
+        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+
+        worker._thread_main()
+
+        self.assertEqual(outcomes, [])
+        self.assertTrue(worker._failing)
         for i in range(3):
             self._enqueue_record(worker, str(i))
+        self.assertEqual(worker._queue.qsize(), 1)
+
+    def test__thread_main_reports_entries_dropped_by_enqueue(self):
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        logger = _Logger(self.NAME)
+        worker = self._make_one(logger, max_batch_size=1, backoff_queue_limit=1)
+        enqueue_record = self._enqueue_record
+        commits = []
+
+        class _SlowSecondBatch(_Batch):
+            def commit(self):
+                commits.append(len(self.entries))
+                if len(commits) == 1:
+                    raise ValueError("commit failed")
+                # Entries logged while this commit is in flight are dropped:
+                # the last commit failed and the queue is at its limit.
+                for i in range(3):
+                    enqueue_record(worker, "late-%d" % i)
+                del self.entries[:]
+
+        logger._batch_cls = _SlowSecondBatch
+        # Three batches: ["a"] fails, ["b"] succeeds, then the terminator.
+        for message in ("a", "b"):
+            self._enqueue_record(worker, message)
         worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
 
         with mock.patch.object(worker._stop_event, "wait"):
             with self.assertLogs(background_thread._LOGGER, "ERROR") as logs:
                 worker._thread_main()
 
-        full_messages = [line for line in logs.output if "queue is full" in line]
-        self.assertEqual(len(full_messages), 1)
+        self.assertEqual(len(commits), 2)
+        self.assertFalse(worker._failing)
+        # The drops are reported once, even though the commit then succeeded.
+        dropped_messages = [line for line in logs.output if "Dropped" in line]
+        self.assertEqual(len(dropped_messages), 1)
+        self.assertIn("Dropped 3 new log entries", dropped_messages[0])
 
     def test_enqueue_accepts_again_after_successful_commit(self):
         from google.cloud.logging_v2.handlers.transports import background_thread
