@@ -58,7 +58,7 @@ _TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%f%z"
 """Time format for timestamps used in API"""
 
 _TIME_RESTRICTION_RE = re.compile(
-    r"(?<![\w.])(?:receive)?timestamp\s*[<>=!:]", re.IGNORECASE
+    r"(?<![\w.])(?:receive)?timestamp\s*[<>=!:,]", re.IGNORECASE
 )
 """Matches a comparison on the top-level ``timestamp`` or ``receiveTimestamp``
 field, but not on fields like ``jsonPayload.timestamp`` or ``timestamp_ms``."""
