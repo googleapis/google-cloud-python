@@ -112,8 +112,13 @@ class _Worker(object):
                 so the queue drains slowly and could otherwise grow without bound.
                 While writes are failing, new entries are dropped whenever the
                 queue already holds this many. The queue is not limited while
-                writes are succeeding.
+                writes are succeeding. Must be at least 1.
+
+        Raises:
+            ValueError: If ``backoff_queue_limit`` is less than 1.
         """
+        if backoff_queue_limit is None or backoff_queue_limit < 1:
+            raise ValueError("backoff_queue_limit must be at least 1")
         self._cloud_logger = cloud_logger
         self._grace_period = grace_period
         self._max_batch_size = max_batch_size
