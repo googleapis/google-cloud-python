@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 
+import google.auth.credentials
 import google.cloud.bigquery.client
 import google.cloud.bigquery.dataset
 
@@ -39,8 +40,26 @@ def _to_pyarrow(value):
     return pyarrow.array([value])[0]
 
 
+def make_credentials(
+    *, universe_domain: str = "googleapis.com", **kwargs
+) -> mock.NonCallableMock:
+    """Create a mock Google Auth credentials instance for unit tests.
+
+    Returns an autospecced mock of :class:`google.auth.credentials.Credentials`.
+    Any ``kwargs`` are forwarded to :func:`unittest.mock.create_autospec`.
+    For a real ``Credentials`` subclass with a configurable ``universe_domain``,
+    use :func:`make_creds`.
+    """
+    return mock.create_autospec(
+        google.auth.credentials.Credentials,
+        instance=True,
+        universe_domain=universe_domain,
+        **kwargs,
+    )
+
+
 def make_client(project="PROJECT", **kw):
-    credentials = mock.Mock(spec=google.auth.credentials.Credentials)
+    credentials = make_credentials()
     return google.cloud.bigquery.client.Client(project, credentials, **kw)
 
 
