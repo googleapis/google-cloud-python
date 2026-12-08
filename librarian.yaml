@@ -735,11 +735,12 @@ libraries:
       default_version: v1
   - name: google-cloud-chronicle
     version: 0.6.4
-    comment: Generation is skipped due to https://github.com/googleapis/google-cloud-python/issues/18890
     apis:
       - path: google/cloud/chronicle/v1
-    skip_generate: true
     python:
+      opt_args_by_api:
+        google/cloud/chronicle/v1:
+          - proto-plus-deps=google.backstory
       default_version: v1
   - name: google-cloud-cloudcontrolspartner
     version: 0.6.1
