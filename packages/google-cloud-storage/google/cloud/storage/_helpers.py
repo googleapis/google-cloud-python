@@ -21,6 +21,7 @@ import base64
 import datetime
 import logging
 import os
+import re
 import secrets
 import sys
 from collections.abc import Mapping
@@ -35,6 +36,7 @@ from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as api_exceptions
 from google.api_core import universe
 from google.auth import environment_vars
+from google.auth import exceptions as auth_exceptions
 from google.cloud.exceptions import NotFound
 
 from google.cloud.storage._opentelemetry_tracing import (
@@ -161,6 +163,34 @@ def _resolve_client_universe(
         options_universe,
         os.getenv(_UNIVERSE_DOMAIN_ENV_VAR),
     ).strip()
+
+
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.auth._helpers.validate_universe_domain once minimum allowed google-auth
+# version exceeds 2.63.1.
+_UNIVERSE_DOMAIN_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def _validate_universe_domain(universe_domain: Any) -> None:
+    """Validates that ``universe_domain`` is a valid non-empty domain string.
+
+    The value is not normalized. A value with surrounding whitespace is not
+    valid.
+
+    Args:
+        universe_domain (Any): The universe domain to validate.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: (subclass of ``ValueError``) if
+            ``universe_domain`` is not a non-empty ASCII domain string
+            (dot-separated labels of letters, digits, hyphens, or underscores).
+    """
+    if not isinstance(universe_domain, str) or not _UNIVERSE_DOMAIN_RE.fullmatch(
+        universe_domain
+    ):
+        raise auth_exceptions.InvalidValue(
+            "Universe domain must be a valid non-empty domain string."
+        )
 
 
 def _validate_signing_credentials_universe_domain(client, credentials, api_endpoint):
