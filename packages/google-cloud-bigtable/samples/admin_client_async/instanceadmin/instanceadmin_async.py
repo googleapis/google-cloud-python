@@ -24,7 +24,9 @@ import argparse
 import asyncio
 
 
-async def run_instance_operations(project_id, instance_id, cluster_id):
+async def run_instance_operations(
+    project_id, instance_id, cluster_id, location_id="us-central1-f"
+):
     # [START bigtable_async_check_instance_exists]
     from google.api_core.exceptions import NotFound
 
@@ -45,12 +47,13 @@ async def run_instance_operations(project_id, instance_id, cluster_id):
 
     from google.cloud import bigtable_admin_v2
 
+    # location_id = "us-central1-f"
     async with bigtable_admin_v2.BigtableInstanceAdminAsyncClient() as client:
         project_path = client.common_project_path(project_id)
         instance_path = client.instance_path(project_id, instance_id)
 
         cluster = bigtable_admin_v2.Cluster(
-            location=client.common_location_path(project_id, "us-central1-f"),
+            location=client.common_location_path(project_id, location_id),
             serve_nodes=1,
             default_storage_type=bigtable_admin_v2.StorageType.SSD,
         )
@@ -129,12 +132,13 @@ async def delete_instance(project_id, instance_id):
     # [END bigtable_async_delete_instance]
 
 
-async def add_cluster(project_id, instance_id, cluster_id):
+async def add_cluster(project_id, instance_id, cluster_id, location_id="us-central1-b"):
     # [START bigtable_async_create_cluster]
     from google.api_core.exceptions import NotFound
 
     from google.cloud import bigtable_admin_v2
 
+    # location_id = "us-central1-b"
     async with bigtable_admin_v2.BigtableInstanceAdminAsyncClient() as client:
         instance_path = client.instance_path(project_id, instance_id)
         cluster_path = client.cluster_path(project_id, instance_id, cluster_id)
@@ -145,7 +149,7 @@ async def add_cluster(project_id, instance_id, cluster_id):
             print(cluster.name.split("/")[-1])
 
         new_cluster = bigtable_admin_v2.Cluster(
-            location=client.common_location_path(project_id, "us-central1-a"),
+            location=client.common_location_path(project_id, location_id),
             serve_nodes=1,
             default_storage_type=bigtable_admin_v2.StorageType.SSD,
         )

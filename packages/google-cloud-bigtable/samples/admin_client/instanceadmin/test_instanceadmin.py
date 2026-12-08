@@ -17,6 +17,7 @@ import uuid
 import backoff
 from google.api_core import exceptions
 
+from ...utils import FALLBACK_ZONES, run_with_zone_fallback
 from .instanceadmin import (
     add_cluster,
     delete_cluster,
@@ -32,14 +33,29 @@ NEW_CLUSTER_ID = f"cluster-add-{str(uuid.uuid4())[:8]}"
 
 def test_instance_operations(capsys):
     try:
-        run_instance_operations(PROJECT, INSTANCE_ID, CLUSTER_ID)
+        primary_zone = run_with_zone_fallback(
+            run_instance_operations,
+            FALLBACK_ZONES,
+            capsys,
+            PROJECT,
+            INSTANCE_ID,
+            CLUSTER_ID,
+        )
         out, _ = capsys.readouterr()
         assert f"Created instance: {INSTANCE_ID}" in out
         assert "Listing instances:" in out
         assert "Listing clusters..." in out
 
         backoff_503 = backoff.on_exception(backoff.expo, exceptions.ServiceUnavailable)
-        backoff_503(add_cluster)(PROJECT, INSTANCE_ID, NEW_CLUSTER_ID)
+        secondary_zones = tuple(z for z in FALLBACK_ZONES if z != primary_zone)
+        run_with_zone_fallback(
+            backoff_503(add_cluster),
+            secondary_zones,
+            capsys,
+            PROJECT,
+            INSTANCE_ID,
+            NEW_CLUSTER_ID,
+        )
         out, _ = capsys.readouterr()
         assert f"Cluster created: {NEW_CLUSTER_ID}" in out
 
