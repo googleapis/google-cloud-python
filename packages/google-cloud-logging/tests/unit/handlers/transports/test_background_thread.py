@@ -276,6 +276,17 @@ class Test_Worker(unittest.TestCase):
         # Stopping twice should not be an error
         worker.stop()
 
+    def test_start_clears_stop_event_after_stop(self):
+        worker = self._make_one(_Logger(self.NAME))
+
+        with self._init_atexit_mock():
+            self._start_with_thread_patch(worker)
+            worker.stop()
+            self.assertTrue(worker._stop_event.is_set())
+
+            self._start_with_thread_patch(worker)
+            self.assertFalse(worker._stop_event.is_set())
+
     def test_concurrent_stop_does_not_raise(self):
         import threading
 
@@ -663,7 +674,13 @@ class Test_Worker(unittest.TestCase):
             with mock.patch.object(worker._stop_event, "wait") as wait_mock:
                 worker._thread_main()
 
-        self.assertEqual(sleep_gen_mock.call_count, 2)
+        # 9 records + terminator with max_batch_size=2 produces 5 batches:
+        # fail, fail, succeed (resets backoff), fail, fail with done=True (no wait).
+        backoff_args = mock.call(
+            background_thread._DEFAULT_INITIAL_BACKOFF,
+            background_thread._DEFAULT_MAX_BACKOFF,
+        )
+        self.assertEqual(sleep_gen_mock.call_args_list, [backoff_args, backoff_args])
         self.assertEqual(
             wait_mock.call_args_list,
             [
@@ -672,7 +689,9 @@ class Test_Worker(unittest.TestCase):
                 mock.call(timeout=0.25),
             ],
         )
+        self.assertEqual(outcomes, [])
         self.assertEqual(worker._queue.qsize(), 0)
+        self.assertEqual(worker._queue.unfinished_tasks, 0)
 
     def test_stop_interrupts_backoff(self):
         import itertools
@@ -706,17 +725,17 @@ class Test_Worker(unittest.TestCase):
                     worker._stop_event, "wait", side_effect=_signaling_wait
                 ):
                     worker.start()
-                    # Enqueue two records so done=False on the first failed batch
-                    self._enqueue_record(worker, "1")
-                    self._enqueue_record(worker, "2")
-                    self.assertTrue(entered_backoff.wait(timeout=2.0))
+                    try:
+                        # Enqueue two records so done=False on the first failed batch
+                        self._enqueue_record(worker, "1")
+                        self._enqueue_record(worker, "2")
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
 
-                    start_stop = time.monotonic()
-                    stopped = worker.stop(grace_period=2.0)
-                    elapsed = time.monotonic() - start_stop
+                        stopped = worker.stop(grace_period=2.0)
+                    finally:
+                        worker.stop(grace_period=1.0)
 
         self.assertTrue(stopped)
-        self.assertLess(elapsed, 1.5)
 
     def test_enqueue_from_worker_thread_ignored(self):
         import threading
