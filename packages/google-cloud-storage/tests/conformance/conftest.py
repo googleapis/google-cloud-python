@@ -24,7 +24,7 @@ from google.cloud.exceptions import NotFound
 
 from google.cloud import storage
 
-from ._utils import start_testbench, stop_testbench
+from ._utils import pull_testbench, start_testbench, stop_testbench
 
 """Environment variable or default host for Storage testbench emulator."""
 _HOST = os.environ.get("STORAGE_EMULATOR_HOST", "http://localhost:9000")
@@ -47,12 +47,7 @@ def _running_retry_conformance(config) -> bool:
 
 
 def pytest_configure(config) -> None:
-    """Start a single shared storage-testbench container for retry conformance tests.
-
-    Under pytest-xdist, only the controller starts and stops the container;
-    workers inherit STORAGE_EMULATOR_HOST via os.environ.
-    """
-    global _TESTBENCH_CONTAINER
+    """Pull storage-testbench once in the controller before xdist workers start."""
     if getattr(config.option, "help", False) or getattr(
         config.option, "collectonly", False
     ):
@@ -64,15 +59,40 @@ def pytest_configure(config) -> None:
     if not _running_retry_conformance(config):
         return
 
-    container_name = f"storage-conformance-{uuid.uuid4().hex[:8]}"
-    http_endpoint, _ = start_testbench(container_name, host_http_port=9000)
+    pull_testbench()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _retry_conformance_testbench(request):
+    """Run an isolated storage-testbench container per pytest process / xdist worker.
+
+    Giving each xdist worker its own testbench container prevents Gunicorn
+    contention and in-memory state resets when multiple workers execute 9 MiB
+    resumable-upload retry scenarios concurrently.
+    """
+    global _TESTBENCH_CONTAINER
+    if os.environ.get("STORAGE_EMULATOR_HOST"):
+        yield
+        return
+    if not _running_retry_conformance(request.config):
+        yield
+        return
+
+    worker_input = getattr(request.config, "workerinput", None)
+    worker_id = worker_input["workerid"] if worker_input else "main"
+    container_name = f"storage-conformance-{worker_id}-{uuid.uuid4().hex[:8]}"
+    host_http_port = 0 if worker_input else 9000
+    http_endpoint, _ = start_testbench(
+        container_name, host_http_port=host_http_port, pull=False
+    )
     _TESTBENCH_CONTAINER = container_name
     atexit.register(_cleanup_testbench)
     os.environ["STORAGE_EMULATOR_HOST"] = http_endpoint
-
-
-def pytest_unconfigure(config) -> None:
-    _cleanup_testbench()
+    try:
+        yield http_endpoint
+    finally:
+        os.environ.pop("STORAGE_EMULATOR_HOST", None)
+        _cleanup_testbench()
 
 
 """Emulated project information for the storage testbench."""

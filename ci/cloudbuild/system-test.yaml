@@ -201,6 +201,9 @@ steps:
         printf '%s' "${GOOGLE_AUTH_SERVICE_ACCOUNT_JSON}" > system_tests/data/service_account.json
         printf '%s' "${GOOGLE_AUTH_AUTHORIZED_USER_JSON}" > system_tests/data/authorized_user.json
         export GOOGLE_APPLICATION_CREDENTIALS="${PWD}/system_tests/data/service_account.json"
+        # Unset Cloud Build's precise-truck-742 project overrides so google-auth system tests
+        # resolve the project associated with service_account.json (stellar-day-254222).
+        unset GOOGLE_CLOUD_PROJECT GCLOUD_PROJECT
         NOX_ARGS=(--stop-on-first-error -f system_tests/noxfile.py)
       elif [[ "${PACKAGE_NAME}" == "gapic-generator" ]]; then
         ADS_ENV_FILE=$(mktemp)
@@ -217,23 +220,36 @@ steps:
         if [[ ! -f "${GOOGLE_ADS_VIDEO_PATH}" ]]; then
           if command -v ffmpeg >/dev/null 2>&1; then
             ffmpeg -y -loglevel error -f lavfi -i testsrc=duration=8:size=1280x720:rate=30 -c:v libx264 -b:v 1M -pix_fmt yuv420p "${GOOGLE_ADS_VIDEO_PATH}"
-          else
-            python3 -c '
-      import os, struct
-      ftyp = struct.pack(">I4s4sI4s", 20, b"ftyp", b"isom", 512, b"isom")
-      pad = b"\x00" * (600 * 1024)
-      free = struct.pack(">I4s", 8 + len(pad), b"free") + pad
-      open(os.environ["GOOGLE_ADS_VIDEO_PATH"], "wb").write(ftyp + free)
-      '
           fi
+          # Ensure the MP4 is at least 2.5 MiB (> 512 KiB chunk size) so resumable
+          # upload pause/resume tests reliably observe ProgressState.UPLOADING mid-stream.
+          python3 -c '
+      import os, struct
+      path = os.environ["GOOGLE_ADS_VIDEO_PATH"]
+      min_size = 2560 * 1024
+      if os.path.exists(path):
+          with open(path, "rb") as f:
+              data = f.read()
+      else:
+          data = struct.pack(">I4s4sI4s", 20, b"ftyp", b"isom", 512, b"isom")
+      if len(data) < min_size:
+          pad_len = max(0, min_size - len(data) - 8)
+          data += struct.pack(">I4s", 8 + pad_len, b"free") + (b"\x00" * pad_len)
+          with open(path, "wb") as f:
+              f.write(data)
+      '
         fi
       fi
 
       echo "[${PACKAGE_NAME}] Starting nox ${NOX_ARGS[*]}" >&3
       "$REAL_NOX" "${NOX_ARGS[@]}" 2>&1 | python3 -u -c '
       import os, sys
+      sys.stdin.reconfigure(encoding="utf-8", errors="replace")
       prefix = f"[{sys.argv[1]}] "
-      with open(sys.argv[2], "w", buffering=1) as log_f, os.fdopen(3, "w", buffering=1, closefd=False) as live_f:
+      with (
+          open(sys.argv[2], "w", buffering=1, encoding="utf-8", errors="replace") as log_f,
+          os.fdopen(3, "w", buffering=1, closefd=False, encoding="utf-8", errors="replace") as live_f,
+      ):
           for line in sys.stdin:
               log_f.write(line)
               live_f.write(prefix + line)
@@ -347,24 +363,25 @@ substitutions:
   _NOX_SESSION: 'system-3.12'
   _PACKAGE_WEIGHTS: |
     bigquery-magics: 2
-    gapic-generator: 5
+    gapic-generator: 1
     google-auth: 5
-    google-cloud-bigquery: 8
+    google-cloud-bigquery: 13
     google-cloud-bigquery-storage: 8
-    google-cloud-bigtable: 8
+    google-cloud-bigtable: 12
     google-cloud-compute: 8
     google-cloud-datastore: 8
     google-cloud-dns: 1
     google-cloud-error-reporting: 1
-    google-cloud-firestore: 8
+    google-cloud-firestore: 3
     google-cloud-logging: 10
     google-cloud-ndb: 12
     google-cloud-pubsub: 15
     google-cloud-spanner: 17
-    google-cloud-storage: 7
+    google-cloud-storage: 11
     google-resumable-media: 1
     pandas-gbq: 12
-    sqlalchemy-bigquery: 11
+    sqlalchemy-bigquery: 14
+    sqlalchemy-spanner: 4
 
 options:
   machineType: 'E2_HIGHCPU_8'

@@ -58,6 +58,17 @@ def get_container_docker_network() -> Optional[str]:
     return None
 
 
+def pull_testbench(image: str = DEFAULT_TESTBENCH_IMAGE) -> None:
+    """Pull the storage-testbench Docker image."""
+    subprocess.run(["docker", "pull", image], check=True)
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
 def stop_testbench(container_name: str) -> None:
     """Force-remove a running storage-testbench container, ignoring errors."""
     subprocess.run(
@@ -74,14 +85,17 @@ def start_testbench(
     host_grpc_port: Optional[int] = None,
     image: str = DEFAULT_TESTBENCH_IMAGE,
     ready_timeout: float = 30.0,
+    pull: bool = True,
 ) -> Tuple[str, Optional[str]]:
     """Pull and start storage-testbench, returning (http_endpoint, grpc_endpoint).
 
     When running inside a container on a Docker network (such as Cloud Build's
     'cloudbuild' network), attaches the testbench to that same network and
-    returns container-DNS endpoints; otherwise publishes host ports on localhost.
+    returns container-DNS endpoints; otherwise publishes host ports on localhost
+    (passing ``host_http_port=0`` allocates a free ephemeral localhost port).
     """
-    subprocess.run(["docker", "pull", image], check=True)
+    if pull:
+        pull_testbench(image)
     stop_testbench(container_name)
 
     network = get_container_docker_network()
@@ -102,6 +116,8 @@ def start_testbench(
             f"{container_name}:{host_grpc_port}" if host_grpc_port is not None else None
         )
     else:
+        if host_http_port == 0:
+            host_http_port = _find_free_port()
         cmd = [
             "docker",
             "run",
