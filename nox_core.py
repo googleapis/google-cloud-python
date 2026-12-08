@@ -14,12 +14,9 @@
 #
 """Centralized nox configuration and shared helpers for google-cloud-python."""
 
-import pathlib
 from typing import Any
 
 import nox
-
-REPO_ROOT = pathlib.Path(__file__).resolve().parent
 
 ALL_PYTHON = (
     "3.10",
@@ -33,10 +30,6 @@ ALL_PYTHON = (
 DEFAULT_PYTHON_VERSION = "3.14"
 
 PREVIEW_PYTHON_VERSION = "3.15"
-
-RUFF_VERSION = "ruff==0.14.14"
-
-MYPY_CONFIG_FILE = str(REPO_ROOT / "mypy.ini")
 
 
 def _lint_setup_py(session: nox.Session) -> None:

@@ -42,7 +42,7 @@ else:
 
 nox_core.register_sessions(globals())
 
-RUFF_VERSION = nox_core.RUFF_VERSION
+RUFF_VERSION = "ruff==0.14.14"
 
 LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
@@ -56,7 +56,16 @@ DEFAULT_PYTHON_VERSION = nox_core.DEFAULT_PYTHON_VERSION
 
 PREVIEW_PYTHON_VERSION = nox_core.PREVIEW_PYTHON_VERSION
 
-MYPY_CONFIG_FILE = nox_core.MYPY_CONFIG_FILE
+# Path to the centralized mypy configuration file at the repository root.
+# Search upwards to support running nox from both monorepo packages and integration test goldens.
+MYPY_CONFIG_FILE = next(
+    (
+        str(p / "mypy.ini")
+        for p in CURRENT_DIRECTORY.parents
+        if (p / "mypy.ini").exists()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
+)
 
 if (CURRENT_DIRECTORY / "testing").exists():
     LOWER_BOUND_CONSTRAINTS_FILE = (
