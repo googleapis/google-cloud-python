@@ -27,11 +27,6 @@ def clear_stale_instances(
     prefix: Union[str, Tuple[str, ...]] = (
         "python-bigtable-tests",
         "g-c-p",
-        "ndef-",
-        "new-",
-        "dif-",
-        "dif-cmek-",
-        "ndif-",
         "admin-overlay-instance",
         "bt-samples-",
         "metric-scale-test-",

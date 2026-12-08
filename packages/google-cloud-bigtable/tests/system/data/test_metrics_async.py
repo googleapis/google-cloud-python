@@ -12,8 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import asyncio
+import inspect
 import os
 import uuid
+from contextlib import contextmanager
 
 import pytest
 from google.api_core.exceptions import Aborted, GoogleAPICallError, PermissionDenied
@@ -93,6 +95,15 @@ class _ErrorInjectorInterceptor(
         self.fail_mid_stream = False
         self.simulate_timeout = False
 
+    @contextmanager
+    def timeout_simulation(self):
+        """Enable deterministic timeout simulation for the duration of a single call."""
+        self.simulate_timeout = True
+        try:
+            yield
+        finally:
+            self.simulate_timeout = False
+
     def _make_deadline_exceeded(self):
         if CrossSync.is_async:
             return AioRpcError(StatusCode.DEADLINE_EXCEEDED, Metadata(), Metadata())
@@ -159,8 +170,17 @@ class _ErrorInjectorInterceptor(
                         if self._exc:
                             if callable(getattr(self._call, "cancel", None)):
                                 self._call.cancel()
-                            elif callable(getattr(self._call, "close", None)):
-                                self._call.close()
+                            else:
+                                if CrossSync.is_async:
+                                    if callable(getattr(self._call, "aclose", None)):
+                                        await self._call.aclose()
+                                    elif callable(getattr(self._call, "close", None)):
+                                        maybe_coro = self._call.close()
+                                        if inspect.iscoroutine(maybe_coro):
+                                            await maybe_coro
+                                else:
+                                    if callable(getattr(self._call, "close", None)):
+                                        self._call.close()
                             raise self._exc
                     return await self._call.__anext__()
 
@@ -367,9 +387,9 @@ class TestMetricsAsync(SystemTestRunner):
         """
         await temp_rows.add_row(b"row_key_1")
         handler.clear()
-        error_injector.simulate_timeout = True
-        with pytest.raises(GoogleAPICallError):
-            await table.read_rows(ReadRowsQuery(), operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                await table.read_rows(ReadRowsQuery(), operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -562,12 +582,12 @@ class TestMetricsAsync(SystemTestRunner):
         """
         await temp_rows.add_row(b"row_key_1")
         handler.clear()
-        error_injector.simulate_timeout = True
-        generator = await table.read_rows_stream(
-            ReadRowsQuery(), operation_timeout=0.05
-        )
-        with pytest.raises(GoogleAPICallError):
-            [_ async for _ in generator]
+        with error_injector.timeout_simulation():
+            generator = await table.read_rows_stream(
+                ReadRowsQuery(), operation_timeout=0.05
+            )
+            with pytest.raises(GoogleAPICallError):
+                [_ async for _ in generator]
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -792,9 +812,9 @@ class TestMetricsAsync(SystemTestRunner):
         """
         await temp_rows.add_row(b"row_key_1")
         handler.clear()
-        error_injector.simulate_timeout = True
-        with pytest.raises(GoogleAPICallError):
-            await table.read_row(b"row_key_1", operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                await table.read_row(b"row_key_1", operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -964,9 +984,9 @@ class TestMetricsAsync(SystemTestRunner):
         query1 = ReadRowsQuery(row_keys=[b"a"])
         query2 = ReadRowsQuery(row_keys=[b"b"])
         handler.clear()
-        error_injector.simulate_timeout = True
-        with pytest.raises(ShardedReadRowsExceptionGroup) as e:
-            await table.read_rows_sharded([query1, query2], operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(ShardedReadRowsExceptionGroup) as e:
+                await table.read_rows_sharded([query1, query2], operation_timeout=0.05)
         assert len(e.value.exceptions) == 2
         for sub_exc in e.value.exceptions:
             assert isinstance(sub_exc.__cause__, DeadlineExceeded)
@@ -1209,9 +1229,9 @@ class TestMetricsAsync(SystemTestRunner):
         entry = RowMutationEntry(row_key, [mutation])
 
         handler.clear()
-        error_injector.simulate_timeout = True
-        with pytest.raises(MutationsExceptionGroup):
-            await table.bulk_mutate_rows([entry], operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(MutationsExceptionGroup):
+                await table.bulk_mutate_rows([entry], operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -1434,10 +1454,12 @@ class TestMetricsAsync(SystemTestRunner):
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
         entry = RowMutationEntry(row_key, [mutation])
 
-        error_injector.simulate_timeout = True
-        with pytest.raises(MutationsExceptionGroup):
-            async with table.mutations_batcher(batch_operation_timeout=0.05) as batcher:
-                await batcher.append(entry)
+        with error_injector.timeout_simulation():
+            with pytest.raises(MutationsExceptionGroup):
+                async with table.mutations_batcher(
+                    batch_operation_timeout=0.05
+                ) as batcher:
+                    await batcher.append(entry)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -1613,9 +1635,9 @@ class TestMetricsAsync(SystemTestRunner):
         row_key = b"row_key_1"
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
 
-        error_injector.simulate_timeout = True
-        with pytest.raises(GoogleAPICallError):
-            await table.mutate_row(row_key, [mutation], operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                await table.mutate_row(row_key, [mutation], operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -1858,9 +1880,9 @@ class TestMetricsAsync(SystemTestRunner):
 
         No grpc headers expected
         """
-        error_injector.simulate_timeout = True
-        with pytest.raises(GoogleAPICallError):
-            await table.sample_row_keys(operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                await table.sample_row_keys(operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -2027,9 +2049,9 @@ class TestMetricsAsync(SystemTestRunner):
         qualifier = b"test-qualifier"
         await temp_rows.add_row(row_key, value=0, family=family, qualifier=qualifier)
         rule = IncrementRule(family, qualifier, 1)
-        error_injector.simulate_timeout = True
-        with pytest.raises(GoogleAPICallError):
-            await table.read_modify_write_row(row_key, rule, operation_timeout=0.05)
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                await table.read_modify_write_row(row_key, rule, operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -2215,14 +2237,14 @@ class TestMetricsAsync(SystemTestRunner):
         true_mutation = SetCell(
             family=TEST_FAMILY, qualifier=qualifier, new_value=true_mutation_value
         )
-        error_injector.simulate_timeout = True
-        with pytest.raises(GoogleAPICallError):
-            await table.check_and_mutate_row(
-                row_key,
-                predicate=ValueRangeFilter(0, 2),
-                true_case_mutations=true_mutation,
-                operation_timeout=0.05,
-            )
+        with error_injector.timeout_simulation():
+            with pytest.raises(GoogleAPICallError):
+                await table.check_and_mutate_row(
+                    row_key,
+                    predicate=ValueRangeFilter(0, 2),
+                    true_case_mutations=true_mutation,
+                    operation_timeout=0.05,
+                )
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
