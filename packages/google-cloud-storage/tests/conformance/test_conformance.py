@@ -969,8 +969,8 @@ def run_test_case(
 ### Run Conformance Tests for Retry Strategy ###########################################################################################
 ########################################################################################################################################
 
-# Register retry conformance tests (storage-testbench lifecycle is managed
-# once by conftest.pytest_configure / pytest_unconfigure).
+# Register retry conformance tests (each pytest process / xdist worker manages
+# its own isolated storage-testbench container via conftest._retry_conformance_testbench).
 for scenario in _CONFORMANCE_TESTS:
     id = scenario["id"]
     methods = scenario["methods"]

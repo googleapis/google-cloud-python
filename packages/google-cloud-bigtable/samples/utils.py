@@ -28,6 +28,51 @@ delete_retry = Retry(
     if_exception_type(exceptions.TooManyRequests, exceptions.ServiceUnavailable)
 )
 
+FALLBACK_ZONES = (
+    "us-central1-f",
+    "us-central1-b",
+    "us-central1-c",
+    "us-east1-b",
+    "us-west1-b",
+)
+
+
+def is_zone_stockout(exc):
+    message = str(exc).lower()
+    return "sold out" in message or "not enough servers" in message
+
+
+def run_with_zone_fallback(fn, zones, capsys, *args):
+    if not zones:
+        raise ValueError("zones must be non-empty")
+    last_exc = None
+    for zone in zones:
+        capsys.readouterr()
+        try:
+            fn(*args, location_id=zone)
+            return zone
+        except exceptions.GoogleAPICallError as exc:
+            if not is_zone_stockout(exc):
+                raise
+            last_exc = exc
+    raise last_exc
+
+
+async def run_with_zone_fallback_async(fn, zones, capsys, *args):
+    if not zones:
+        raise ValueError("zones must be non-empty")
+    last_exc = None
+    for zone in zones:
+        capsys.readouterr()
+        try:
+            await fn(*args, location_id=zone)
+            return zone
+        except exceptions.GoogleAPICallError as exc:
+            if not is_zone_stockout(exc):
+                raise
+            last_exc = exc
+    raise last_exc
+
 
 class create_table_cm:
     """
@@ -133,7 +178,12 @@ def wait_for_table(table):
         return
 
     parts = table_path.split("/")
-    if len(parts) == 6 and parts[0] == "projects":
+    if (
+        len(parts) == 6
+        and parts[0] == "projects"
+        and parts[2] == "instances"
+        and parts[4] == "tables"
+    ):
         with BigtableDataClient(project=parts[1]) as data_client:
             with data_client.get_table(parts[3], parts[5]) as data_table:
                 data_table.read_rows(ReadRowsQuery(limit=1))

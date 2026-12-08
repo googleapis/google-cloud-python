@@ -935,12 +935,11 @@ class TestBigtableDataClientAsync:
 
         async with self._make_client(project="project-id") as client:
             async with client.get_table("instance_1", "table_1") as table_1:
+                # TODO(https://github.com/googleapis/google-cloud-python/issues/19158):
+                # Wait for background registration until client._register_instance
+                # records ownership synchronously.
                 assert table_1._register_instance_future is not None
-                if not CrossSync.is_async:
-                    # TODO(https://github.com/googleapis/google-cloud-python/issues/19158):
-                    # Wait for background registration until client._register_instance
-                    # records ownership synchronously.
-                    table_1._register_instance_future.result()
+                await CrossSync.wait([table_1._register_instance_future])
                 instance_1_path = client._gapic_client.instance_path(
                     client.project, "instance_1"
                 )

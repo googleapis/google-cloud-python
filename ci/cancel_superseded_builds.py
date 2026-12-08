@@ -45,7 +45,6 @@ with a warning so cancellation checks never break CI test execution.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
 import json
 import os
 import sys
@@ -53,7 +52,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-
+from datetime import datetime
 
 METADATA_TOKEN_URL = (
     "http://metadata.google.internal/computeMetadata/v1/"
@@ -95,8 +94,12 @@ def _parse_timestamp(raw_ts: str) -> datetime:
     if "." in normalized:
         date_part, rest = normalized.split(".", 1)
         sign_idx = max(rest.find("+"), rest.find("-"))
-        frac = rest[:sign_idx][:6].ljust(6, "0")
-        tz = rest[sign_idx:]
+        if sign_idx != -1:
+            frac = rest[:sign_idx][:6].ljust(6, "0")
+            tz = rest[sign_idx:]
+        else:
+            frac = rest[:6].ljust(6, "0")
+            tz = ""
         normalized = f"{date_part}.{frac}{tz}"
     return datetime.fromisoformat(normalized)
 
@@ -202,7 +205,7 @@ def _cancel_older_builds(
             )
             try:
                 _cancel_build(project_id, location, other_id, token)
-            except urllib.error.URLError as exc:
+            except Exception as exc:
                 print(
                     f"[cancel-superseded] Warning: failed to cancel {other_id}: {exc}",
                     file=sys.stderr,
@@ -282,6 +285,8 @@ def main() -> int:
         help="Polling interval in seconds for --watch mode (default: 30).",
     )
     args = parser.parse_args()
+    if args.interval < 1:
+        parser.error("--interval must be at least 1 second.")
 
     project_id = os.environ.get("PROJECT_ID", "")
     location = os.environ.get("LOCATION", "")

@@ -49,6 +49,9 @@ def run_instance_operations(
 
     :type instance_id: str
     :param instance_id: Instance of the client.
+
+    :type location_id: str
+    :param location_id: Compute Engine zone for the cluster.
     """
     client = bigtable.Client(project=project_id, admin=True)
     serve_nodes = 1
@@ -133,6 +136,9 @@ def add_cluster(project_id, instance_id, cluster_id, location_id="us-central1-b"
 
     :type cluster_id: str
     :param cluster_id: Cluster id.
+
+    :type location_id: str
+    :param location_id: Compute Engine zone for the cluster.
     """
     client = bigtable.Client(project=project_id, admin=True)
     instance = client.instance(instance_id)

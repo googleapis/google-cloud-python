@@ -24,8 +24,7 @@ steps:
       # Populate standard GCP project and CI environment variables expected by system test suites.
       - 'CI=true'
       - 'PIP_BREAK_SYSTEM_PACKAGES=1'
-      - 'UV_VENV_SEED=1'
-      - 'RUN_COMPLIANCE_TESTS=false'
+      - 'RUN_COMPLIANCE_TESTS=${_RUN_COMPLIANCE_TESTS}'
       - 'GOOGLE_CLOUD_PROJECT=${PROJECT_ID}'
       - 'GCLOUD_PROJECT=${PROJECT_ID}'
       - 'PROJECT_ID=${PROJECT_ID}'
@@ -71,6 +70,14 @@ steps:
         "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}" \
         "+refs/heads/${TARGET_BRANCH}:refs/heads/${TARGET_BRANCH}" \
         --depth=200 || true
+      # If the PR branch is >200 commits behind TARGET_BRANCH, deepen incrementally
+      # until git merge-base resolves (bounded so we never unshallow unnecessarily).
+      for _ in 1 2 3 4; do
+        if git merge-base HEAD "origin/${TARGET_BRANCH}" >/dev/null 2>&1; then
+          break
+        fi
+        git fetch --no-tags --quiet origin --deepen=200 || break
+      done
 
       # Import ci/get_package_shards.py without modifying the script on disk.
       # Filter get_packages() in memory to exclude _DISABLED_PACKAGES.
@@ -100,12 +107,17 @@ steps:
               )
           )
 
+      nox_session = os.environ.get("NOX_SESSION", "")
+      compliance_only = nox_session.startswith("compliance")
+
       original_get_packages = get_package_shards.get_packages
       def filtered_get_packages(*args, **kwargs):
           filtered_packages = {}
           for package_name, package_paths in original_get_packages(
               handwritten_only=False
           ).items():
+              if compliance_only and not package_name.startswith("sqlalchemy-"):
+                  continue
               # Keep only packages/ paths with system tests that are NOT in disabled_packages
               kept_paths = [
                   path
@@ -132,9 +144,6 @@ steps:
         echo "No packages assigned to shard ${SHARD_INDEX}. Exiting 0."
         exit 0
       fi
-
-      # Install uv so nox sessions use fast cached wheel installation instead of slow virtualenv + pip.
-      python3 -m pip install --quiet uv || true
 
       # Create runtime shims in /tmp/cloudbuild_shims so tracked repository files remain unmodified.
       mkdir -p /tmp/cloudbuild_shims
@@ -188,7 +197,12 @@ steps:
       #!/usr/bin/env bash
       PACKAGE_NAME=$(basename "$PWD")
       REAL_NOX=$(which -a nox | grep -v '/tmp/cloudbuild_shims' | head -n 1)
+      if [[ -z "${REAL_NOX}" ]]; then
+        echo "[${PACKAGE_NAME}] Error: real nox executable not found on PATH." >&2
+        exit 1
+      fi
       TEMP_LOG_FILE=$(mktemp)
+      trap 'rm -f "${TEMP_LOG_FILE}"' EXIT
       START_TIME=$(date +%s)
       NOX_ARGS=("$@")
 
@@ -198,6 +212,7 @@ steps:
         export GCLOUD_PROJECT="${FIRESTORE_PROJECT_ID}"
       elif [[ "${PACKAGE_NAME}" == "google-auth" ]]; then
         mkdir -p system_tests/data
+        trap 'rm -f system_tests/data/service_account.json system_tests/data/authorized_user.json "${TEMP_LOG_FILE}"' EXIT
         printf '%s' "${GOOGLE_AUTH_SERVICE_ACCOUNT_JSON}" > system_tests/data/service_account.json
         printf '%s' "${GOOGLE_AUTH_AUTHORIZED_USER_JSON}" > system_tests/data/authorized_user.json
         export GOOGLE_APPLICATION_CREDENTIALS="${PWD}/system_tests/data/service_account.json"
@@ -292,11 +307,16 @@ steps:
       fi
 
       # Emit failure details to stdout (captured by run_conditional_tests.sh) only when tests fail
-      # so passing runs do not print their logs a second time.
+      # so passing runs do not print their logs a second time. Fall back to the tail of the log
+      # when failures happen outside pytest's FAILURES/ERRORS sections (e.g. pip/import errors).
       if [[ ${EXIT_CODE} -ne 0 ]]; then
-        sed -n '/=== FAILURES ===/,$p' "${TEMP_LOG_FILE}"
+        FAILURE_SNIPPET=$(sed -n '/=== ERRORS ===\|=== FAILURES ===/,$p' "${TEMP_LOG_FILE}")
+        if [[ -n "${FAILURE_SNIPPET}" ]]; then
+          printf '%s\n' "${FAILURE_SNIPPET}"
+        else
+          tail -n 100 "${TEMP_LOG_FILE}"
+        fi
       fi
-      rm -f "${TEMP_LOG_FILE}"
       exit ${EXIT_CODE}
       EOF
       chmod +x /tmp/cloudbuild_shims/nox
@@ -360,6 +380,7 @@ substitutions:
   _TEST_ALL_PACKAGES: 'false'
   _DISABLED_PACKAGES: ''
   _FIRESTORE_PROJECT_ID: ''
+  _RUN_COMPLIANCE_TESTS: 'false'
   _NOX_SESSION: 'system-3.12'
   _PACKAGE_WEIGHTS: |
     bigquery-magics: 2
@@ -367,7 +388,7 @@ substitutions:
     google-auth: 5
     google-cloud-bigquery: 13
     google-cloud-bigquery-storage: 8
-    google-cloud-bigtable: 12
+    google-cloud-bigtable: 8
     google-cloud-compute: 8
     google-cloud-datastore: 8
     google-cloud-dns: 1

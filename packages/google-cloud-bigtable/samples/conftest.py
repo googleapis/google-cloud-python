@@ -27,6 +27,8 @@ from google.cloud.bigtable.data._async import client as async_client
 from google.cloud.bigtable.data._sync_autogen import client as sync_client
 from tests.system.utils import clear_stale_instances
 
+from .utils import FALLBACK_ZONES, is_zone_stockout
+
 _CREATED_INSTANCE_NAME: Optional[str] = None
 
 
@@ -111,12 +113,8 @@ def pytest_configure(config) -> None:
     signal.signal(signal.SIGTERM, _sigterm_handler)
 
     print(f"\nCreating temporary sample test instance: {instance_name}")
-    fallback_zones = (
-        "us-central1-b",
-        "us-central1-c",
-        "us-central1-f",
-        "us-east1-b",
-        "us-west1-b",
+    fallback_zones = ("us-central1-b",) + tuple(
+        z for z in FALLBACK_ZONES if z != "us-central1-b"
     )
     try:
         last_exc = None
@@ -141,8 +139,7 @@ def pytest_configure(config) -> None:
                 last_exc = None
                 break
             except exceptions.GoogleAPICallError as exc:
-                message = str(exc).lower()
-                if "sold out" not in message and "not enough servers" not in message:
+                if not is_zone_stockout(exc):
                     raise
                 print(
                     f"Zone {zone} temporarily sold out for {instance_id}, trying next zone..."

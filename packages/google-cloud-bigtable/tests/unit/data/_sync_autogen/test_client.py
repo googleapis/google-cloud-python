@@ -788,7 +788,7 @@ class TestBigtableDataClient:
         with self._make_client(project="project-id") as client:
             with client.get_table("instance_1", "table_1") as table_1:
                 assert table_1._register_instance_future is not None
-                table_1._register_instance_future.result()
+                CrossSync._Sync_Impl.wait([table_1._register_instance_future])
                 instance_1_path = client._gapic_client.instance_path(
                     client.project, "instance_1"
                 )

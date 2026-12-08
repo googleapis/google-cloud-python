@@ -46,6 +46,7 @@ def run_instance_operations(
 
     from google.cloud import bigtable_admin_v2
 
+    # location_id = "us-central1-f"
     client = bigtable_admin_v2.BigtableInstanceAdminClient()
     project_path = client.common_project_path(project_id)
     instance_path = client.instance_path(project_id, instance_id)
@@ -136,6 +137,7 @@ def add_cluster(project_id, instance_id, cluster_id, location_id="us-central1-b"
 
     from google.cloud import bigtable_admin_v2
 
+    # location_id = "us-central1-b"
     client = bigtable_admin_v2.BigtableInstanceAdminClient()
     instance_path = client.instance_path(project_id, instance_id)
     cluster_path = client.cluster_path(project_id, instance_id, cluster_id)

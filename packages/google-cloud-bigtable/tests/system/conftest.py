@@ -46,5 +46,6 @@ def pytest_configure(config) -> None:
     if project_id:
         from utils import clear_stale_instances
 
-        # Purge leaked test instances older than 1 hour before allocating nodes.
-        clear_stale_instances(project_id, older_than_days=1 / 24, max_deletions=100)
+        # Purge leaked test instances older than 4 hours before allocating nodes
+        # (long enough to never interfere with concurrent CI or manual test runs).
+        clear_stale_instances(project_id, older_than_days=4 / 24, max_deletions=100)

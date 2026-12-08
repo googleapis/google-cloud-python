@@ -63,10 +63,16 @@ def pull_testbench(image: str = DEFAULT_TESTBENCH_IMAGE) -> None:
     subprocess.run(["docker", "pull", image], check=True)
 
 
-def _find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def _get_published_http_port(container_name: str) -> int:
+    result = subprocess.run(
+        ["docker", "port", container_name, "9000/tcp"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    first_line = result.stdout.strip().splitlines()[0]
+    return int(first_line.rsplit(":", 1)[-1])
 
 
 def stop_testbench(container_name: str) -> None:
@@ -92,7 +98,7 @@ def start_testbench(
     When running inside a container on a Docker network (such as Cloud Build's
     'cloudbuild' network), attaches the testbench to that same network and
     returns container-DNS endpoints; otherwise publishes host ports on localhost
-    (passing ``host_http_port=0`` allocates a free ephemeral localhost port).
+    (passing ``host_http_port=0`` lets Docker allocate an ephemeral localhost port).
     """
     if pull:
         pull_testbench(image)
@@ -116,8 +122,9 @@ def start_testbench(
             f"{container_name}:{host_grpc_port}" if host_grpc_port is not None else None
         )
     else:
-        if host_http_port == 0:
-            host_http_port = _find_free_port()
+        port_binding = (
+            "127.0.0.1::9000" if host_http_port == 0 else f"{host_http_port}:9000"
+        )
         cmd = [
             "docker",
             "run",
@@ -126,7 +133,7 @@ def start_testbench(
             "--name",
             container_name,
             "-p",
-            f"{host_http_port}:9000",
+            port_binding,
         ]
         if host_grpc_port is not None:
             cmd.extend(["-p", f"{host_grpc_port}:{host_grpc_port}"])
@@ -137,6 +144,9 @@ def start_testbench(
         )
 
     subprocess.run(cmd, check=True)
+    if not network and host_http_port == 0:
+        published_port = _get_published_http_port(container_name)
+        http_endpoint = f"http://localhost:{published_port}"
 
     deadline = time.time() + ready_timeout
     last_err = None

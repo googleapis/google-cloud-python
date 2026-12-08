@@ -17,6 +17,7 @@ import uuid
 import backoff
 from google.api_core import exceptions
 
+from ...utils import FALLBACK_ZONES, run_with_zone_fallback
 from .instanceadmin import (
     add_cluster,
     delete_cluster,
@@ -28,37 +29,11 @@ PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
 INSTANCE_ID = f"instance-admin-{str(uuid.uuid4())[:8]}"
 CLUSTER_ID = f"cluster-admin-{str(uuid.uuid4())[:8]}"
 NEW_CLUSTER_ID = f"cluster-add-{str(uuid.uuid4())[:8]}"
-FALLBACK_ZONES = (
-    "us-central1-f",
-    "us-central1-b",
-    "us-central1-c",
-    "us-east1-b",
-    "us-west1-b",
-)
-
-
-def _is_zone_stockout(exc):
-    message = str(exc).lower()
-    return "sold out" in message or "not enough servers" in message
-
-
-def _run_with_zone_fallback(fn, zones, capsys, *args):
-    last_exc = None
-    for zone in zones:
-        capsys.readouterr()
-        try:
-            fn(*args, location_id=zone)
-            return zone
-        except exceptions.GoogleAPICallError as exc:
-            if not _is_zone_stockout(exc):
-                raise
-            last_exc = exc
-    raise last_exc
 
 
 def test_instance_operations(capsys):
     try:
-        primary_zone = _run_with_zone_fallback(
+        primary_zone = run_with_zone_fallback(
             run_instance_operations,
             FALLBACK_ZONES,
             capsys,
@@ -73,7 +48,7 @@ def test_instance_operations(capsys):
 
         backoff_503 = backoff.on_exception(backoff.expo, exceptions.ServiceUnavailable)
         secondary_zones = tuple(z for z in FALLBACK_ZONES if z != primary_zone)
-        _run_with_zone_fallback(
+        run_with_zone_fallback(
             backoff_503(add_cluster),
             secondary_zones,
             capsys,

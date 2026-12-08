@@ -52,6 +52,9 @@ async def cleanup_bucket(transport):
 
 def _get_authorized_transport():
     credentials, project_id = default_async(scopes=(utils.GCS_RW_SCOPE,))
+    # On GCE/Cloud Build, default_async() falls back to sync compute_engine.Credentials
+    # whose before_request() is not a coroutine. Wrap a refreshed access token in async
+    # credentials for this short-lived module fixture.
     if not inspect.iscoroutinefunction(credentials.before_request):
         import google.auth
         import google.auth.transport.requests

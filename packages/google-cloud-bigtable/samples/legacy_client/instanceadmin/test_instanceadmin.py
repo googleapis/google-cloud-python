@@ -23,6 +23,7 @@ from google.api_core import exceptions
 
 from google.cloud import bigtable
 
+from ...utils import FALLBACK_ZONES, run_with_zone_fallback
 from . import instanceadmin
 
 PROJECT = os.environ["GOOGLE_CLOUD_PROJECT"]
@@ -33,32 +34,6 @@ ID_RANGE = 1000
 INSTANCE = INSTANCE_ID_FORMAT.format(random.randrange(ID_RANGE), int(time.time()))
 CLUSTER1 = CLUSTER_ID_FORMAT.format(random.randrange(ID_RANGE))
 CLUSTER2 = CLUSTER_ID_FORMAT.format(random.randrange(ID_RANGE))
-FALLBACK_ZONES = (
-    "us-central1-f",
-    "us-central1-b",
-    "us-central1-c",
-    "us-east1-b",
-    "us-west1-b",
-)
-
-
-def _is_zone_stockout(exc):
-    message = str(exc).lower()
-    return "sold out" in message or "not enough servers" in message
-
-
-def _run_with_zone_fallback(fn, zones, capsys, *args):
-    last_exc = None
-    for zone in zones:
-        capsys.readouterr()
-        try:
-            fn(*args, location_id=zone)
-            return zone
-        except exceptions.GoogleAPICallError as exc:
-            if not _is_zone_stockout(exc):
-                raise
-            last_exc = exc
-    raise last_exc
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -99,7 +74,7 @@ def dispose_of():
 def test_run_instance_operations(capsys, dispose_of):
     dispose_of(INSTANCE)
 
-    primary_zone = _run_with_zone_fallback(
+    primary_zone = run_with_zone_fallback(
         instanceadmin.run_instance_operations,
         FALLBACK_ZONES,
         capsys,
@@ -145,7 +120,7 @@ def test_delete_instance(capsys, dispose_of):
         assert f"Instance {INSTANCE} does not exist" in out
 
         # Ok, create it then
-        _run_with_zone_fallback(
+        run_with_zone_fallback(
             instanceadmin.run_instance_operations,
             FALLBACK_ZONES,
             capsys,
@@ -177,7 +152,7 @@ def test_add_and_delete_cluster(capsys, dispose_of):
         assert f"Instance {INSTANCE} does not exist" in out
 
         # Get the instance created
-        primary_zone = _run_with_zone_fallback(
+        primary_zone = run_with_zone_fallback(
             instanceadmin.run_instance_operations,
             FALLBACK_ZONES,
             capsys,
@@ -196,7 +171,7 @@ def test_add_and_delete_cluster(capsys, dispose_of):
     backoff_503 = backoff.on_exception(backoff.expo, exceptions.ServiceUnavailable)
 
     secondary_zones = tuple(z for z in FALLBACK_ZONES if z != primary_zone)
-    secondary_zone = _run_with_zone_fallback(
+    secondary_zone = run_with_zone_fallback(
         backoff_503(instanceadmin.add_cluster),
         secondary_zones,
         capsys,

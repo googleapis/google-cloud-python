@@ -27,6 +27,8 @@ def mock_credentials(*args: Any, **kwargs: Any) -> google.auth.credentials.Crede
     credentials, project_id = google.auth.default(
         ["https://www.googleapis.com/auth/cloud-platform"]
     )
+    # compute_engine.Credentials (unlike service_account.Credentials) lacks
+    # .project_id, which authenticate_service_account.py reads directly.
     if not hasattr(credentials, "project_id"):
         credentials.project_id = project_id  # type: ignore[attr-defined]
     return credentials
