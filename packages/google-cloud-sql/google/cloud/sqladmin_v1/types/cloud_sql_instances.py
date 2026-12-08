@@ -52,6 +52,8 @@ __protobuf__ = proto.module(
         "SqlInstancesSwitchoverRequest",
         "SqlInstancesResetSslConfigRequest",
         "SqlInstancesRestartRequest",
+        "SqlInstancesStartRequest",
+        "SqlInstancesStopRequest",
         "SqlInstancesRestoreBackupRequest",
         "SqlInstancesRotateServerCaRequest",
         "SqlInstancesRotateServerCertificateRequest",
@@ -98,6 +100,9 @@ __protobuf__ = proto.module(
         "PointInTimeRestoreContext",
         "BinLogCoordinates",
         "DatabaseInstance",
+        "BlueGreenDeploymentInfo",
+        "WorkloadReplayConfig",
+        "WorkloadCaptureConfig",
         "GeminiInstanceConfig",
         "ReplicationCluster",
         "AvailableDatabaseVersion",
@@ -114,8 +119,11 @@ __protobuf__ = proto.module(
         "SelectedObjects",
         "OnPremisesConfiguration",
         "ReplicaConfiguration",
+        "SqlInstancesExecuteSqlReadOnlyRequest",
         "SqlInstancesExecuteSqlRequest",
+        "ExecuteSqlReadOnlyPayload",
         "ExecuteSqlPayload",
+        "SqlInstancesExecuteSqlReadOnlyResponse",
         "SqlInstancesExecuteSqlResponse",
         "QueryResult",
         "Column",
@@ -127,6 +135,8 @@ __protobuf__ = proto.module(
         "SqlInstancesReleaseSsrsLeaseRequest",
         "SqlInstancesReleaseSsrsLeaseResponse",
         "SqlInstancesPointInTimeRestoreRequest",
+        "SqlInstancesReconcileNetworkingRequest",
+        "PscDnsReconcileNetworkingRequest",
     },
 )
 
@@ -169,6 +179,9 @@ class SqlInstanceType(proto.Enum):
             read-replica.
         READ_POOL_INSTANCE (5):
             A Cloud SQL read pool.
+        GREEN_INSTANCE (7):
+            A Cloud SQL instance acting as a Blue-Green
+            deployment target primary. (MySQL only)
     """
 
     SQL_INSTANCE_TYPE_UNSPECIFIED = 0
@@ -176,6 +189,7 @@ class SqlInstanceType(proto.Enum):
     ON_PREMISES_INSTANCE = 2
     READ_REPLICA_INSTANCE = 3
     READ_POOL_INSTANCE = 5
+    GREEN_INSTANCE = 7
 
 
 class SqlSuspensionReason(proto.Enum):
@@ -221,6 +235,8 @@ class SqlInstancesAddServerCaRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -230,6 +246,10 @@ class SqlInstancesAddServerCaRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -243,6 +263,8 @@ class SqlInstancesAddServerCertificateRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -252,6 +274,10 @@ class SqlInstancesAddServerCertificateRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -265,6 +291,8 @@ class SqlInstancesAddEntraIdCertificateRequest(proto.Message):
         project (str):
             Required. Project ID of the project that
             contains the instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -274,6 +302,10 @@ class SqlInstancesAddEntraIdCertificateRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -290,6 +322,8 @@ class SqlInstancesCloneRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.InstancesCloneRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -304,6 +338,10 @@ class SqlInstancesCloneRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="InstancesCloneRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -343,6 +381,8 @@ class SqlInstancesDeleteRequest(proto.Message):
         final_backup_description (str):
             Optional. The description of the final
             backup.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -373,6 +413,10 @@ class SqlInstancesDeleteRequest(proto.Message):
         proto.STRING,
         number=5,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=11,
+    )
 
 
 class SqlInstancesDemoteMasterRequest(proto.Message):
@@ -385,6 +429,8 @@ class SqlInstancesDemoteMasterRequest(proto.Message):
             ID of the project that contains the instance.
         body (google.cloud.sqladmin_v1.types.InstancesDemoteMasterRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -400,6 +446,10 @@ class SqlInstancesDemoteMasterRequest(proto.Message):
         number=100,
         message="InstancesDemoteMasterRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesDemoteRequest(proto.Message):
@@ -413,6 +463,8 @@ class SqlInstancesDemoteRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.InstancesDemoteRequest):
             Required. The request body.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -428,6 +480,10 @@ class SqlInstancesDemoteRequest(proto.Message):
         number=100,
         message="InstancesDemoteRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesExportRequest(proto.Message):
@@ -442,6 +498,8 @@ class SqlInstancesExportRequest(proto.Message):
             instance to be exported.
         body (google.cloud.sqladmin_v1.types.InstancesExportRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -457,6 +515,10 @@ class SqlInstancesExportRequest(proto.Message):
         number=100,
         message="InstancesExportRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
 
 
 class SqlInstancesFailoverRequest(proto.Message):
@@ -471,6 +533,8 @@ class SqlInstancesFailoverRequest(proto.Message):
             replica.
         body (google.cloud.sqladmin_v1.types.InstancesFailoverRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -486,6 +550,10 @@ class SqlInstancesFailoverRequest(proto.Message):
         number=100,
         message="InstancesFailoverRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesGetRequest(proto.Message):
@@ -498,6 +566,8 @@ class SqlInstancesGetRequest(proto.Message):
         project (str):
             Required. Project ID of the project that
             contains the instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -507,6 +577,10 @@ class SqlInstancesGetRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -522,6 +596,8 @@ class SqlInstancesImportRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.InstancesImportRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -537,6 +613,10 @@ class SqlInstancesImportRequest(proto.Message):
         number=100,
         message="InstancesImportRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesInsertRequest(proto.Message):
@@ -548,6 +628,8 @@ class SqlInstancesInsertRequest(proto.Message):
             created Cloud SQL instances should belong.
         body (google.cloud.sqladmin_v1.types.DatabaseInstance):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     project: str = proto.Field(
@@ -558,6 +640,10 @@ class SqlInstancesInsertRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="DatabaseInstance",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -588,6 +674,8 @@ class SqlInstancesListRequest(proto.Message):
         project (str):
             Project ID of the project for which to list
             Cloud SQL instances.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     filter: str = proto.Field(
@@ -606,6 +694,10 @@ class SqlInstancesListRequest(proto.Message):
         proto.STRING,
         number=4,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
 
 
 class SqlInstancesListServerCasRequest(proto.Message):
@@ -618,6 +710,8 @@ class SqlInstancesListServerCasRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -627,6 +721,10 @@ class SqlInstancesListServerCasRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -640,6 +738,8 @@ class SqlInstancesListServerCertificatesRequest(proto.Message):
         project (str):
             Required. Project ID of the project that
             contains the instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -649,6 +749,10 @@ class SqlInstancesListServerCertificatesRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -662,6 +766,8 @@ class SqlInstancesListEntraIdCertificatesRequest(proto.Message):
         project (str):
             Required. Project ID of the project that
             contains the instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -671,6 +777,10 @@ class SqlInstancesListEntraIdCertificatesRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -700,6 +810,8 @@ class SqlInstancesPatchRequest(proto.Message):
             This field is a member of `oneof`_ ``_reconcile_psc_networking_force``.
         body (google.cloud.sqladmin_v1.types.DatabaseInstance):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -725,6 +837,10 @@ class SqlInstancesPatchRequest(proto.Message):
         number=100,
         message="DatabaseInstance",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=6,
+    )
 
 
 class SqlInstancesPromoteReplicaRequest(proto.Message):
@@ -745,6 +861,8 @@ class SqlInstancesPromoteReplicaRequest(proto.Message):
             back online. If set to false or not specified,
             then the original primary instance becomes an
             independent Cloud SQL primary instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -758,6 +876,10 @@ class SqlInstancesPromoteReplicaRequest(proto.Message):
     failover: bool = proto.Field(
         proto.BOOL,
         number=3,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 
@@ -775,6 +897,8 @@ class SqlInstancesSwitchoverRequest(proto.Message):
             of all database operations. Default value is 10
             minutes and can be modified to a maximum value
             of 24 hours.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -790,6 +914,10 @@ class SqlInstancesSwitchoverRequest(proto.Message):
         number=3,
         message=duration_pb2.Duration,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
 
 
 class SqlInstancesResetSslConfigRequest(proto.Message):
@@ -804,6 +932,8 @@ class SqlInstancesResetSslConfigRequest(proto.Message):
             instance.
         mode (google.cloud.sqladmin_v1.types.SqlInstancesResetSslConfigRequest.ResetSslMode):
             Optional. Reset SSL mode to use.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     class ResetSslMode(proto.Enum):
@@ -839,6 +969,10 @@ class SqlInstancesResetSslConfigRequest(proto.Message):
         number=3,
         enum=ResetSslMode,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
 
 
 class SqlInstancesRestartRequest(proto.Message):
@@ -851,6 +985,8 @@ class SqlInstancesRestartRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance to be restarted.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -860,6 +996,70 @@ class SqlInstancesRestartRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class SqlInstancesStartRequest(proto.Message):
+    r"""Instance start request.
+
+    Attributes:
+        instance (str):
+            Required. Cloud SQL instance ID. This does
+            not include the project ID.
+        project (str):
+            Required. Project ID of the project that
+            contains the instance to be started.
+        location (str):
+            Optional. The region of the Cloud SQL instance, for example
+            ``us-central1``. If omitted, the region is determined from
+            the instance.
+    """
+
+    instance: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    project: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class SqlInstancesStopRequest(proto.Message):
+    r"""Instance stop request.
+
+    Attributes:
+        instance (str):
+            Required. Cloud SQL instance ID. This does
+            not include the project ID.
+        project (str):
+            Required. Project ID of the project that
+            contains the instance to be stopped.
+        location (str):
+            Optional. The region of the Cloud SQL instance, for example
+            ``us-central1``. If omitted, the region is determined from
+            the instance.
+    """
+
+    instance: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    project: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -875,6 +1075,8 @@ class SqlInstancesRestoreBackupRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.InstancesRestoreBackupRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -890,6 +1092,10 @@ class SqlInstancesRestoreBackupRequest(proto.Message):
         number=100,
         message="InstancesRestoreBackupRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesRotateServerCaRequest(proto.Message):
@@ -904,6 +1110,8 @@ class SqlInstancesRotateServerCaRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.InstancesRotateServerCaRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -918,6 +1126,10 @@ class SqlInstancesRotateServerCaRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="InstancesRotateServerCaRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -934,6 +1146,8 @@ class SqlInstancesRotateServerCertificateRequest(proto.Message):
         body (google.cloud.sqladmin_v1.types.InstancesRotateServerCertificateRequest):
             Optional. Rotate server certificate request
             body.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -948,6 +1162,10 @@ class SqlInstancesRotateServerCertificateRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="InstancesRotateServerCertificateRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -964,6 +1182,8 @@ class SqlInstancesRotateEntraIdCertificateRequest(proto.Message):
         body (google.cloud.sqladmin_v1.types.InstancesRotateEntraIdCertificateRequest):
             Optional. Rotate Entra ID certificate request
             body.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -979,6 +1199,10 @@ class SqlInstancesRotateEntraIdCertificateRequest(proto.Message):
         number=100,
         message="InstancesRotateEntraIdCertificateRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesStartReplicaRequest(proto.Message):
@@ -990,6 +1214,8 @@ class SqlInstancesStartReplicaRequest(proto.Message):
         project (str):
             ID of the project that contains the read
             replica.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -999,6 +1225,10 @@ class SqlInstancesStartReplicaRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -1011,6 +1241,8 @@ class SqlInstancesStopReplicaRequest(proto.Message):
         project (str):
             ID of the project that contains the read
             replica.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1020,6 +1252,10 @@ class SqlInstancesStopReplicaRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -1034,6 +1270,8 @@ class SqlInstancesTruncateLogRequest(proto.Message):
             Project ID of the Cloud SQL project.
         body (google.cloud.sqladmin_v1.types.InstancesTruncateLogRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1049,6 +1287,10 @@ class SqlInstancesTruncateLogRequest(proto.Message):
         number=100,
         message="InstancesTruncateLogRequest",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesPerformDiskShrinkRequest(proto.Message):
@@ -1063,6 +1305,8 @@ class SqlInstancesPerformDiskShrinkRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.PerformDiskShrinkContext):
             Perform disk shrink context.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1078,6 +1322,10 @@ class SqlInstancesPerformDiskShrinkRequest(proto.Message):
         number=100,
         message=cloud_sql_resources.PerformDiskShrinkContext,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesUpdateRequest(proto.Message):
@@ -1092,6 +1340,8 @@ class SqlInstancesUpdateRequest(proto.Message):
             instance.
         body (google.cloud.sqladmin_v1.types.DatabaseInstance):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1107,6 +1357,10 @@ class SqlInstancesUpdateRequest(proto.Message):
         number=100,
         message="DatabaseInstance",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
 
 
 class SqlInstancesRescheduleMaintenanceRequest(proto.Message):
@@ -1120,6 +1374,8 @@ class SqlInstancesRescheduleMaintenanceRequest(proto.Message):
             ID of the project that contains the instance.
         body (google.cloud.sqladmin_v1.types.SqlInstancesRescheduleMaintenanceRequestBody):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1135,6 +1391,10 @@ class SqlInstancesRescheduleMaintenanceRequest(proto.Message):
         number=100,
         message="SqlInstancesRescheduleMaintenanceRequestBody",
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
 
 
 class SqlInstancesReencryptRequest(proto.Message):
@@ -1148,6 +1408,8 @@ class SqlInstancesReencryptRequest(proto.Message):
             ID of the project that contains the instance.
         body (google.cloud.sqladmin_v1.types.InstancesReencryptRequest):
             Reencrypt body that users request
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1162,6 +1424,10 @@ class SqlInstancesReencryptRequest(proto.Message):
         proto.MESSAGE,
         number=3,
         message="InstancesReencryptRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 
@@ -1257,6 +1523,8 @@ class SqlInstancesGetDiskShrinkConfigRequest(proto.Message):
         project (str):
             Project ID of the project that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1266,6 +1534,10 @@ class SqlInstancesGetDiskShrinkConfigRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -1305,6 +1577,8 @@ class SqlInstancesVerifyExternalSyncSettingsRequest(proto.Message):
             Optional. Migrate only the specified objects
             from the source instance. If this field is
             empty, then migrate all objects.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     class ExternalSyncMode(proto.Enum):
@@ -1388,6 +1662,10 @@ class SqlInstancesVerifyExternalSyncSettingsRequest(proto.Message):
             message="ExternalSyncSelectedObject",
         )
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=10,
+    )
 
 
 class SqlInstancesStartExternalSyncRequest(proto.Message):
@@ -1424,6 +1702,8 @@ class SqlInstancesStartExternalSyncRequest(proto.Message):
             the proposed selected_objects. If this field is not set and
             there are both overlapping and additional databases
             proposed, an error will be returned.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1467,6 +1747,10 @@ class SqlInstancesStartExternalSyncRequest(proto.Message):
         proto.BOOL,
         number=9,
     )
+    location: str = proto.Field(
+        proto.STRING,
+        number=10,
+    )
 
 
 class SqlInstancesResetReplicaSizeRequest(proto.Message):
@@ -1478,6 +1762,8 @@ class SqlInstancesResetReplicaSizeRequest(proto.Message):
         project (str):
             ID of the project that contains the read
             replica.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1487,6 +1773,10 @@ class SqlInstancesResetReplicaSizeRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 
@@ -1501,6 +1791,8 @@ class SqlInstancesCreateEphemeralCertRequest(proto.Message):
             Project ID of the Cloud SQL project.
         body (google.cloud.sqladmin_v1.types.SslCertsCreateEphemeralRequest):
 
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1515,6 +1807,10 @@ class SqlInstancesCreateEphemeralCertRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="SslCertsCreateEphemeralRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -1820,6 +2116,11 @@ class InstancesRestoreBackupRequest(proto.Message):
             restore_instance_settings, changes any instance settings
             stored in the backup you are restoring from. With the
             difference that these fields are cleared in the settings.
+        ignore_maintenance_version (bool):
+            Optional. If true, the restore operation
+            proceeds even if the target instance's
+            maintenance version is older than the source
+            instance's maintenance version.
     """
 
     restore_backup_context: "RestoreBackupContext" = proto.Field(
@@ -1845,6 +2146,10 @@ class InstancesRestoreBackupRequest(proto.Message):
             proto.STRING,
             number=5,
         )
+    )
+    ignore_maintenance_version: bool = proto.Field(
+        proto.BOOL,
+        number=6,
     )
 
 
@@ -1945,6 +2250,8 @@ class SqlInstancesPreCheckMajorVersionUpgradeRequest(proto.Message):
         body (google.cloud.sqladmin_v1.types.InstancesPreCheckMajorVersionUpgradeRequest):
             Required. The context for request to perform
             the pre-check major version upgrade operation.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -1959,6 +2266,10 @@ class SqlInstancesPreCheckMajorVersionUpgradeRequest(proto.Message):
         proto.MESSAGE,
         number=3,
         message="InstancesPreCheckMajorVersionUpgradeRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 
@@ -2035,6 +2346,8 @@ class SqlInstancesGetLatestRecoveryTimeRequest(proto.Message):
             is deleted, then you must set the timestamp.
 
             This field is a member of `oneof`_ ``_source_instance_deletion_time``.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -2050,6 +2363,10 @@ class SqlInstancesGetLatestRecoveryTimeRequest(proto.Message):
         number=3,
         optional=True,
         message=timestamp_pb2.Timestamp,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=5,
     )
 
 
@@ -2565,6 +2882,12 @@ class DatabaseInstance(proto.Message):
             instance is initiated.
 
             This field is a member of `oneof`_ ``_include_replicas_for_major_version_upgrade``.
+        skip_precheck (google.protobuf.wrappers_pb2.BoolValue):
+            Optional. Input only. Determines whether the
+            precheck step is skipped during a major version
+            upgrade.
+
+            This field is a member of `oneof`_ ``_skip_precheck``.
         tags (MutableMapping[str, str]):
             Optional. Input only. Immutable. Tag keys and tag values
             that are bound to this instance. You must represent each
@@ -2590,10 +2913,32 @@ class DatabaseInstance(proto.Message):
         dns_names (MutableSequence[google.cloud.sqladmin_v1.types.DnsNameMapping]):
             Output only. The list of DNS names used by
             this instance.
+        deployment_info (google.cloud.sqladmin_v1.types.BlueGreenDeploymentInfo):
+            Output only. Deployment info for the
+            instance. This is set if the instance is
+            currently part of any blue-green setup.
+
+            This field is a member of `oneof`_ ``_deployment_info``.
         database_center_integration_enabled (google.protobuf.wrappers_pb2.BoolValue):
             Optional. If true, instance metadata is sent
             to the Database Center. If false, instance
             metadata is not sent to the Database Center.
+        database_center_integration (google.cloud.sqladmin_v1.types.DatabaseInstance.DatabaseCenterIntegration):
+            Optional. State of the Database Center
+            integration for this instance. When unspecified,
+            Database Center integration is enabled by
+            default.
+
+            This field is a member of `oneof`_ ``_database_center_integration``.
+        workload_replay_config (google.cloud.sqladmin_v1.types.WorkloadReplayConfig):
+            Output only. The workload replay
+            configuration for this instance. This field is
+            set only for workload replay instances.
+        workload_capture_config (google.cloud.sqladmin_v1.types.WorkloadCaptureConfig):
+            Output only. The workload capture
+            configuration for this instance. This field is
+            set only when an active workload capture is
+            present on the instance.
     """
 
     class SqlInstanceState(proto.Enum):
@@ -2652,6 +2997,24 @@ class DatabaseInstance(proto.Message):
         SQL_NETWORK_ARCHITECTURE_UNSPECIFIED = 0
         NEW_NETWORK_ARCHITECTURE = 1
         OLD_NETWORK_ARCHITECTURE = 2
+
+    class DatabaseCenterIntegration(proto.Enum):
+        r"""State of the integration with Database Center.
+
+        Values:
+            DATABASE_CENTER_INTEGRATION_UNSPECIFIED (0):
+                Default value. The integration state is
+                unspecified. When unspecified, Database Center
+                integration is enabled by default.
+            ENABLED (1):
+                Database Center integration is enabled.
+            DISABLED (2):
+                Database Center integration is disabled.
+        """
+
+        DATABASE_CENTER_INTEGRATION_UNSPECIFIED = 0
+        ENABLED = 1
+        DISABLED = 2
 
     class SqlFailoverReplica(proto.Message):
         r"""
@@ -3101,6 +3464,12 @@ class DatabaseInstance(proto.Message):
         optional=True,
         message=wrappers_pb2.BoolValue,
     )
+    skip_precheck: wrappers_pb2.BoolValue = proto.Field(
+        proto.MESSAGE,
+        number=77,
+        optional=True,
+        message=wrappers_pb2.BoolValue,
+    )
     tags: MutableMapping[str, str] = proto.MapField(
         proto.STRING,
         proto.STRING,
@@ -3123,10 +3492,409 @@ class DatabaseInstance(proto.Message):
             message=cloud_sql_resources.DnsNameMapping,
         )
     )
+    deployment_info: "BlueGreenDeploymentInfo" = proto.Field(
+        proto.MESSAGE,
+        number=73,
+        optional=True,
+        message="BlueGreenDeploymentInfo",
+    )
     database_center_integration_enabled: wrappers_pb2.BoolValue = proto.Field(
         proto.MESSAGE,
         number=72,
         message=wrappers_pb2.BoolValue,
+    )
+    database_center_integration: DatabaseCenterIntegration = proto.Field(
+        proto.ENUM,
+        number=76,
+        optional=True,
+        enum=DatabaseCenterIntegration,
+    )
+    workload_replay_config: "WorkloadReplayConfig" = proto.Field(
+        proto.MESSAGE,
+        number=79,
+        message="WorkloadReplayConfig",
+    )
+    workload_capture_config: "WorkloadCaptureConfig" = proto.Field(
+        proto.MESSAGE,
+        number=80,
+        message="WorkloadCaptureConfig",
+    )
+
+
+class BlueGreenDeploymentInfo(proto.Message):
+    r"""Blue-green deployment metadata for a database instance. In a
+    blue-green deployment, we maintain two environments, one of
+    which is live. This message contains details about the
+    blue-green deployment.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        deployment_id (str):
+            Output only. The resource ID of the
+            blue-green deployment.
+
+            This field is a member of `oneof`_ ``_deployment_id``.
+        source (google.cloud.sqladmin_v1.types.BlueGreenDeploymentInfo.SourceRole):
+            Output only. The source instance for the
+            Blue-Green deployment.
+
+            This field is a member of `oneof`_ ``role_details``.
+        target (google.cloud.sqladmin_v1.types.BlueGreenDeploymentInfo.TargetRole):
+            Output only. The target instance for the
+            Blue-Green deployment.
+
+            This field is a member of `oneof`_ ``role_details``.
+        state (google.cloud.sqladmin_v1.types.BlueGreenDeploymentInfo.State):
+            Output only. The current state of
+            blue-green-deployment for UI tags
+
+            This field is a member of `oneof`_ ``_state``.
+    """
+
+    class State(proto.Enum):
+        r"""The state of blue-green-deployment for UI tags
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state of the deployment is unknown.
+            PRE_SWITCHOVER (1):
+                The deployment is pre-switchover.
+            POST_SWITCHOVER (2):
+                The deployment is post-switchover.
+        """
+
+        STATE_UNSPECIFIED = 0
+        PRE_SWITCHOVER = 1
+        POST_SWITCHOVER = 2
+
+    class SourceRole(proto.Message):
+        r"""The source instance for the Blue-Green deployment.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            target_id (google.cloud.sqladmin_v1.types.InstanceReference):
+                Output only. The target instance paired with
+                this source instance in a blue-green deployment.
+
+                This field is a member of `oneof`_ ``_target_id``.
+        """
+
+        target_id: cloud_sql_resources.InstanceReference = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            optional=True,
+            message=cloud_sql_resources.InstanceReference,
+        )
+
+    class TargetRole(proto.Message):
+        r"""The target instance for the Blue-Green deployment.
+
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+        Attributes:
+            source_id (google.cloud.sqladmin_v1.types.InstanceReference):
+                Output only. The source instance paired with
+                this target instance in a blue-green deployment.
+
+                This field is a member of `oneof`_ ``_source_id``.
+        """
+
+        source_id: cloud_sql_resources.InstanceReference = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            optional=True,
+            message=cloud_sql_resources.InstanceReference,
+        )
+
+    deployment_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+        optional=True,
+    )
+    source: SourceRole = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="role_details",
+        message=SourceRole,
+    )
+    target: TargetRole = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="role_details",
+        message=TargetRole,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=4,
+        optional=True,
+        enum=State,
+    )
+
+
+class WorkloadReplayConfig(proto.Message):
+    r"""The workload replay configuration for a Cloud SQL replay
+    instance.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        workload_id (str):
+            Output only. The ID of the captured workload
+            being replayed.
+
+            This field is a member of `oneof`_ ``_workload_id``.
+        source_instance (str):
+            Output only. The name of the source instance,
+            excluding the project ID, where the workload was
+            captured.
+
+            This field is a member of `oneof`_ ``_source_instance``.
+        replay_mode (google.cloud.sqladmin_v1.types.WorkloadReplayConfig.ReplayMode):
+            Output only. The mode of the workload replay.
+
+            This field is a member of `oneof`_ ``_replay_mode``.
+        state (google.cloud.sqladmin_v1.types.WorkloadReplayConfig.State):
+            Output only. The state of the workload
+            replay.
+
+            This field is a member of `oneof`_ ``_state``.
+        start_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The start time of the workload
+            replay.
+        end_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The end time of the workload
+            replay. This field is unset while the replay is
+            running.
+    """
+
+    class ReplayMode(proto.Enum):
+        r"""The mode of workload replay.
+
+        Values:
+            REPLAY_MODE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            LIVE (1):
+                Live workload replay mode.
+            OFFLINE (2):
+                Offline (delayed) workload replay mode.
+        """
+
+        REPLAY_MODE_UNSPECIFIED = 0
+        LIVE = 1
+        OFFLINE = 2
+
+    class State(proto.Enum):
+        r"""The state of the workload replay.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            RUNNING (1):
+                Workload replay is currently running.
+            COMPLETED (2):
+                Workload replay completed successfully. Cloud
+                SQL sets this state when all captured workload
+                files finish replaying or when you explicitly
+                stop the replay.
+            FAILED (3):
+                Workload replay failed.
+            TERMINATED (4):
+                Workload replay was terminated automatically.
+                Cloud SQL sets this state when it automatically
+                stops the replay because of a conflicting
+                operation.
+        """
+
+        STATE_UNSPECIFIED = 0
+        RUNNING = 1
+        COMPLETED = 2
+        FAILED = 3
+        TERMINATED = 4
+
+    workload_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+        optional=True,
+    )
+    source_instance: str = proto.Field(
+        proto.STRING,
+        number=2,
+        optional=True,
+    )
+    replay_mode: ReplayMode = proto.Field(
+        proto.ENUM,
+        number=3,
+        optional=True,
+        enum=ReplayMode,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=4,
+        optional=True,
+        enum=State,
+    )
+    start_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=timestamp_pb2.Timestamp,
+    )
+    end_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class WorkloadCaptureConfig(proto.Message):
+    r"""The workload capture configuration for a Cloud SQL primary
+    instance.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        workload_id (str):
+            Output only. The ID of the captured workload.
+
+            This field is a member of `oneof`_ ``_workload_id``.
+        capture_mode (google.cloud.sqladmin_v1.types.WorkloadCaptureConfig.CaptureMode):
+            Output only. The mode of the workload
+            capture.
+
+            This field is a member of `oneof`_ ``_capture_mode``.
+        state (google.cloud.sqladmin_v1.types.WorkloadCaptureConfig.State):
+            Output only. The state of the workload
+            capture.
+
+            This field is a member of `oneof`_ ``_state``.
+        start_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The start time of the workload
+            capture.
+        end_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The end time of the workload
+            capture. This field is unset while the capture
+            is running.
+        replay_instance (str):
+            Output only. The name of the replay instance,
+            excluding the project ID, if live replay is
+            enabled.
+
+            This field is a member of `oneof`_ ``_replay_instance``.
+        retention_days (int):
+            Output only. The retention period in days for
+            the captured workload.
+
+            This field is a member of `oneof`_ ``_retention_days``.
+        backup_id (str):
+            Output only. The base backup ID associated
+            with the workload capture.
+
+            This field is a member of `oneof`_ ``_backup_id``.
+        max_capture_duration (google.protobuf.duration_pb2.Duration):
+            Output only. The maximum duration for this
+            workload capture.
+    """
+
+    class CaptureMode(proto.Enum):
+        r"""The mode of workload capture.
+
+        Values:
+            CAPTURE_MODE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            CAPTURE_ONLY (1):
+                Captures the workload on the primary instance
+                without live replay.
+            CAPTURE_AND_LIVE_REPLAY (2):
+                Captures the workload and simultaneously
+                replays it on a live replay instance.
+        """
+
+        CAPTURE_MODE_UNSPECIFIED = 0
+        CAPTURE_ONLY = 1
+        CAPTURE_AND_LIVE_REPLAY = 2
+
+    class State(proto.Enum):
+        r"""The state of the workload capture.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            RUNNING (1):
+                Workload capture is currently running.
+            COMPLETED (2):
+                Workload capture completed successfully.
+                Cloud SQL sets this state when you explicitly
+                stop the capture.
+            FAILED (3):
+                Workload capture failed.
+            TERMINATED (4):
+                Workload capture was terminated
+                automatically. Cloud SQL sets this state when it
+                automatically stops the capture because of a
+                conflicting operation or because the capture
+                reached its maximum duration.
+        """
+
+        STATE_UNSPECIFIED = 0
+        RUNNING = 1
+        COMPLETED = 2
+        FAILED = 3
+        TERMINATED = 4
+
+    workload_id: str = proto.Field(
+        proto.STRING,
+        number=1,
+        optional=True,
+    )
+    capture_mode: CaptureMode = proto.Field(
+        proto.ENUM,
+        number=2,
+        optional=True,
+        enum=CaptureMode,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        optional=True,
+        enum=State,
+    )
+    start_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=timestamp_pb2.Timestamp,
+    )
+    end_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=timestamp_pb2.Timestamp,
+    )
+    replay_instance: str = proto.Field(
+        proto.STRING,
+        number=6,
+        optional=True,
+    )
+    retention_days: int = proto.Field(
+        proto.INT32,
+        number=7,
+        optional=True,
+    )
+    backup_id: str = proto.Field(
+        proto.STRING,
+        number=8,
+        optional=True,
+    )
+    max_capture_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=13,
+        message=duration_pb2.Duration,
     )
 
 
@@ -3793,6 +4561,15 @@ class SqlExternalSyncSettingError(proto.Message):
                 privileges to setup DDL replication. (e.g.
                 CREATE EVENT TRIGGER, CREATE SCHEMA) for
                 PostgreSQL.
+            WRITABLE_DESTINATION_REPLICA_RECREATION_DOWNTIME (59):
+                Read replicas of the Writable Destination
+                instance will be recreated after external
+                synchronization is complete, causing downtime on
+                read replicas.
+            WRITABLE_DESTINATION_STORAGE_AUTO_INCREASE_DISABLED (60):
+                A warning that disk storage auto increase is
+                disabled on the destination instance for a
+                Writable Destination migration.
         """
 
         SQL_EXTERNAL_SYNC_SETTING_ERROR_TYPE_UNSPECIFIED = 0
@@ -3854,6 +4631,8 @@ class SqlExternalSyncSettingError(proto.Message):
         PROMPT_DELETE_EXISTING = 56
         WILL_DELETE_EXISTING = 57
         PG_DDL_REPLICATION_INSUFFICIENT_PRIVILEGE = 58
+        WRITABLE_DESTINATION_REPLICA_RECREATION_DOWNTIME = 59
+        WRITABLE_DESTINATION_STORAGE_AUTO_INCREASE_DISABLED = 60
 
     kind: str = proto.Field(
         proto.STRING,
@@ -4059,8 +4838,44 @@ class ReplicaConfiguration(proto.Message):
     )
 
 
-class SqlInstancesExecuteSqlRequest(proto.Message):
+class SqlInstancesExecuteSqlReadOnlyRequest(proto.Message):
     r"""Execute SQL statements request.
+    Execute SQL statements in read-only mode request.
+
+    Attributes:
+        instance (str):
+            Required. Database instance ID. This does not
+            include the project ID.
+        project (str):
+            Required. Project ID of the project that
+            contains the instance.
+        body (google.cloud.sqladmin_v1.types.ExecuteSqlReadOnlyPayload):
+            Required. The request body.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
+    """
+
+    instance: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    project: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    body: "ExecuteSqlReadOnlyPayload" = proto.Field(
+        proto.MESSAGE,
+        number=100,
+        message="ExecuteSqlReadOnlyPayload",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class SqlInstancesExecuteSqlRequest(proto.Message):
+    r"""
 
     Attributes:
         instance (str):
@@ -4071,6 +4886,8 @@ class SqlInstancesExecuteSqlRequest(proto.Message):
             contains the instance.
         body (google.cloud.sqladmin_v1.types.ExecuteSqlPayload):
             The request body.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -4085,6 +4902,86 @@ class SqlInstancesExecuteSqlRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="ExecuteSqlPayload",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ExecuteSqlReadOnlyPayload(proto.Message):
+    r"""The request payload used to execute SQL statements in
+    read-only mode.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        user (str):
+            Optional. The name of an existing database user to connect
+            to the database. When ``auto_iam_authn`` is set to true,
+            this field is ignored and the API caller's IAM user is used.
+        sql_statement (str):
+            Required. SQL statements to run on the
+            database. It can be a single statement or a
+            sequence of statements separated by semicolons.
+        database (str):
+            Optional. Name of the database on which the
+            statement will be executed. For Postgres and SQL
+            Server it's required, for MySQL it's optional.
+        password_secret_version (str):
+            Optional. The resource name of the Secret Manager secret
+            holding the password for the user to log into the database.
+            The secret should be created using the regional endpoint
+            (for API) or from the Regional Secrets page (for UI), and
+            stored in the same region as the Cloud SQL instance. The
+            expected resource name format is
+            ``projects/{project}/locations/{location}/secrets/{secret}/versions/{secret_version}``.
+            This field is used together with the ``user`` field. The
+            secret resource name will not be stored.
+
+            This field is a member of `oneof`_ ``user_password``.
+        auto_iam_authn (bool):
+            Optional. When set to true, the API caller
+            identity associated with the request is used for
+            database authentication. The API caller must be
+            an IAM user in the database.
+
+            This field is a member of `oneof`_ ``user_password``.
+        row_limit (int):
+            Optional. The maximum number of rows returned
+            per SQL statement.
+    """
+
+    user: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    sql_statement: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    database: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    password_secret_version: str = proto.Field(
+        proto.STRING,
+        number=5,
+        oneof="user_password",
+    )
+    auto_iam_authn: bool = proto.Field(
+        proto.BOOL,
+        number=11,
+        oneof="user_password",
+    )
+    row_limit: int = proto.Field(
+        proto.INT64,
+        number=10,
     )
 
 
@@ -4109,7 +5006,8 @@ class ExecuteSqlPayload(proto.Message):
             sequence of statements separated by semicolons.
         database (str):
             Optional. Name of the database on which the
-            statement will be executed.
+            statement will be executed. For Postgres and SQL
+            Server it's required, for MySQL it's optional.
         password_secret_version (str):
             Optional. The resource name of the Secret Manager secret
             holding the password for the user to log into the database.
@@ -4204,8 +5102,55 @@ class ExecuteSqlPayload(proto.Message):
     )
 
 
-class SqlInstancesExecuteSqlResponse(proto.Message):
+class SqlInstancesExecuteSqlReadOnlyResponse(proto.Message):
     r"""Execute SQL statements response.
+    Execute SQL statements in read-only mode response.
+
+    Attributes:
+        messages (MutableSequence[google.cloud.sqladmin_v1.types.SqlInstancesExecuteSqlResponse.Message]):
+            A list of notices and warnings generated during query
+            execution. For PostgreSQL, this includes all notices and
+            warnings. For MySQL, this includes warnings generated by the
+            last executed statement. To retrieve all warnings for a
+            multi-statement query, ``SHOW WARNINGS`` must be executed
+            after each statement.
+        metadata (google.cloud.sqladmin_v1.types.Metadata):
+            The additional metadata information regarding
+            the execution of the SQL statements.
+        results (MutableSequence[google.cloud.sqladmin_v1.types.QueryResult]):
+            The list of results after executing all the
+            SQL statements.
+        status (google.rpc.status_pb2.Status):
+            Contains the error from the database if the
+            SQL execution failed.
+    """
+
+    messages: MutableSequence["SqlInstancesExecuteSqlResponse.Message"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=9,
+            message="SqlInstancesExecuteSqlResponse.Message",
+        )
+    )
+    metadata: "Metadata" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message="Metadata",
+    )
+    results: MutableSequence["QueryResult"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=7,
+        message="QueryResult",
+    )
+    status: status_pb2.Status = proto.Field(
+        proto.MESSAGE,
+        number=8,
+        message=status_pb2.Status,
+    )
+
+
+class SqlInstancesExecuteSqlResponse(proto.Message):
+    r"""
 
     Attributes:
         messages (MutableSequence[google.cloud.sqladmin_v1.types.SqlInstancesExecuteSqlResponse.Message]):
@@ -4415,6 +5360,8 @@ class SqlInstancesAcquireSsrsLeaseRequest(proto.Message):
             contains the instance (Example: project-id).
         body (google.cloud.sqladmin_v1.types.InstancesAcquireSsrsLeaseRequest):
             Required. The request body.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -4429,6 +5376,10 @@ class SqlInstancesAcquireSsrsLeaseRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="InstancesAcquireSsrsLeaseRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -4459,6 +5410,8 @@ class SqlInstancesReleaseSsrsLeaseRequest(proto.Message):
         project (str):
             Required. The project ID that contains the
             instance.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
     """
 
     instance: str = proto.Field(
@@ -4468,6 +5421,10 @@ class SqlInstancesReleaseSsrsLeaseRequest(proto.Message):
     project: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=3,
     )
 
 
@@ -4508,6 +5465,82 @@ class SqlInstancesPointInTimeRestoreRequest(proto.Message):
         proto.MESSAGE,
         number=100,
         message="PointInTimeRestoreContext",
+    )
+
+
+class SqlInstancesReconcileNetworkingRequest(proto.Message):
+    r"""Request message for SqlInstancesService.ReconcileNetworking.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        instance (str):
+            Required. Cloud SQL instance ID.
+        project (str):
+            Required. Project ID of the project that
+            contains the instance.
+        psc_dns (google.cloud.sqladmin_v1.types.PscDnsReconcileNetworkingRequest):
+            Request to recreate Private Service Connect
+            DNS write endpoints and reconcile Private
+            Service Connect connectivity infrastructure for
+            the instance.
+
+            This field is a member of `oneof`_ ``reconcile_data``.
+        location (str):
+            Optional. Region of the Cloud SQL instance.
+    """
+
+    instance: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    project: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    psc_dns: "PscDnsReconcileNetworkingRequest" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="reconcile_data",
+        message="PscDnsReconcileNetworkingRequest",
+    )
+    location: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class PscDnsReconcileNetworkingRequest(proto.Message):
+    r"""Request parameters specific to PSC DNS networking
+    reconciliation.
+
+    Attributes:
+        networks (MutableSequence[str]):
+            Optional. List of specific consumer VPC
+            networks to reconcile. They must be specified as
+            full resource names (e.g.,
+            "projects/my-consumer-project/global/networks/prod-vpc").
+            If empty, recreates Write Endpoints for all the
+            consumer networks associated with this instance.
+        force (bool):
+            Optional. Set ``true`` to force the reset and reapplication
+            of Private Service Connect connectivity infrastructure if
+            standard reconciliation does not resolve automated DNS
+            issues. This operation might cause a brief disruption in
+            network connectivity for connected VPC networks while
+            settings are reapplied. Use this option only when standard
+            reconciliation fails to resolve networking issues (for
+            example, if connectivity resources are stuck in an updating
+            or creating state).
+    """
+
+    networks: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=1,
+    )
+    force: bool = proto.Field(
+        proto.BOOL,
+        number=2,
     )
 
 

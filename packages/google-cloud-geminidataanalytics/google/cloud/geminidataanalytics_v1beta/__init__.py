@@ -37,6 +37,7 @@ __lazy_modules__ = {
     "google.cloud.geminidataanalytics_v1beta.types.data_analytics_agent",
     "google.cloud.geminidataanalytics_v1beta.types.data_chat_service",
     "google.cloud.geminidataanalytics_v1beta.types.datasource",
+    "google.cloud.geminidataanalytics_v1beta.types.usage",
 }
 
 
@@ -60,6 +61,7 @@ from .types.context import (
     Context,
     ConversationOptions,
     DatasourceOptions,
+    DynamicField,
     ExampleQuery,
     GlossaryTerm,
     LookerGoldenQuery,
@@ -76,6 +78,7 @@ from .types.conversation import (
     GetConversationRequest,
     ListConversationsRequest,
     ListConversationsResponse,
+    UpdateConversationRequest,
 )
 from .types.credentials import Credentials, OAuthCredentials
 from .types.data_agent import DataAgent
@@ -88,6 +91,11 @@ from .types.data_agent_service import (
     ListDataAgentsRequest,
     ListDataAgentsResponse,
     OperationMetadata,
+    RetrieveAgentOpsObservabilityRequest,
+    RetrieveAgentOpsObservabilityResponse,
+    SetAgentOpsObservabilityMetadata,
+    SetAgentOpsObservabilityRequest,
+    SetAgentOpsObservabilityResponse,
     UpdateDataAgentRequest,
 )
 from .types.data_analytics_agent import DataAnalyticsAgent
@@ -132,6 +140,7 @@ from .types.data_chat_service import (
 from .types.datasource import (
     AlloyDbDatabaseReference,
     AlloyDbReference,
+    BigQueryDatasetReference,
     BigQueryPropertyGraphReference,
     BigQueryTableReference,
     BigQueryTableReferences,
@@ -151,11 +160,13 @@ from .types.datasource import (
     LookerExploreReferences,
     PrivateLookerInstanceInfo,
     Schema,
+    SearchScope,
     SpannerDatabaseReference,
     SpannerReference,
     StudioDatasourceReference,
     StudioDatasourceReferences,
 )
+from .types.usage import TokenUsage
 
 __all__ = (
     "DataAgentServiceAsyncClient",
@@ -167,6 +178,7 @@ __all__ = (
     "AnalysisMessage",
     "AnalysisOptions",
     "AnalysisQuery",
+    "BigQueryDatasetReference",
     "BigQueryJob",
     "BigQueryPropertyGraphReference",
     "BigQueryRoutine",
@@ -212,6 +224,7 @@ __all__ = (
     "DatasourceReferences",
     "DeleteConversationRequest",
     "DeleteDataAgentRequest",
+    "DynamicField",
     "ErrorMessage",
     "ExampleQueries",
     "ExampleQuery",
@@ -247,10 +260,16 @@ __all__ = (
     "QueryDataResponse",
     "QueryParameter",
     "QueryParameterValues",
+    "RetrieveAgentOpsObservabilityRequest",
+    "RetrieveAgentOpsObservabilityResponse",
     "Schema",
     "SchemaMessage",
     "SchemaQuery",
     "SchemaResult",
+    "SearchScope",
+    "SetAgentOpsObservabilityMetadata",
+    "SetAgentOpsObservabilityRequest",
+    "SetAgentOpsObservabilityResponse",
     "SpannerDatabaseReference",
     "SpannerReference",
     "StorageMessage",
@@ -258,6 +277,8 @@ __all__ = (
     "StudioDatasourceReferences",
     "SystemMessage",
     "TextMessage",
+    "TokenUsage",
+    "UpdateConversationRequest",
     "UpdateDataAgentRequest",
     "UserFunctions",
     "UserMessage",

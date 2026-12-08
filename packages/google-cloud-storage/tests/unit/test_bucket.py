@@ -35,7 +35,7 @@ from google.cloud.storage.retry import (
 )
 
 
-def _create_signing_credentials():
+def _create_signing_credentials(universe_domain=None):
     import google.auth.credentials
 
     class _SigningCredentials(
@@ -43,9 +43,10 @@ def _create_signing_credentials():
     ):
         pass
 
-    credentials = mock.Mock(spec=_SigningCredentials)
+    if universe_domain is None:
+        return mock.Mock(spec=_SigningCredentials)
 
-    return credentials
+    return mock.Mock(spec=_SigningCredentials, universe_domain=universe_domain)
 
 
 class Test__blobs_page_start(unittest.TestCase):
@@ -2098,7 +2099,7 @@ class Test_Bucket(unittest.TestCase):
         cached = client._bucket_metadata_cache.get(name)
         self.assertIsNotNone(cached)
         dest_id, loc = cached
-        self.assertEqual(dest_id, f"projects/_/buckets/{name}")
+        self.assertEqual(dest_id, f"//storage.googleapis.com/projects/_/buckets/{name}")
         self.assertEqual(loc, "global")
 
     def test_reload_w_metageneration_match(self):
@@ -3277,6 +3278,42 @@ class Test_Bucket(unittest.TestCase):
         bucket = self._make_one(name=NAME)
         bucket.storage_class = STANDARD_STORAGE_CLASS
         self.assertEqual(bucket.storage_class, STANDARD_STORAGE_CLASS)
+        self.assertTrue("storageClass" in bucket._changes)
+
+    def test_storage_class_setter_STANDARD_ENTERPRISE(self):
+        from google.cloud.storage.constants import STANDARD_ENTERPRISE_STORAGE_CLASS
+
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+        self.assertIn(STANDARD_ENTERPRISE_STORAGE_CLASS, bucket.STORAGE_CLASSES)
+        bucket.storage_class = STANDARD_ENTERPRISE_STORAGE_CLASS
+        self.assertEqual(bucket.storage_class, STANDARD_ENTERPRISE_STORAGE_CLASS)
+        self.assertTrue("storageClass" in bucket._changes)
+
+    def test_storage_class_setter_STANDARD_FLEXBACKUP_ENTERPRISE(self):
+        from google.cloud.storage.constants import (
+            STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
+        )
+
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+        self.assertIn(
+            STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS, bucket.STORAGE_CLASSES
+        )
+        bucket.storage_class = STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS
+        self.assertEqual(
+            bucket.storage_class, STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS
+        )
+        self.assertTrue("storageClass" in bucket._changes)
+
+    def test_storage_class_setter_LR_STANDARD_ENTERPRISE(self):
+        from google.cloud.storage.constants import LR_STANDARD_ENTERPRISE_STORAGE_CLASS
+
+        NAME = "name"
+        bucket = self._make_one(name=NAME)
+        self.assertIn(LR_STANDARD_ENTERPRISE_STORAGE_CLASS, bucket.STORAGE_CLASSES)
+        bucket.storage_class = LR_STANDARD_ENTERPRISE_STORAGE_CLASS
+        self.assertEqual(bucket.storage_class, LR_STANDARD_ENTERPRISE_STORAGE_CLASS)
         self.assertTrue("storageClass" in bucket._changes)
 
     def test_storage_class_setter_NEARLINE(self):
@@ -4845,6 +4882,22 @@ class Test_Bucket(unittest.TestCase):
                 virtual_hosted_style=True, bucket_bound_hostname="cdn.example.com"
             )
 
+    def test_generate_signed_url_w_credentials_universe_domain_wo_client(self):
+        # A bucket without a client can sign with an explicit endpoint.
+        bucket = self._get_target_class()(None, name="bucket-name")
+        credentials = _create_signing_credentials("example.com")
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+
+        with mock.patch("google.cloud.storage.bucket.generate_signed_url_v4") as signer:
+            signed_uri = bucket.generate_signed_url(
+                expiration=expiration,
+                api_access_endpoint="https://storage.googleapis.com",
+                credentials=credentials,
+                version="v4",
+            )
+
+        self.assertEqual(signed_uri, signer.return_value)
+
     def test_ip_filter_getter_unset(self):
         """Test that ip_filter is None when not set."""
         bucket = self._make_one()
@@ -4892,6 +4945,200 @@ class Test_Bucket(unittest.TestCase):
 
         self.assertIn(_IP_FILTER_PROPERTY, bucket._changes)
         self.assertIsNone(bucket._properties.get(_IP_FILTER_PROPERTY))
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+class Test_Bucket_generate_signed_url_universe_domain:
+    """Checks of per-call signing credentials against the client's universe domain.
+
+    ``Test_Bucket`` is a ``unittest.TestCase``, which does not support
+    ``pytest.mark.parametrize``, so these tests are in their own class.
+    """
+
+    @staticmethod
+    def _make_client(universe_domain, api_endpoint=None):
+        if api_endpoint is None:
+            api_endpoint = f"https://storage.{universe_domain}"
+
+        return Test_Bucket._make_client(
+            _credentials=object(),
+            universe_domain=universe_domain,
+            api_endpoint=api_endpoint,
+        )
+
+    @staticmethod
+    def _make_target(client):
+        return Test_Bucket._get_target_class()(client, name="bucket-name")
+
+    def _generate_signed_url(
+        self,
+        version,
+        client_universe_domain="example.com",
+        credentials_universe_domain="other.example.com",
+        client_api_endpoint=None,
+        raises=False,
+        **kw,
+    ):
+        client = self._make_client(client_universe_domain, client_api_endpoint)
+        credentials = _create_signing_credentials(credentials_universe_domain)
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+        to_patch = f"google.cloud.storage.bucket.generate_signed_url_{version}"
+
+        with mock.patch(to_patch) as signer:
+            if raises:
+                with pytest.raises(ValueError, match="signing credentials"):
+                    target.generate_signed_url(
+                        expiration=expiration,
+                        credentials=credentials,
+                        version=version,
+                        **kw,
+                    )
+            else:
+                signed_uri = target.generate_signed_url(
+                    expiration=expiration,
+                    credentials=credentials,
+                    version=version,
+                    **kw,
+                )
+
+        if raises:
+            signer.assert_not_called()
+            return None
+
+        assert signed_uri == signer.return_value
+        signer.assert_called_once()
+        assert signer.call_args.args[0] is credentials
+        return signer.call_args.kwargs
+
+    @pytest.mark.parametrize(
+        "client_universe_domain, credentials_universe_domain, kw",
+        [
+            pytest.param("example.com", "other.example.com", {}, id="path_style"),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"virtual_hosted_style": True},
+                id="virtual_hosted_style",
+            ),
+            pytest.param(
+                "example.com",
+                "other.example.com",
+                {"api_access_endpoint": "https://storage.example.com"},
+                id="explicit_default_endpoint",
+            ),
+            pytest.param(
+                "googleapis.com", "example.com", {}, id="default_universe_path_style"
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"virtual_hosted_style": True},
+                id="default_universe_virtual_hosted_style",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "example.com",
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_explicit_default_endpoint",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_mismatch(
+        self, version, client_universe_domain, credentials_universe_domain, kw
+    ):
+        self._generate_signed_url(
+            version,
+            client_universe_domain=client_universe_domain,
+            credentials_universe_domain=credentials_universe_domain,
+            raises=True,
+            **kw,
+        )
+
+    def test_w_credentials_universe_domain_match(self, version):
+        kwargs = self._generate_signed_url(
+            version,
+            client_universe_domain="example.com",
+            credentials_universe_domain="example.com",
+        )
+
+        assert kwargs["api_access_endpoint"] == "https://storage.example.com"
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            # The URL does not use the default endpoint of the client.
+            pytest.param(
+                {"api_access_endpoint": "https://storage.other.example.com"},
+                id="other_api_access_endpoint",
+            ),
+            pytest.param(
+                {"api_access_endpoint": "https://storage.googleapis.com"},
+                id="default_universe_api_access_endpoint",
+            ),
+            pytest.param(
+                {"bucket_bound_hostname": "cdn.example.com"},
+                id="bucket_bound_hostname",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "https://storage.custom.example.com"},
+                id="custom_client_endpoint",
+            ),
+            pytest.param(
+                {"client_api_endpoint": "http://localhost:8080"},
+                id="local_client_endpoint",
+            ),
+            pytest.param(
+                {
+                    "client_api_endpoint": "https://storage.custom.example.com",
+                    "virtual_hosted_style": True,
+                },
+                id="custom_client_endpoint_virtual_hosted_style",
+            ),
+            # Credentials report the default universe domain when none is set.
+            pytest.param(
+                {"credentials_universe_domain": "googleapis.com"},
+                id="default_universe_credentials",
+            ),
+        ],
+    )
+    def test_w_credentials_universe_domain_not_checked(self, version, case):
+        self._generate_signed_url(version, **case)
+
+    def test_w_client_passed_for_call(self, version):
+        # The client passed for the call is the one that is compared.
+        other_client = self._make_client("other.example.com")
+
+        kwargs = self._generate_signed_url(version, client=other_client)
+
+        assert kwargs["api_access_endpoint"] == "https://storage.other.example.com"
+
+    def test_w_client_passed_for_call_and_universe_domain_mismatch(self, version):
+        other_client = self._make_client("other.example.com")
+
+        self._generate_signed_url(
+            version,
+            credentials_universe_domain="example.com",
+            client=other_client,
+            raises=True,
+        )
+
+    def test_w_non_signing_credentials(self, version):
+        import google.auth.credentials
+
+        # Credentials that cannot sign keep raising AttributeError.
+        client = self._make_client("example.com")
+        credentials = mock.Mock(
+            spec=google.auth.credentials.Credentials,
+            universe_domain="other.example.com",
+        )
+        target = self._make_target(client)
+        expiration = _NOW(_UTC) + datetime.timedelta(hours=1)
+
+        with pytest.raises(AttributeError, match="private key"):
+            target.generate_signed_url(
+                expiration=expiration, credentials=credentials, version=version
+            )
 
 
 class Test__item_to_notification(unittest.TestCase):

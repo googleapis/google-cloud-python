@@ -12,12 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from datetime import datetime, timedelta
-from threading import Lock
+from threading import Event, Lock, Thread
 from typing import Mapping
 
 import mock
 from google.api_core import gapic_v1
-from google.api_core.exceptions import Aborted, InternalServerError
+from google.api_core.exceptions import Aborted, InternalServerError, NotFound
 from google.api_core.retry import Retry
 
 from google.cloud.spanner_admin_database_v1 import Database
@@ -58,6 +58,7 @@ from tests._helpers import (
 
 TABLE_NAME = "citizens"
 COLUMNS = ["email", "first_name", "last_name", "age"]
+_DEFAULT_EXPECTED_REQUEST_OPTIONS = object()
 SQL_QUERY = """\
 SELECT first_name, last_name, age FROM citizens ORDER BY age"""
 SQL_QUERY_WITH_PARAM = """
@@ -145,6 +146,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
         session=None,
         attributes=None,
         metadata=None,
+        max_buffer_size=None,
     ):
         from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
 
@@ -157,16 +159,18 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             attributes,
             transaction=derived,
             request_id_manager=None if not session else session._database,
+            max_buffer_size=max_buffer_size,
         )
 
-    def _make_item(self, value, resume_token=b"", metadata=None):
+    def _make_item(self, value, resume_token=b"", metadata=None, last=False):
         return mock.Mock(
             value=value,
             resume_token=resume_token,
             metadata=metadata,
             precommit_token=None,
+            last=last,
             _pb=None,
-            spec=["value", "resume_token", "metadata", "precommit_token"],
+            spec=["value", "resume_token", "metadata", "precommit_token", "last"],
         )
 
     def test_iteration_w_empty_raw(self):
@@ -211,6 +215,659 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
             ],
         )
         self.assertNoSpans()
+
+    def test_restart_on_unavailable_last(self):
+        item_last = self._make_item(0, last=True)
+        trailing_item = self._make_item(1)
+
+        raw = _MockIterator(item_last, trailing_item)
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch("google.cloud.spanner_v1.snapshot._drain_stream") as mock_drain:
+            resumable = self._call_fut(derived, restart, request, session=session)
+            items = list(resumable)
+
+            mock_drain.assert_called_once_with(raw)
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0], item_last)
+
+    def test_restart_on_unavailable_finally_cancels_on_early_termination(self):
+        item = self._make_item(0, last=False)
+        raw = _MockIterator(item)
+        raw.cancel = mock.Mock()
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(derived, restart, request, session=session)
+        for received_item in resumable:
+            break
+        resumable.close()
+
+        raw.cancel.assert_called_once()
+
+    def test_restart_on_unavailable_item_without_last_attribute(self):
+        item = mock.Mock(
+            value=0,
+            resume_token=b"",
+            metadata=None,
+            precommit_token=None,
+            _pb=None,
+            spec=["value", "resume_token", "metadata", "precommit_token"],
+        )
+        raw = _MockIterator(item)
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(derived, restart, request, session=session)
+        items = list(resumable)
+        self.assertEqual(items, [item])
+
+    def test_restart_on_unavailable_finally_handles_cancel_exception(self):
+        item = self._make_item(0, last=False)
+        raw = _MockIterator(item)
+        raw.cancel = mock.Mock(side_effect=RuntimeError("cancel failed"))
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(derived, restart, request, session=session)
+        for _ in resumable:
+            break
+        resumable.close()
+        raw.cancel.assert_called_once()
+
+    def test_restart_on_unavailable_last_does_not_cancel_iterator_in_finally(self):
+        item_last = self._make_item(0, last=True)
+        raw = _MockIterator(item_last)
+        raw.cancel = mock.Mock()
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch("google.cloud.spanner_v1.snapshot._drain_stream"):
+            resumable = self._call_fut(derived, restart, request, session=session)
+            list(resumable)
+
+        raw.cancel.assert_not_called()
+
+    def test_streamed_result_set_with_last(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        fields = [StructType.Field(name="greeting", type_=Type(code=TypeCode.STRING))]
+        metadata_pb = ResultSetMetadata(row_type=StructType(fields=fields))
+        item = PartialResultSet(metadata=metadata_pb, last=True)
+        item.values.append(Value(string_value="hello"))
+
+        raw = _MockIterator(item)
+        streamed_result_set = StreamedResultSet(raw)
+        rows = list(streamed_result_set)
+
+        self.assertEqual(rows, [["hello"]])
+        self.assertTrue(streamed_result_set._done)
+
+    def test_restart_on_unavailable_multi_chunk_with_last(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+            ResultSetStats,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        fields = [StructType.Field(name="greeting", type_=Type(code=TypeCode.STRING))]
+        metadata_pb = ResultSetMetadata(row_type=StructType(fields=fields))
+        stats_pb = ResultSetStats(row_count_exact=2)
+
+        chunk_one = PartialResultSet(
+            metadata=metadata_pb, last=False, resume_token=b"token_1"
+        )
+        chunk_one.values.append(Value(string_value="hello"))
+
+        chunk_two = PartialResultSet(last=True, stats=stats_pb)
+        chunk_two.values.append(Value(string_value="world"))
+
+        raw = _MockIterator(chunk_one, chunk_two)
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch("google.cloud.spanner_v1.snapshot._drain_stream") as mock_drain:
+            resumable = self._call_fut(derived, restart, request, session=session)
+            streamed_result_set = StreamedResultSet(resumable)
+            rows = list(streamed_result_set)
+
+            mock_drain.assert_called_once_with(raw)
+            self.assertEqual(rows, [["hello"], ["world"]])
+            self.assertEqual(streamed_result_set.metadata, metadata_pb)
+            self.assertEqual(streamed_result_set.stats, stats_pb)
+            self.assertTrue(streamed_result_set._done)
+
+    def test_restart_on_unavailable_zero_rows_with_last(self):
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+            ResultSetStats,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        fields = [StructType.Field(name="greeting", type_=Type(code=TypeCode.STRING))]
+        metadata_pb = ResultSetMetadata(row_type=StructType(fields=fields))
+        stats_pb = ResultSetStats(row_count_exact=0)
+
+        chunk = PartialResultSet(metadata=metadata_pb, last=True, stats=stats_pb)
+
+        raw = _MockIterator(chunk)
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch("google.cloud.spanner_v1.snapshot._drain_stream") as mock_drain:
+            resumable = self._call_fut(derived, restart, request, session=session)
+            streamed_result_set = StreamedResultSet(resumable)
+            rows = list(streamed_result_set)
+
+            mock_drain.assert_called_once_with(raw)
+            self.assertEqual(rows, [])
+            self.assertEqual(streamed_result_set.metadata, metadata_pb)
+            self.assertEqual(streamed_result_set.stats, stats_pb)
+            self.assertTrue(streamed_result_set._done)
+
+    def test_restart_on_unavailable_retry_before_last(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        chunk_one = self._make_item(0, resume_token=RESUME_TOKEN, last=False)
+        chunk_two = self._make_item(1, last=True)
+
+        stream_one = _MockIterator(
+            chunk_one, fail_after=True, error=ServiceUnavailable("transient")
+        )
+        stream_two = _MockIterator(chunk_two)
+        stream_two.cancel = mock.Mock()
+
+        restart = mock.Mock(side_effect=[stream_one, stream_two])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch("google.cloud.spanner_v1.snapshot._drain_stream") as mock_drain:
+            resumable = self._call_fut(derived, restart, request, session=session)
+            items = list(resumable)
+
+            self.assertEqual(items, [chunk_one, chunk_two])
+            self.assertEqual(len(restart.mock_calls), 2)
+            self.assertEqual(request.resume_token, RESUME_TOKEN)
+            mock_drain.assert_called_once_with(stream_two)
+            stream_two.cancel.assert_not_called()
+
+    def test_restart_on_unavailable_negative_max_buffer_size(self):
+        restart = mock.Mock()
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=-1
+        )
+        with self.assertRaisesRegex(ValueError, "max_buffer_size must be non-negative"):
+            list(resumable)
+        restart.assert_not_called()
+
+    def test_restart_on_unavailable_buffer_limit_within_threshold_retries(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        discarded_chunk_one = PartialResultSet(last=False)
+        discarded_chunk_two = PartialResultSet(last=False)
+        recovered_chunk = PartialResultSet(last=True)
+
+        stream_one = _MockIterator(
+            discarded_chunk_one,
+            discarded_chunk_two,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        stream_two = _MockIterator(recovered_chunk)
+        restart = mock.Mock(side_effect=[stream_one, stream_two])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=2
+        )
+        received_items = list(resumable)
+
+        self.assertEqual(received_items, [recovered_chunk])
+        self.assertEqual(len(restart.mock_calls), 2)
+        self.assertEqual(request.resume_token, b"")
+
+    def test_restart_on_unavailable_buffer_limit_exceeded_flushes_and_disables_retry(
+        self,
+    ):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        chunks = [PartialResultSet(last=False) for _ in range(4)]
+        pulled_indices = []
+
+        def _stream_generator():
+            for index, chunk in enumerate(chunks):
+                pulled_indices.append(index)
+                yield chunk
+            raise ServiceUnavailable("transient")
+
+        restart = mock.Mock(side_effect=[_stream_generator()])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=2
+        )
+
+        # Pulling the first item buffers 3 chunks (> max_buffer_size=2) and
+        # flushes them without waiting for chunk 3 or stream completion.
+        self.assertEqual(next(resumable), chunks[0])
+        self.assertEqual(pulled_indices, [0, 1, 2])
+        self.assertEqual(next(resumable), chunks[1])
+        self.assertEqual(next(resumable), chunks[2])
+
+        # Once safe_to_retry is False, subsequent tokenless chunks flush immediately.
+        self.assertEqual(next(resumable), chunks[3])
+        self.assertEqual(pulled_indices, [0, 1, 2, 3])
+
+        with self.assertRaisesRegex(ServiceUnavailable, "transient") as context:
+            next(resumable)
+        self.assertTrue(hasattr(context.exception, "request_id"))
+        self.assertEqual(len(restart.mock_calls), 1)
+
+    def test_restart_on_unavailable_buffer_limit_exceeded_disables_resumable_internal_error(
+        self,
+    ):
+        from google.api_core.exceptions import InternalServerError
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        chunk_one = PartialResultSet(last=False)
+        chunk_two = PartialResultSet(last=False)
+        stream_one = _MockIterator(
+            chunk_one,
+            chunk_two,
+            fail_after=True,
+            error=InternalServerError("RST_STREAM"),
+        )
+        restart = mock.Mock(side_effect=[stream_one])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=1
+        )
+
+        self.assertEqual(next(resumable), chunk_one)
+        self.assertEqual(next(resumable), chunk_two)
+        with self.assertRaisesRegex(InternalServerError, "RST_STREAM") as context:
+            next(resumable)
+        self.assertTrue(hasattr(context.exception, "request_id"))
+        self.assertEqual(len(restart.mock_calls), 1)
+
+    def test_restart_on_unavailable_buffer_limit_recovered_by_newer_resume_token(
+        self,
+    ):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        chunk_zero = PartialResultSet(resume_token=b"r1")
+        chunk_one = PartialResultSet()
+        chunk_two = PartialResultSet()
+        chunk_three = PartialResultSet()
+        chunk_four = PartialResultSet(resume_token=b"r2")
+        chunk_five_discarded = PartialResultSet()
+        chunk_five_recovered = PartialResultSet()
+        chunk_six_last = PartialResultSet(last=True)
+
+        stream_one = _MockIterator(
+            chunk_zero,
+            chunk_one,
+            chunk_two,
+            chunk_three,
+            chunk_four,
+            chunk_five_discarded,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        stream_two = _MockIterator(chunk_five_recovered, chunk_six_last)
+        restart = mock.Mock(side_effect=[stream_one, stream_two])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=1
+        )
+        received_items = list(resumable)
+
+        self.assertEqual(
+            received_items,
+            [
+                chunk_zero,
+                chunk_one,
+                chunk_two,
+                chunk_three,
+                chunk_four,
+                chunk_five_recovered,
+                chunk_six_last,
+            ],
+        )
+        self.assertEqual(len(restart.mock_calls), 2)
+        self.assertEqual(request.resume_token, b"r2")
+
+    def test_restart_on_unavailable_stale_resume_token_does_not_reenable_retry(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        chunk_zero = PartialResultSet(resume_token=b"r1")
+        chunk_one = PartialResultSet()
+        chunk_two = PartialResultSet()
+        chunk_three_stale = PartialResultSet(resume_token=b"r1")
+
+        stream_one = _MockIterator(
+            chunk_zero,
+            chunk_one,
+            chunk_two,
+            chunk_three_stale,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        restart = mock.Mock(side_effect=[stream_one])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=1
+        )
+
+        self.assertEqual(next(resumable), chunk_zero)
+        self.assertEqual(next(resumable), chunk_one)
+        self.assertEqual(next(resumable), chunk_two)
+        self.assertEqual(next(resumable), chunk_three_stale)
+        with self.assertRaisesRegex(ServiceUnavailable, "transient") as context:
+            next(resumable)
+        self.assertTrue(hasattr(context.exception, "request_id"))
+        self.assertEqual(len(restart.mock_calls), 1)
+
+    def test_restart_on_unavailable_zero_max_buffer_size(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        # Tokenless chunk with max_buffer_size=0 flushes immediately and disables retry.
+        tokenless_chunk = PartialResultSet()
+        stream_no_token = _MockIterator(
+            tokenless_chunk,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        restart_no_token = mock.Mock(side_effect=[stream_no_token])
+        request_no_token = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable_no_token = self._call_fut(
+            derived,
+            restart_no_token,
+            request_no_token,
+            session=session,
+            max_buffer_size=0,
+        )
+        self.assertEqual(next(resumable_no_token), tokenless_chunk)
+        with self.assertRaisesRegex(ServiceUnavailable, "transient"):
+            next(resumable_no_token)
+        self.assertEqual(len(restart_no_token.mock_calls), 1)
+
+        # Chunk with a new resume_token with max_buffer_size=0 keeps safe_to_retry=True.
+        token_chunk = PartialResultSet(resume_token=b"r1")
+        final_chunk = PartialResultSet(last=True)
+        stream_first = _MockIterator(
+            token_chunk,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        stream_second = _MockIterator(final_chunk)
+        restart_with_token = mock.Mock(side_effect=[stream_first, stream_second])
+        request_with_token = mock.Mock(test="test", spec=["test", "resume_token"])
+
+        resumable_with_token = self._call_fut(
+            derived,
+            restart_with_token,
+            request_with_token,
+            session=session,
+            max_buffer_size=0,
+        )
+        received_items = list(resumable_with_token)
+        self.assertEqual(received_items, [token_chunk, final_chunk])
+        self.assertEqual(len(restart_with_token.mock_calls), 2)
+        self.assertEqual(request_with_token.resume_token, b"r1")
+
+    def test_restart_on_unavailable_buffer_limit_exceeded_completes_cleanly(self):
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        chunks = [PartialResultSet(last=False) for _ in range(4)]
+        raw = _MockIterator(*chunks)
+        raw.cancel = mock.Mock()
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=2
+        )
+        received_items = list(resumable)
+
+        self.assertEqual(received_items, chunks)
+        self.assertEqual(len(restart.mock_calls), 1)
+        raw.cancel.assert_not_called()
+
+    def test_restart_on_unavailable_new_token_at_limit_and_re_exceed(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.types.result_set import PartialResultSet
+
+        # Part A: New resume_token arriving on chunk max_buffer_size + 1 takes
+        # precedence over buffer-limit flush and keeps safe_to_retry=True.
+        chunk_zero = PartialResultSet()
+        chunk_one = PartialResultSet(resume_token=b"r1")
+        chunk_two = PartialResultSet(last=True)
+
+        stream_one = _MockIterator(
+            chunk_zero,
+            chunk_one,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        stream_two = _MockIterator(chunk_two)
+        restart = mock.Mock(side_effect=[stream_one, stream_two])
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable = self._call_fut(
+            derived, restart, request, session=session, max_buffer_size=1
+        )
+        received_items = list(resumable)
+        self.assertEqual(received_items, [chunk_zero, chunk_one, chunk_two])
+        self.assertEqual(len(restart.mock_calls), 2)
+        self.assertEqual(request.resume_token, b"r1")
+
+        # Part B: Transition True -> False -> True (newer token) -> False (re-exceed).
+        re_exceed_chunks = [
+            PartialResultSet(),
+            PartialResultSet(),
+            PartialResultSet(resume_token=b"r2"),
+            PartialResultSet(),
+            PartialResultSet(),
+        ]
+        stream_re_exceed = _MockIterator(
+            *re_exceed_chunks,
+            fail_after=True,
+            error=ServiceUnavailable("second_failure"),
+        )
+        restart_re_exceed = mock.Mock(side_effect=[stream_re_exceed])
+        request_re_exceed = mock.Mock(test="test", spec=["test", "resume_token"])
+
+        resumable_re_exceed = self._call_fut(
+            derived,
+            restart_re_exceed,
+            request_re_exceed,
+            session=session,
+            max_buffer_size=1,
+        )
+        collected_items = []
+        with self.assertRaisesRegex(ServiceUnavailable, "second_failure"):
+            for received in resumable_re_exceed:
+                collected_items.append(received)
+        self.assertEqual(collected_items, re_exceed_chunks)
+        self.assertEqual(len(restart_re_exceed.mock_calls), 1)
+
+    def test_restart_on_unavailable_default_max_buffer_size_streamed_result_set(self):
+        from google.api_core.exceptions import ServiceUnavailable
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1.snapshot import _MAX_BUFFERED_CHUNKS
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        self.assertEqual(_MAX_BUFFERED_CHUNKS, 512)
+        fields = [StructType.Field(name="id", type_=Type(code=TypeCode.INT64))]
+        metadata_pb = ResultSetMetadata(row_type=StructType(fields=fields))
+
+        def _make_chunk(index: int, include_metadata: bool = False) -> PartialResultSet:
+            chunk = PartialResultSet(
+                metadata=metadata_pb if include_metadata else None,
+            )
+            chunk.values.append(Value(string_value=str(index)))
+            return chunk
+
+        # Exactly 512 tokenless chunks remain within the threshold and retry cleanly.
+        within_limit_chunks = [
+            _make_chunk(index, include_metadata=(index == 0))
+            for index in range(_MAX_BUFFERED_CHUNKS)
+        ]
+        recovered_chunk = _make_chunk(_MAX_BUFFERED_CHUNKS, include_metadata=True)
+        recovered_chunk.last = True
+        stream_within_one = _MockIterator(
+            *within_limit_chunks,
+            fail_after=True,
+            error=ServiceUnavailable("transient"),
+        )
+        stream_within_two = _MockIterator(recovered_chunk)
+        restart_within = mock.Mock(side_effect=[stream_within_one, stream_within_two])
+        request_within = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        resumable_within = self._call_fut(
+            derived, restart_within, request_within, session=session
+        )
+        result_set_within = StreamedResultSet(resumable_within)
+        rows_within = list(result_set_within)
+        self.assertEqual(rows_within, [[_MAX_BUFFERED_CHUNKS]])
+        self.assertEqual(len(restart_within.mock_calls), 2)
+
+        # 513 tokenless chunks exceed the default 512 threshold, flush downstream,
+        # and propagate the subsequent ServiceUnavailable without retrying.
+        over_limit_chunks = [
+            _make_chunk(index, include_metadata=(index == 0))
+            for index in range(_MAX_BUFFERED_CHUNKS + 1)
+        ]
+        stream_over = _MockIterator(
+            *over_limit_chunks,
+            fail_after=True,
+            error=ServiceUnavailable("exceeded"),
+        )
+        restart_over = mock.Mock(side_effect=[stream_over])
+        request_over = mock.Mock(test="test", spec=["test", "resume_token"])
+
+        resumable_over = self._call_fut(
+            derived, restart_over, request_over, session=session
+        )
+        result_set_over = StreamedResultSet(resumable_over)
+        collected_rows = []
+        with self.assertRaisesRegex(ServiceUnavailable, "exceeded"):
+            for row in result_set_over:
+                collected_rows.append(row)
+        self.assertEqual(
+            collected_rows, [[index] for index in range(_MAX_BUFFERED_CHUNKS + 1)]
+        )
+        self.assertEqual(len(restart_over.mock_calls), 1)
 
     def test_iteration_w_raw_w_resume_token(self):
         ITEMS = (
@@ -463,6 +1120,89 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
         self.assertEqual(request.resume_token, RESUME_TOKEN)
         self.assertNoSpans()
 
+    def test_restart_on_unavailable_all_retryable_internal_errors(self):
+        retryable_messages = (
+            "RST_STREAM",
+            "stream terminated by RST_STREAM",
+            "Received RST_STREAM with error code 2",
+            "Received unexpected EOS on DATA frame from server",
+            "HTTP/2 error code: INTERNAL_ERROR",
+            "Connection closed with unknown cause",
+            "Authentication backend internal server error. Please retry",
+            "Authentication backend internal server error. Please retry.",
+        )
+
+        for error_message in retryable_messages:
+            with self.subTest(error_message=error_message):
+                first = (
+                    self._make_item(0),
+                    self._make_item(1, resume_token=RESUME_TOKEN),
+                )
+                second = (self._make_item(2),)
+                before = _MockIterator(
+                    *first,
+                    fail_after=True,
+                    error=InternalServerError(error_message),
+                )
+                after = _MockIterator(*second)
+                request = mock.Mock(test="test", spec=["test", "resume_token"])
+                restart = mock.Mock(spec=[], side_effect=[before, after])
+                database = _Database()
+                database.spanner_api = build_spanner_api()
+                session = _Session(database)
+                derived = _build_snapshot_derived(session)
+                resumable = self._call_fut(derived, restart, request, session=session)
+                self.assertEqual(list(resumable), list(first + second))
+                self.assertEqual(len(restart.mock_calls), 2)
+                self.assertEqual(request.resume_token, RESUME_TOKEN)
+                self.assertNoSpans()
+
+    def test_restart_on_unavailable_initial_retryable_internal_error(self):
+        items = (self._make_item(0), self._make_item(1))
+        after = _MockIterator(*items)
+        request = mock.Mock(
+            test="test", resume_token=b"", spec=["test", "resume_token"]
+        )
+        restart = mock.Mock(
+            spec=[],
+            side_effect=[
+                InternalServerError(
+                    "Authentication backend internal server error. Please retry."
+                ),
+                after,
+            ],
+        )
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+        resumable = self._call_fut(derived, restart, request, session=session)
+        self.assertEqual(list(resumable), list(items))
+        self.assertEqual(len(restart.mock_calls), 2)
+        self.assertEqual(request.resume_token, b"")
+        self.assertNoSpans()
+
+    def test_restart_on_unavailable_non_retryable_internal_error(self):
+        request = mock.Mock(
+            test="test", resume_token=b"", spec=["test", "resume_token"]
+        )
+        restart = mock.Mock(
+            spec=[],
+            side_effect=InternalServerError("Internal server error."),
+        )
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+        resumable = self._call_fut(derived, restart, request, session=session)
+        with self.assertRaisesRegex(
+            InternalServerError, "Internal server error."
+        ) as context:
+            list(resumable)
+        self.assertTrue(hasattr(context.exception, "request_id"))
+        self.assertEqual(len(restart.mock_calls), 1)
+        self.assertNoSpans()
+
     def test_iteration_w_raw_w_multiuse(self):
         from google.cloud.spanner_v1 import ReadRequest
 
@@ -476,8 +1216,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
         database = _Database()
         database.spanner_api = build_spanner_api()
         session = _Session(database)
-        derived = _build_snapshot_derived(session)
-        derived._multi_use = True
+        derived = _build_snapshot_derived(session, multi_use=True)
         resumable = self._call_fut(derived, restart, request, session=session)
         self.assertEqual(list(resumable), list(FIRST))
         self.assertEqual(len(restart.mock_calls), 1)
@@ -506,8 +1245,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
         database = _Database()
         database.spanner_api = build_spanner_api()
         session = _Session(database)
-        derived = _build_snapshot_derived(session)
-        derived._multi_use = True
+        derived = _build_snapshot_derived(session, multi_use=True)
         resumable = self._call_fut(derived, restart, request, session=session)
         self.assertEqual(list(resumable), list(SECOND))
         self.assertEqual(len(restart.mock_calls), 2)
@@ -541,8 +1279,7 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
         database = _Database()
         database.spanner_api = build_spanner_api()
         session = _Session(database)
-        derived = _build_snapshot_derived(session)
-        derived._multi_use = True
+        derived = _build_snapshot_derived(session, multi_use=True)
 
         resumable = self._call_fut(derived, restart, request, session=session)
 
@@ -681,11 +1418,453 @@ class Test_restart_on_unavailable(OpenTelemetryBase):
                     ),
                 )
 
+    def test_restart_on_unavailable_metrics_tracer_lifecycle(self):
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        mock_tracer = mock.Mock()
+
+        item = self._make_item(0)
+        raw = _MockIterator(item)
+        tracer_during_call = []
+
+        def restart(*args, **kwargs):
+            tracer_during_call.append(SpannerMetricsTracerFactory.get_current_tracer())
+            return raw
+
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+        resource_info = {"project": "p", "instance": "i", "database": "d"}
+
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ) as mock_create_tracer:
+            resumable = _restart_on_unavailable(
+                restart,
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info=resource_info,
+            )
+
+            # Not started before iteration begins (lazy generator)
+            mock_tracer.record_operation_start.assert_not_called()
+
+            items = []
+            for it in resumable:
+                # During row iteration, ambient contextvar must NOT be contaminated
+                self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+                items.append(it)
+
+            self.assertEqual(items, [item])
+            # Tracer factory was called with resource info
+            mock_create_tracer.assert_called_once_with(resource_info)
+            # Operation was started once
+            mock_tracer.record_operation_start.assert_called_once()
+            # Contextvar was active during RPC invocation
+            self.assertEqual(tracer_during_call, [mock_tracer])
+            # Operation completion recorded once
+            mock_tracer.record_operation_completion.assert_called_once()
+            # Context is clean after completion
+            self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+
+    def test_restart_on_unavailable_metrics_tracer_spans_retries(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        mock_tracer = mock.Mock()
+
+        FIRST = (self._make_item(0), self._make_item(1, resume_token=RESUME_TOKEN))
+        SECOND = (self._make_item(2),)
+        before = _MockIterator(
+            *FIRST, fail_after=True, error=ServiceUnavailable("testing")
+        )
+        after = _MockIterator(*SECOND)
+        tracers_during_calls = []
+
+        def restart(*args, **kwargs):
+            tracers_during_calls.append(
+                SpannerMetricsTracerFactory.get_current_tracer()
+            )
+            if len(tracers_during_calls) == 1:
+                return before
+            return after
+
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+        resource_info = {"project": "p", "instance": "i", "database": "d"}
+
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ):
+            resumable = _restart_on_unavailable(
+                restart,
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info=resource_info,
+            )
+
+            items = list(resumable)
+            self.assertEqual(items, list(FIRST + SECOND))
+            self.assertEqual(len(tracers_during_calls), 2)
+            # Both attempts used the same metrics tracer
+            self.assertEqual(tracers_during_calls, [mock_tracer, mock_tracer])
+            mock_tracer.record_operation_start.assert_called_once()
+            mock_tracer.record_operation_completion.assert_called_once()
+            self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+
+    def test_restart_on_unavailable_early_break_no_context_error(self):
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        mock_tracer = mock.Mock()
+
+        FIRST = (self._make_item(0, resume_token=b"r1"), self._make_item(1))
+        raw = _MockIterator(*FIRST)
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+        resource_info = {"project": "p", "instance": "i", "database": "d"}
+
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ):
+            resumable = _restart_on_unavailable(
+                restart,
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info=resource_info,
+            )
+
+            for it in resumable:
+                self.assertEqual(it, FIRST[0])
+                break
+            resumable.close()
+
+            mock_tracer.record_operation_completion.assert_called_once()
+            self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+
+    def test_restart_on_unavailable_real_factory_early_break_no_context_error(self):
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        FIRST = (self._make_item(0, resume_token=b"r1"), self._make_item(1))
+        raw = _MockIterator(*FIRST)
+        restart = mock.Mock(return_value=raw)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+        resource_info = {"project": "p", "instance": "i", "database": "d"}
+
+        resumable = _restart_on_unavailable(
+            restart,
+            request,
+            session=session,
+            transaction=derived,
+            request_id_manager=session._database,
+            resource_info=resource_info,
+        )
+
+        for it in resumable:
+            self.assertEqual(it, FIRST[0])
+            break
+        resumable.close()
+
+        self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+
+    def test_restart_on_unavailable_metrics_tracer_partial_resource_info_and_disabled(
+        self,
+    ):
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.metrics.spanner_metrics_tracer_factory import (
+            SpannerMetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        mock_tracer = mock.Mock()
+        item = self._make_item(0)
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        # 1. resource_info is None
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ):
+            resumable = _restart_on_unavailable(
+                mock.Mock(return_value=_MockIterator(item)),
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info=None,
+            )
+            for it in resumable:
+                pass
+            mock_tracer.record_operation_start.assert_called_once()
+            mock_tracer.record_operation_completion.assert_called_once()
+
+        # 2. partial resource_info (only project, only instance, only database)
+        for partial_info in [{"project": "p"}, {"instance": "i"}, {"database": "d"}]:
+            mock_tracer.reset_mock()
+            with mock.patch.object(
+                MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+            ) as mock_create_tracer:
+                resumable = _restart_on_unavailable(
+                    mock.Mock(return_value=_MockIterator(item)),
+                    request,
+                    session=session,
+                    transaction=derived,
+                    request_id_manager=session._database,
+                    resource_info=partial_info,
+                )
+                for it in resumable:
+                    pass
+                mock_create_tracer.assert_called_once_with(partial_info)
+
+        # 3. metrics factory disabled
+        SpannerMetricsTracerFactory(enabled=False)
+        try:
+            with mock.patch.object(
+                MetricsTracerFactory, "create_metrics_tracer"
+            ) as mock_create:
+                resumable = _restart_on_unavailable(
+                    mock.Mock(return_value=_MockIterator(item)),
+                    request,
+                    session=session,
+                    transaction=derived,
+                    request_id_manager=session._database,
+                    resource_info={"project": "p"},
+                )
+                items = []
+                for it in resumable:
+                    items.append(it)
+                self.assertEqual(items, [item])
+                mock_create.assert_not_called()
+                self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+        finally:
+            SpannerMetricsTracerFactory(enabled=True)
+
+        # 4. create_metrics_tracer returns None
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=None
+        ):
+            resumable = _restart_on_unavailable(
+                mock.Mock(return_value=_MockIterator(item)),
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info={"project": "p"},
+            )
+            items = []
+            for it in resumable:
+                items.append(it)
+            self.assertEqual(items, [item])
+            self.assertIsNone(SpannerMetricsTracerFactory.get_current_tracer())
+
+    def test_restart_on_unavailable_metrics_completion_error_handled(self):
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        mock_tracer = mock.Mock()
+        mock_tracer.record_operation_completion.side_effect = RuntimeError(
+            "metrics export failure"
+        )
+
+        item_one = mock.Mock(
+            value=0,
+            resume_token=b"r1",
+            metadata=None,
+            precommit_token=None,
+            last=False,
+            _pb=None,
+            spec=["value", "resume_token", "metadata", "precommit_token", "last"],
+        )
+        item_two = mock.Mock(
+            value=1,
+            resume_token=b"",
+            metadata=None,
+            precommit_token=None,
+            last=False,
+            _pb=None,
+            spec=["value", "resume_token", "metadata", "precommit_token", "last"],
+        )
+        mock_iterator = _MockIterator(item_one, item_two)
+        mock_iterator.cancel = mock.Mock()
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ):
+            resumable = _restart_on_unavailable(
+                mock.Mock(return_value=mock_iterator),
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info={"project": "p"},
+            )
+            items = []
+            for it in resumable:
+                items.append(it)
+                break
+            resumable.close()
+
+            self.assertEqual(items, [item_one])
+            mock_tracer.record_operation_completion.assert_called_once()
+            mock_iterator.cancel.assert_called_once()
+
+            # Also verify error is handled when stream finishes normally before yield
+            mock_tracer.reset_mock()
+            resumable_done = _restart_on_unavailable(
+                mock.Mock(return_value=_MockIterator(item_two)),
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info={"project": "p"},
+            )
+            # Take the final item and stop pulling, like StreamedResultSet does.
+            first = next(resumable_done)
+            self.assertEqual(first, item_two)
+            # Completion is recorded before the final yield...
+            mock_tracer.record_operation_completion.assert_called_once()
+
+            resumable_done.close()
+            # ...and the finally doesn't record it a second time.
+            mock_tracer.record_operation_completion.assert_called_once()
+
+            # Also verify when stream_finished is set via item.last=True
+            mock_tracer.reset_mock()
+            item_last = mock.Mock(
+                value=2,
+                resume_token=b"",
+                metadata=None,
+                precommit_token=None,
+                last=True,
+                _pb=None,
+                spec=["value", "resume_token", "metadata", "precommit_token", "last"],
+            )
+            with mock.patch(
+                "google.cloud.spanner_v1.snapshot._drain_stream"
+            ) as mock_drain:
+                resumable_last = _restart_on_unavailable(
+                    mock.Mock(return_value=_MockIterator(item_last)),
+                    request,
+                    session=session,
+                    transaction=derived,
+                    request_id_manager=session._database,
+                    resource_info={"project": "p"},
+                )
+                first_last = next(resumable_last)
+                self.assertEqual(first_last, item_last)
+                mock_drain.assert_called_once()
+                mock_tracer.record_operation_completion.assert_called_once()
+
+                resumable_last.close()
+                mock_tracer.record_operation_completion.assert_called_once()
+
+    def test_restart_on_unavailable_metrics_completion_error_preserves_query_error(
+        self,
+    ):
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+        from google.cloud.spanner_v1.snapshot import _restart_on_unavailable
+
+        mock_tracer = mock.Mock()
+        mock_tracer.record_operation_completion.side_effect = RuntimeError(
+            "metrics export failure"
+        )
+
+        item = mock.Mock(
+            value=0,
+            resume_token=b"",
+            metadata=None,
+            precommit_token=None,
+            last=False,
+            _pb=None,
+            spec=["value", "resume_token", "metadata", "precommit_token", "last"],
+        )
+        mock_iterator = _MockIterator(
+            item, fail_after=True, error=NotFound("table not found")
+        )
+        mock_iterator.cancel = mock.Mock()
+        request = mock.Mock(test="test", spec=["test", "resume_token"])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        session = _Session(database)
+        derived = _build_snapshot_derived(session)
+
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ):
+            resumable = _restart_on_unavailable(
+                mock.Mock(return_value=mock_iterator),
+                request,
+                session=session,
+                transaction=derived,
+                request_id_manager=session._database,
+                resource_info={"project": "p"},
+            )
+            with self.assertRaises(NotFound):
+                for _ in resumable:
+                    pass
+
+            mock_tracer.record_operation_completion.assert_called_once()
+            mock_iterator.cancel.assert_called_once()
+
 
 class Test_SnapshotBase(OpenTelemetryBase):
     def test_ctor(self):
         session = build_session()
-        derived = _build_snapshot_derived(session=session)
+        derived = _Derived(session=session)
 
         # Attributes from _SessionWrapper.
         self.assertIs(derived._session, session)
@@ -695,11 +1874,106 @@ class Test_SnapshotBase(OpenTelemetryBase):
         self.assertFalse(derived._multi_use)
         self.assertEqual(derived._execute_sql_request_count, 0)
         self.assertEqual(derived._read_request_count, 0)
+        self.assertFalse(derived._begin_request_sent)
         self.assertIsNone(derived._transaction_id)
         self.assertIsNone(derived._precommit_token)
-        self.assertIsInstance(derived._lock, type(Lock()))
+        self.assertIsNone(derived._lock)
+        self.assertIsNone(derived._transaction_begin_event)
 
         self.assertNoSpans()
+
+    def test_derived_constructor_multi_use(self):
+        session = build_session()
+        derived = _Derived(session=session, multi_use=True)
+
+        self.assertTrue(derived._read_only)
+        self.assertTrue(derived._multi_use)
+        self.assertIsInstance(derived._lock, type(Lock()))
+        self.assertFalse(derived._transaction_begin_event.is_set())
+
+    def test_resource_info_fallback_when_database_lacks_resource_info(self):
+        database = mock.Mock(spec=["_instance", "database_id"])
+        database.database_id = "test-db"
+        instance = mock.Mock(spec=["_client", "instance_id"])
+        instance.instance_id = "test-inst"
+        client = mock.Mock(spec=["project"])
+        client.project = "test-proj"
+        instance._client = client
+        database._instance = instance
+
+        session = mock.Mock()
+        session._database = database
+        derived = _build_snapshot_derived(session=session)
+        self.assertEqual(
+            derived._resource_info,
+            {"project": "test-proj", "instance": "test-inst", "database": "test-db"},
+        )
+
+        derived._session = None
+        self.assertIsNone(derived._resource_info)
+
+    def test__wait_for_transaction_begin_claims_inline_begin(self):
+        derived = _build_snapshot_derived(multi_use=True)
+
+        derived._wait_for_transaction_begin()
+
+        # The first request is the one that begins the transaction inline.
+        self.assertTrue(derived._begin_request_sent)
+
+    def test__wait_for_transaction_begin_wo_multi_use(self):
+        derived = _build_snapshot_derived(multi_use=False)
+        derived._read_request_count = 1
+
+        with self.assertRaisesRegex(ValueError, "Cannot re-use single-use snapshot."):
+            derived._wait_for_transaction_begin()
+
+    def test__wait_for_transaction_begin_twice_wo_multi_use(self):
+        derived = _build_snapshot_derived(multi_use=False)
+        derived._wait_for_transaction_begin()
+        self.assertTrue(derived._begin_request_sent)
+
+        with self.assertRaisesRegex(ValueError, "Cannot re-use single-use snapshot."):
+            derived._wait_for_transaction_begin()
+
+    def test__wait_for_transaction_begin_waits_for_concurrent_begin(self):
+        """A concurrent request must wait for the in-flight inline begin.
+
+        Regression test: without the begin event, the second request observes
+        ``_transaction_id is None`` and wrongly raises "Transaction has not begun."
+        """
+
+        from google.cloud.spanner_v1 import Transaction as TransactionPB
+
+        derived = _build_snapshot_derived(multi_use=True)
+
+        # First request claims the inline begin, but has not completed yet, so
+        # no transaction id is available.
+        derived._wait_for_transaction_begin()
+
+        errors = []
+        released = Event()
+
+        def concurrent_request():
+            try:
+                derived._wait_for_transaction_begin()
+            except Exception as exc:  # pragma: no cover - only on regression
+                errors.append(exc)
+            finally:
+                released.set()
+
+        thread = Thread(target=concurrent_request, daemon=True)
+        thread.start()
+
+        # The concurrent request blocks while the transaction id is unknown.
+        self.assertFalse(released.wait(timeout=0.1))
+
+        # Completing the inline begin releases it.
+        derived._update_for_transaction_pb(TransactionPB(id=TXN_ID))
+        self.assertTrue(released.wait(timeout=10))
+
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
 
     def test__build_transaction_selector_pb_single_use(self):
         derived = _build_snapshot_derived(multi_use=False)
@@ -806,11 +2080,12 @@ class Test_SnapshotBase(OpenTelemetryBase):
 
         self._execute_begin(derived)
 
+    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
-    def test_begin_retry_for_internal_server_error(self, mock_region):
+    def test_begin_retry_for_internal_server_error(self, mock_region, mock_sleep):
         derived = _build_snapshot_derived(multi_use=True)
 
         begin_transaction = derived._session._database.spanner_api.begin_transaction
@@ -820,6 +2095,7 @@ class Test_SnapshotBase(OpenTelemetryBase):
         ]
 
         self._execute_begin(derived, attempts=2)
+        mock_sleep.assert_called_once_with(2)
 
         expected_statuses = [
             (
@@ -830,11 +2106,12 @@ class Test_SnapshotBase(OpenTelemetryBase):
         actual_statuses = self.finished_spans_events_statuses()
         self.assertEqual(expected_statuses, actual_statuses)
 
+    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
-    def test_begin_retry_for_aborted(self, mock_region):
+    def test_begin_retry_for_aborted(self, mock_region, mock_sleep):
         derived = _build_snapshot_derived(multi_use=True)
 
         begin_transaction = derived._session._database.spanner_api.begin_transaction
@@ -844,6 +2121,7 @@ class Test_SnapshotBase(OpenTelemetryBase):
         ]
 
         self._execute_begin(derived, attempts=2)
+        mock_sleep.assert_called_once_with(2)
 
         expected_statuses = [
             (
@@ -943,6 +2221,9 @@ class Test_SnapshotBase(OpenTelemetryBase):
         directed_read_options=None,
         directed_read_options_at_client_level=None,
         use_multiplexed=False,
+        read_only=True,
+        transaction_tag=None,
+        expected_request_options=_DEFAULT_EXPECTED_REQUEST_OPTIONS,
     ):
         """Helper for testing _SnapshotBase.read(). Executes method and verifies
         transaction state, begin transaction API call, and span attributes and events.
@@ -1010,17 +2291,29 @@ class Test_SnapshotBase(OpenTelemetryBase):
         api = database.spanner_api = build_spanner_api()
         api.streaming_read.return_value = _MockIterator(*result_sets)
         session = _Session(database)
-        derived = _build_snapshot_derived(session)
-        derived._multi_use = multi_use
+        derived = _build_snapshot_derived(
+            session, multi_use=multi_use, read_only=read_only
+        )
+        derived.transaction_tag = transaction_tag
         derived._read_request_count = count
 
         if not first:
             derived._transaction_id = TXN_ID
 
-        if request_options is None:
-            request_options = RequestOptions()
-        elif type(request_options) is dict:
-            request_options = RequestOptions(request_options)
+        if expected_request_options is not _DEFAULT_EXPECTED_REQUEST_OPTIONS:
+            actual_expected_request_options = expected_request_options
+        elif request_options is not None:
+            actual_expected_request_options = RequestOptions(request_options)
+            if read_only:
+                actual_expected_request_options.transaction_tag = None
+            elif transaction_tag is not None:
+                actual_expected_request_options.transaction_tag = transaction_tag
+        elif not read_only and transaction_tag is not None:
+            actual_expected_request_options = RequestOptions(
+                transaction_tag=transaction_tag
+            )
+        else:
+            actual_expected_request_options = None
 
         transaction_selector_pb = derived._build_transaction_selector_pb()
 
@@ -1060,11 +2353,6 @@ class Test_SnapshotBase(OpenTelemetryBase):
         else:
             expected_limit = LIMIT
 
-        # Transaction tag is ignored for read request.
-        expected_request_options = RequestOptions(request_options)
-        if derived.transaction_tag:
-            expected_request_options.transaction_tag = derived.transaction_tag
-
         expected_directed_read_options = (
             directed_read_options
             if directed_read_options is not None
@@ -1080,19 +2368,19 @@ class Test_SnapshotBase(OpenTelemetryBase):
             index=INDEX,
             limit=expected_limit,
             partition_token=partition,
-            request_options=expected_request_options,
+            request_options=actual_expected_request_options,
             directed_read_options=expected_directed_read_options,
         )
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        expected_metadata = [
+            ("google-cloud-resource-prefix", database.name),
+        ]
+        if not read_only:
+            expected_metadata.append(("x-goog-spanner-route-to-leader", "true"))
+        expected_metadata.append(("x-goog-spanner-request-id", req_id))
         api.streaming_read.assert_called_once_with(
             request=expected_request,
-            metadata=[
-                ("google-cloud-resource-prefix", database.name),
-                (
-                    "x-goog-spanner-request-id",
-                    req_id,
-                ),
-            ],
+            metadata=expected_metadata,
             retry=retry,
             timeout=timeout,
         )
@@ -1102,8 +2390,13 @@ class Test_SnapshotBase(OpenTelemetryBase):
             columns=tuple(COLUMNS),
             x_goog_spanner_request_id=req_id,
         )
-        if request_options and request_options.request_tag:
-            expected_attributes["request.tag"] = request_options.request_tag
+        request_tag = (
+            request_options.get("request_tag")
+            if isinstance(request_options, dict)
+            else getattr(request_options, "request_tag", None)
+        )
+        if request_tag:
+            expected_attributes["request.tag"] = request_tag
         self.assertSpanAttributes(
             "CloudSpanner._Derived.read", attributes=expected_attributes
         )
@@ -1127,7 +2420,11 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_read_w_request_tag_success(self, mock_region):
         request_options = {"request_tag": "tag-1"}
-        self._execute_read(multi_use=False, request_options=request_options)
+        self._execute_read(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(request_tag="tag-1"),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1135,7 +2432,11 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_read_w_transaction_tag_success(self, mock_region):
         request_options = {"transaction_tag": "tag-1-1"}
-        self._execute_read(multi_use=False, request_options=request_options)
+        self._execute_read(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1143,7 +2444,11 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_read_w_request_and_transaction_tag_success(self, mock_region):
         request_options = {"request_tag": "tag-1", "transaction_tag": "tag-1-1"}
-        self._execute_read(multi_use=False, request_options=request_options)
+        self._execute_read(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(request_tag="tag-1"),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1151,7 +2456,41 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_read_w_request_and_transaction_tag_dictionary_success(self, mock_region):
         request_options = {"request_tag": "tag-1", "transaction_tag": "tag-1-1"}
-        self._execute_read(multi_use=False, request_options=request_options)
+        self._execute_read(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(request_tag="tag-1"),
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_read_in_read_write_transaction_with_tag(self, mock_region):
+        self._execute_read(
+            multi_use=False,
+            read_only=False,
+            transaction_tag="tx-tag",
+            expected_request_options=RequestOptions(transaction_tag="tx-tag"),
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_read_in_read_write_transaction_caller_tag_preserved(self, mock_region):
+        self._execute_read(
+            multi_use=False,
+            read_only=False,
+            transaction_tag=None,
+            request_options={
+                "request_tag": "r-tag",
+                "transaction_tag": "caller-tx-tag",
+            },
+            expected_request_options=RequestOptions(
+                request_tag="r-tag", transaction_tag="caller-tx-tag"
+            ),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1203,8 +2542,15 @@ class Test_SnapshotBase(OpenTelemetryBase):
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
     )
+    @mock.patch(
+        "google.cloud.spanner_v1.snapshot._TRANSACTION_BEGIN_TIMEOUT_SECONDS", 0.01
+    )
     def test_read_w_multi_use_w_first_w_count_gt_0(self, mock_region):
-        with self.assertRaises(ValueError):
+        # No concurrent request ever begins the transaction, so this request
+        # waits for the begin timeout to expire before giving up.
+        with self.assertRaisesRegex(
+            ValueError, "Timed out waiting for transaction to begin."
+        ):
             self._execute_read(multi_use=True, first=True, count=1)
 
     @mock.patch(
@@ -1305,6 +2651,9 @@ class Test_SnapshotBase(OpenTelemetryBase):
         directed_read_options=None,
         directed_read_options_at_client_level=None,
         use_multiplexed=False,
+        read_only=True,
+        transaction_tag=None,
+        expected_request_options=_DEFAULT_EXPECTED_REQUEST_OPTIONS,
     ):
         """Helper for testing _SnapshotBase.execute_sql(). Executes method and verifies
         transaction state, begin transaction API call, and span attributes and events.
@@ -1373,16 +2722,29 @@ class Test_SnapshotBase(OpenTelemetryBase):
         api = database.spanner_api = build_spanner_api()
         api.execute_streaming_sql.return_value = iterator
         session = _Session(database)
-        derived = _build_snapshot_derived(session, multi_use=multi_use)
+        derived = _build_snapshot_derived(
+            session, multi_use=multi_use, read_only=read_only
+        )
+        derived.transaction_tag = transaction_tag
         derived._read_request_count = count
         derived._execute_sql_request_count = sql_count
         if not first:
             derived._transaction_id = TXN_ID
 
-        if request_options is None:
-            request_options = RequestOptions()
-        elif type(request_options) is dict:
-            request_options = RequestOptions(request_options)
+        if expected_request_options is not _DEFAULT_EXPECTED_REQUEST_OPTIONS:
+            actual_expected_request_options = expected_request_options
+        elif request_options is not None:
+            actual_expected_request_options = RequestOptions(request_options)
+            if read_only:
+                actual_expected_request_options.transaction_tag = None
+            elif transaction_tag is not None:
+                actual_expected_request_options.transaction_tag = transaction_tag
+        elif not read_only and transaction_tag is not None:
+            actual_expected_request_options = RequestOptions(
+                transaction_tag=transaction_tag
+            )
+        else:
+            actual_expected_request_options = None
 
         transaction_selector_pb = derived._build_transaction_selector_pb()
 
@@ -1415,12 +2777,6 @@ class Test_SnapshotBase(OpenTelemetryBase):
                 expected_query_options, query_options
             )
 
-        expected_request_options = RequestOptions(request_options)
-        if derived.transaction_tag:
-            expected_request_options.transaction_tag = derived.transaction_tag
-        if not derived._read_only and request_options.request_tag:
-            expected_request_options.request_tag = request_options.request_tag
-
         expected_directed_read_options = (
             directed_read_options
             if directed_read_options is not None
@@ -1435,21 +2791,21 @@ class Test_SnapshotBase(OpenTelemetryBase):
             param_types=PARAM_TYPES,
             query_mode=MODE,
             query_options=expected_query_options,
-            request_options=expected_request_options,
+            request_options=actual_expected_request_options,
             partition_token=partition,
             seqno=sql_count,
             directed_read_options=expected_directed_read_options,
         )
         req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+        expected_metadata = [
+            ("google-cloud-resource-prefix", database.name),
+        ]
+        if not read_only:
+            expected_metadata.append(("x-goog-spanner-route-to-leader", "true"))
+        expected_metadata.append(("x-goog-spanner-request-id", req_id))
         api.execute_streaming_sql.assert_called_once_with(
             request=expected_request,
-            metadata=[
-                ("google-cloud-resource-prefix", database.name),
-                (
-                    "x-goog-spanner-request-id",
-                    req_id,
-                ),
-            ],
+            metadata=expected_metadata,
             timeout=timeout,
             retry=retry,
         )
@@ -1463,8 +2819,13 @@ class Test_SnapshotBase(OpenTelemetryBase):
                 "x_goog_spanner_request_id": req_id,
             },
         )
-        if request_options and request_options.request_tag:
-            expected_attributes["request.tag"] = request_options.request_tag
+        request_tag = (
+            request_options.get("request_tag")
+            if isinstance(request_options, dict)
+            else getattr(request_options, "request_tag", None)
+        )
+        if request_tag:
+            expected_attributes["request.tag"] = request_tag
 
         self.assertSpanAttributes(
             "CloudSpanner._Derived.execute_sql",
@@ -1510,8 +2871,15 @@ class Test_SnapshotBase(OpenTelemetryBase):
     def test_execute_sql_w_multi_use_w_first(self, mock_region):
         self._execute_sql_helper(multi_use=True, first=True)
 
+    @mock.patch(
+        "google.cloud.spanner_v1.snapshot._TRANSACTION_BEGIN_TIMEOUT_SECONDS", 0.01
+    )
     def test_execute_sql_w_multi_use_w_first_w_count_gt_0(self):
-        with self.assertRaises(ValueError):
+        # No concurrent request ever begins the transaction, so this request
+        # waits for the begin timeout to expire before giving up.
+        with self.assertRaisesRegex(
+            ValueError, "Timed out waiting for transaction to begin."
+        ):
             self._execute_sql_helper(multi_use=True, first=True, count=1)
 
     @mock.patch(
@@ -1558,7 +2926,11 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_execute_sql_w_request_tag_success(self, mock_region):
         request_options = {"request_tag": "tag-1"}
-        self._execute_sql_helper(multi_use=False, request_options=request_options)
+        self._execute_sql_helper(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(request_tag="tag-1"),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1566,7 +2938,11 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_execute_sql_w_transaction_tag_success(self, mock_region):
         request_options = {"transaction_tag": "tag-1-1"}
-        self._execute_sql_helper(multi_use=False, request_options=request_options)
+        self._execute_sql_helper(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1574,7 +2950,11 @@ class Test_SnapshotBase(OpenTelemetryBase):
     )
     def test_execute_sql_w_request_and_transaction_tag_success(self, mock_region):
         request_options = {"request_tag": "tag-1", "transaction_tag": "tag-1-1"}
-        self._execute_sql_helper(multi_use=False, request_options=request_options)
+        self._execute_sql_helper(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(request_tag="tag-1"),
+        )
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1584,7 +2964,43 @@ class Test_SnapshotBase(OpenTelemetryBase):
         self, mock_region
     ):
         request_options = {"request_tag": "tag-1", "transaction_tag": "tag-1-1"}
-        self._execute_sql_helper(multi_use=False, request_options=request_options)
+        self._execute_sql_helper(
+            multi_use=False,
+            request_options=request_options,
+            expected_request_options=RequestOptions(request_tag="tag-1"),
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_execute_sql_in_read_write_transaction_with_tag(self, mock_region):
+        self._execute_sql_helper(
+            multi_use=False,
+            read_only=False,
+            transaction_tag="tx-tag",
+            expected_request_options=RequestOptions(transaction_tag="tx-tag"),
+        )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    def test_execute_sql_in_read_write_transaction_caller_tag_preserved(
+        self, mock_region
+    ):
+        self._execute_sql_helper(
+            multi_use=False,
+            read_only=False,
+            transaction_tag=None,
+            request_options={
+                "request_tag": "r-tag",
+                "transaction_tag": "caller-tx-tag",
+            },
+            expected_request_options=RequestOptions(
+                request_tag="r-tag", transaction_tag="caller-tx-tag"
+            ),
+        )
 
     def test_execute_sql_w_incorrect_tag_dictionary_error(self):
         request_options = {"incorrect_tag": "tag-1-1"}
@@ -1662,8 +3078,7 @@ class Test_SnapshotBase(OpenTelemetryBase):
         api = database.spanner_api = build_spanner_api()
         api.partition_read.return_value = response
         session = _Session(database)
-        derived = _build_snapshot_derived(session)
-        derived._multi_use = multi_use
+        derived = _build_snapshot_derived(session, multi_use=multi_use)
 
         if w_txn:
             derived._transaction_id = TXN_ID
@@ -1765,7 +3180,8 @@ class Test_SnapshotBase(OpenTelemetryBase):
             ),
         )
 
-    def test_partition_read_w_retry(self):
+    @mock.patch("google.cloud.spanner_v1._helpers.time.sleep")
+    def test_partition_read_w_retry(self, mock_sleep):
         from google.cloud.spanner_v1 import Partition, PartitionResponse, Transaction
         from google.cloud.spanner_v1.keyset import KeySet
 
@@ -1788,13 +3204,13 @@ class Test_SnapshotBase(OpenTelemetryBase):
         ]
 
         session = _Session(database)
-        derived = _build_snapshot_derived(session)
-        derived._multi_use = True
+        derived = _build_snapshot_derived(session, multi_use=True)
         derived._transaction_id = TXN_ID
 
         list(derived.partition_read(TABLE_NAME, COLUMNS, keyset))
 
         self.assertEqual(api.partition_read.call_count, 2)
+        mock_sleep.assert_called_once_with(2)
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -2059,7 +3475,8 @@ class TestSnapshot(OpenTelemetryBase):
         self.assertEqual(snapshot._read_request_count, 0)
         self.assertIsNone(snapshot._transaction_id)
         self.assertIsNone(snapshot._precommit_token)
-        self.assertIsInstance(snapshot._lock, type(Lock()))
+        self.assertIsNone(snapshot._lock)
+        self.assertIsNone(snapshot._transaction_begin_event)
 
         # Attributes from Snapshot.
         self.assertTrue(snapshot._strong)
@@ -2067,6 +3484,96 @@ class TestSnapshot(OpenTelemetryBase):
         self.assertIsNone(snapshot._min_read_timestamp)
         self.assertIsNone(snapshot._max_staleness)
         self.assertIsNone(snapshot._exact_staleness)
+
+    def test_ctor_multi_use(self):
+        session = build_session()
+        snapshot = build_snapshot(session=session, multi_use=True)
+
+        self.assertIs(snapshot._session, session)
+        self.assertTrue(snapshot._read_only)
+        self.assertTrue(snapshot._multi_use)
+        self.assertIsNone(snapshot._transaction_id)
+        self.assertIsInstance(snapshot._lock, type(Lock()))
+        self.assertIsInstance(snapshot._transaction_begin_event, type(Event()))
+
+    def test_ctor_single_use_no_lock(self):
+        session = build_session()
+        snapshot = build_snapshot(session=session, multi_use=False)
+        self.assertFalse(snapshot._multi_use)
+        self.assertIsNone(snapshot._lock)
+        self.assertIsNone(snapshot._transaction_begin_event)
+
+    def test_update_for_precommit_token_pb_multi_use(self):
+        token = build_precommit_token_pb(seq_num=1)
+        snapshot = self._make_one(_Session(), multi_use=True)
+        snapshot._update_for_precommit_token_pb(token)
+        self.assertEqual(snapshot._precommit_token, token)
+
+    def test_update_for_precommit_token_pb_single_use(self):
+        token = build_precommit_token_pb(seq_num=1)
+        snapshot = self._make_one(_Session(), multi_use=False)
+        snapshot._update_for_precommit_token_pb(token)
+        self.assertEqual(snapshot._precommit_token, token)
+
+    def test__update_for_transaction_pb(self):
+        from datetime import timezone
+
+        from google.cloud.spanner_v1.types.transaction import (
+            Transaction as TransactionPB,
+        )
+
+        timestamp = datetime.now(timezone.utc)
+        snapshot = self._make_one(_Session(), multi_use=False)
+        pb = TransactionPB(id=TXN_ID, read_timestamp=timestamp)
+        snapshot._update_for_transaction_pb(pb)
+        self.assertEqual(snapshot._transaction_id, TXN_ID)
+        self.assertEqual(snapshot._transaction_read_timestamp, timestamp)
+
+    def test__update_for_transaction_pb_multi_use(self):
+        from datetime import timezone
+
+        from google.cloud.spanner_v1.types.transaction import (
+            Transaction as TransactionPB,
+        )
+
+        timestamp = datetime.now(timezone.utc)
+        snapshot = self._make_one(_Session(), multi_use=True)
+        self.assertFalse(snapshot._transaction_begin_event.is_set())
+        pb = TransactionPB(id=TXN_ID, read_timestamp=timestamp)
+        snapshot._update_for_transaction_pb(pb)
+        self.assertEqual(snapshot._transaction_id, TXN_ID)
+        self.assertEqual(snapshot._transaction_read_timestamp, timestamp)
+        self.assertTrue(snapshot._transaction_begin_event.is_set())
+
+    def test_execute_sql_twice_single_use_fails(self):
+        from google.cloud.spanner_v1 import PartialResultSet
+
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        database.spanner_api.execute_streaming_sql.return_value = _MockIterator(
+            PartialResultSet()
+        )
+        session = _Session(database)
+        snapshot = self._make_one(session=session, multi_use=False)
+        list(snapshot.execute_sql(SQL_QUERY))
+        with self.assertRaisesRegex(ValueError, "Cannot re-use single-use snapshot."):
+            list(snapshot.execute_sql(SQL_QUERY))
+
+    def test_read_twice_single_use_fails(self):
+        from google.cloud.spanner_v1 import PartialResultSet
+        from google.cloud.spanner_v1.keyset import KeySet
+
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        database.spanner_api.streaming_read.return_value = _MockIterator(
+            PartialResultSet()
+        )
+        session = _Session(database)
+        snapshot = self._make_one(session=session, multi_use=False)
+        keyset = KeySet(all_=True)
+        list(snapshot.read(TABLE_NAME, COLUMNS, keyset))
+        with self.assertRaisesRegex(ValueError, "Cannot re-use single-use snapshot."):
+            list(snapshot.read(TABLE_NAME, COLUMNS, keyset))
 
     def test_ctor_w_multiple_options(self):
         with self.assertRaises(ValueError):
@@ -2174,6 +3681,76 @@ class TestSnapshot(OpenTelemetryBase):
                 )
             ),
         )
+
+    def test_streamed_result_set_records_metrics_completion_on_close(self):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1 import (
+            PartialResultSet,
+            ResultSetMetadata,
+            StructType,
+            Type,
+            TypeCode,
+        )
+        from google.cloud.spanner_v1.metrics.metrics_tracer_factory import (
+            MetricsTracerFactory,
+        )
+
+        class CancellableStream:
+            def __init__(self, items):
+                self._items = iter(items)
+                self.cancel = mock.Mock()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                return next(self._items)
+
+        fields = [StructType.Field(name="col", type_=Type(code=TypeCode.INT64))]
+        metadata_pb = ResultSetMetadata(row_type=StructType(fields=fields))
+        first_partial = PartialResultSet(
+            metadata=metadata_pb, resume_token=b"tok-1", last=False
+        )
+        first_partial.values.append(Value(string_value="1"))
+        second_partial = PartialResultSet(last=True)
+        second_partial.values.append(Value(string_value="2"))
+
+        raw_stream = CancellableStream([first_partial, second_partial])
+        database = _Database()
+        database.spanner_api = build_spanner_api()
+        database.spanner_api.execute_streaming_sql = mock.Mock(return_value=raw_stream)
+        session = _Session(database)
+        snapshot = self._make_one(session=session, multi_use=False)
+
+        mock_tracer = mock.Mock()
+        with mock.patch.object(
+            MetricsTracerFactory, "create_metrics_tracer", return_value=mock_tracer
+        ):
+            result_set = snapshot.execute_sql(SQL_QUERY)
+            result_iter = iter(result_set)
+            first_row = next(result_iter)
+
+            self.assertEqual(first_row, [1])
+            mock_tracer.record_operation_start.assert_called_once()
+            mock_tracer.record_operation_completion.assert_not_called()
+            raw_stream.cancel.assert_not_called()
+
+            result_set._close()
+            mock_tracer.record_operation_completion.assert_called_once()
+            raw_stream.cancel.assert_called_once()
+            result_iter.close()
+            mock_tracer.record_operation_completion.assert_called_once()
+
+            mock_tracer.reset_mock()
+            database.spanner_api.execute_streaming_sql.reset_mock()
+            unstarted_snapshot = self._make_one(session=session, multi_use=False)
+            unstarted = unstarted_snapshot.execute_sql(SQL_QUERY)
+            unstarted._close()
+            self.assertEqual(list(unstarted), [])
+            database.spanner_api.execute_streaming_sql.assert_not_called()
+            mock_tracer.record_operation_start.assert_not_called()
+            mock_tracer.record_operation_completion.assert_not_called()
 
 
 class _Client(object):
@@ -2302,8 +3879,7 @@ def _build_snapshot_derived(session=None, multi_use=False, read_only=True) -> _D
     if session.session_id is None:
         session._session_id = "session-id"
 
-    derived = _Derived(session=session)
-    derived._multi_use = multi_use
+    derived = _Derived(session=session, multi_use=multi_use)
     derived._read_only = read_only
 
     return derived

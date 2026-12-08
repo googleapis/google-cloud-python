@@ -37,6 +37,7 @@ __lazy_modules__ = {
     "google.cloud.geminidataanalytics_v1alpha.types.data_analytics_agent",
     "google.cloud.geminidataanalytics_v1alpha.types.data_chat_service",
     "google.cloud.geminidataanalytics_v1alpha.types.datasource",
+    "google.cloud.geminidataanalytics_v1alpha.types.usage",
 }
 
 
@@ -51,14 +52,24 @@ from .services.data_chat_service import (
 from .types.agent_context import AgentContextReference
 from .types.context import (
     AnalysisOptions,
+    BigQueryRoutine,
+    BigQueryRoutineReference,
     ChartOptions,
+    Citation,
+    CitationAnchor,
+    CitationSource,
     Context,
     ConversationOptions,
     DatasourceOptions,
+    DynamicField,
     ExampleQuery,
     GlossaryTerm,
     LookerGoldenQuery,
     LookerQuery,
+    MatchedQuery,
+    QueryParameter,
+    QueryParameterValues,
+    UserFunctions,
 )
 from .types.conversation import (
     Conversation,
@@ -67,6 +78,7 @@ from .types.conversation import (
     GetConversationRequest,
     ListConversationsRequest,
     ListConversationsResponse,
+    UpdateConversationRequest,
 )
 from .types.credentials import Credentials, OAuthCredentials
 from .types.data_agent import DataAgent
@@ -79,6 +91,11 @@ from .types.data_agent_service import (
     ListDataAgentsRequest,
     ListDataAgentsResponse,
     OperationMetadata,
+    RetrieveAgentOpsObservabilityRequest,
+    RetrieveAgentOpsObservabilityResponse,
+    SetAgentOpsObservabilityMetadata,
+    SetAgentOpsObservabilityRequest,
+    SetAgentOpsObservabilityResponse,
     UpdateDataAgentRequest,
 )
 from .types.data_analytics_agent import DataAnalyticsAgent
@@ -106,6 +123,7 @@ from .types.data_chat_service import (
     GenerationOptions,
     ListMessagesRequest,
     ListMessagesResponse,
+    LookerSettings,
     Message,
     ParameterizedSecureViewParameters,
     QueryDataContext,
@@ -122,6 +140,8 @@ from .types.data_chat_service import (
 from .types.datasource import (
     AlloyDbDatabaseReference,
     AlloyDbReference,
+    BigQueryDatasetReference,
+    BigQueryPropertyGraphReference,
     BigQueryTableReference,
     BigQueryTableReferences,
     BigtableDatabaseReference,
@@ -140,11 +160,13 @@ from .types.datasource import (
     LookerExploreReferences,
     PrivateLookerInstanceInfo,
     Schema,
+    SearchScope,
     SpannerDatabaseReference,
     SpannerReference,
     StudioDatasourceReference,
     StudioDatasourceReferences,
 )
+from .types.usage import TokenUsage
 
 __all__ = (
     "DataAgentServiceAsyncClient",
@@ -156,7 +178,11 @@ __all__ = (
     "AnalysisMessage",
     "AnalysisOptions",
     "AnalysisQuery",
+    "BigQueryDatasetReference",
     "BigQueryJob",
+    "BigQueryPropertyGraphReference",
+    "BigQueryRoutine",
+    "BigQueryRoutineReference",
     "BigQueryTableReference",
     "BigQueryTableReferences",
     "BigtableDatabaseReference",
@@ -167,6 +193,9 @@ __all__ = (
     "ChartQuery",
     "ChartResult",
     "ChatRequest",
+    "Citation",
+    "CitationAnchor",
+    "CitationSource",
     "ClarificationMessage",
     "ClarificationQuestion",
     "ClientManagedResourceContext",
@@ -195,6 +224,7 @@ __all__ = (
     "DatasourceReferences",
     "DeleteConversationRequest",
     "DeleteDataAgentRequest",
+    "DynamicField",
     "ErrorMessage",
     "ExampleQueries",
     "ExampleQuery",
@@ -218,6 +248,8 @@ __all__ = (
     "LookerExploreReferences",
     "LookerGoldenQuery",
     "LookerQuery",
+    "LookerSettings",
+    "MatchedQuery",
     "Message",
     "OAuthCredentials",
     "OperationMetadata",
@@ -226,10 +258,18 @@ __all__ = (
     "QueryDataContext",
     "QueryDataRequest",
     "QueryDataResponse",
+    "QueryParameter",
+    "QueryParameterValues",
+    "RetrieveAgentOpsObservabilityRequest",
+    "RetrieveAgentOpsObservabilityResponse",
     "Schema",
     "SchemaMessage",
     "SchemaQuery",
     "SchemaResult",
+    "SearchScope",
+    "SetAgentOpsObservabilityMetadata",
+    "SetAgentOpsObservabilityRequest",
+    "SetAgentOpsObservabilityResponse",
     "SpannerDatabaseReference",
     "SpannerReference",
     "StorageMessage",
@@ -237,7 +277,10 @@ __all__ = (
     "StudioDatasourceReferences",
     "SystemMessage",
     "TextMessage",
+    "TokenUsage",
+    "UpdateConversationRequest",
     "UpdateDataAgentRequest",
+    "UserFunctions",
     "UserMessage",
 )
 

@@ -29,12 +29,17 @@ __lazy_modules__ = {
     "google.apps.chat_v1.services.chat_service",
     "google.apps.chat_v1.types.action_status",
     "google.apps.chat_v1.types.annotation",
+    "google.apps.chat_v1.types.app_command_metadata",
     "google.apps.chat_v1.types.attachment",
     "google.apps.chat_v1.types.audience",
     "google.apps.chat_v1.types.availability",
     "google.apps.chat_v1.types.chat_service",
+    "google.apps.chat_v1.types.citation",
+    "google.apps.chat_v1.types.cited_source",
     "google.apps.chat_v1.types.contextual_addon",
     "google.apps.chat_v1.types.deletion_metadata",
+    "google.apps.chat_v1.types.elements",
+    "google.apps.chat_v1.types.elements_common",
     "google.apps.chat_v1.types.event_payload",
     "google.apps.chat_v1.types.group",
     "google.apps.chat_v1.types.history_state",
@@ -42,6 +47,7 @@ __lazy_modules__ = {
     "google.apps.chat_v1.types.matched_url",
     "google.apps.chat_v1.types.membership",
     "google.apps.chat_v1.types.message",
+    "google.apps.chat_v1.types.message_pin",
     "google.apps.chat_v1.types.reaction",
     "google.apps.chat_v1.types.section",
     "google.apps.chat_v1.types.slash_command",
@@ -70,6 +76,7 @@ from .types.annotation import (
     SlashCommandMetadata,
     UserMentionMetadata,
 )
+from .types.app_command_metadata import AppCommandMetadata
 from .types.attachment import (
     Attachment,
     AttachmentDataRef,
@@ -89,8 +96,12 @@ from .types.availability import (
     MarkAsDoNotDisturbRequest,
     UpdateAvailabilityRequest,
 )
+from .types.citation import Citation
+from .types.cited_source import CitedSource
 from .types.contextual_addon import ContextualAddOnMarkup
 from .types.deletion_metadata import DeletionMetadata
+from .types.elements import Elements
+from .types.elements_common import ElementsImage
 from .types.event_payload import (
     MembershipBatchCreatedEventData,
     MembershipBatchDeletedEventData,
@@ -141,11 +152,20 @@ from .types.message import (
     Message,
     QuotedMessageMetadata,
     QuotedMessageSnapshot,
+    ReplaceMessageCardsRequest,
+    ReplaceMessageCardsResponse,
     SearchMessageResult,
     SearchMessagesRequest,
     SearchMessagesResponse,
     Thread,
     UpdateMessageRequest,
+)
+from .types.message_pin import (
+    CreateMessagePinRequest,
+    DeleteMessagePinRequest,
+    ListMessagePinsRequest,
+    ListMessagePinsResponse,
+    MessagePin,
 )
 from .types.reaction import (
     CreateCustomEmojiRequest,
@@ -212,7 +232,11 @@ from .types.space_read_state import (
     UpdateSpaceReadStateRequest,
 )
 from .types.space_setup import SetUpSpaceRequest
-from .types.thread_read_state import GetThreadReadStateRequest, ThreadReadState
+from .types.thread_read_state import (
+    GetThreadReadStateRequest,
+    ThreadReadState,
+    UpdateThreadReadStateRequest,
+)
 from .types.user import User
 from .types.widgets import WidgetMarkup
 
@@ -223,6 +247,7 @@ __all__ = (
     "ActionStatus",
     "Annotation",
     "AnnotationType",
+    "AppCommandMetadata",
     "AttachedGif",
     "Attachment",
     "AttachmentDataRef",
@@ -232,12 +257,15 @@ __all__ = (
     "CardWithId",
     "ChatServiceClient",
     "ChatSpaceLinkData",
+    "Citation",
+    "CitedSource",
     "CompleteImportSpaceRequest",
     "CompleteImportSpaceResponse",
     "ContextualAddOnMarkup",
     "CreateCustomEmojiRequest",
     "CreateMembershipRequest",
     "CreateMessageNotificationOptions",
+    "CreateMessagePinRequest",
     "CreateMessageRequest",
     "CreateReactionRequest",
     "CreateSectionRequest",
@@ -247,6 +275,7 @@ __all__ = (
     "CustomStatus",
     "DeleteCustomEmojiRequest",
     "DeleteMembershipRequest",
+    "DeleteMessagePinRequest",
     "DeleteMessageRequest",
     "DeleteReactionRequest",
     "DeleteSectionRequest",
@@ -257,6 +286,8 @@ __all__ = (
     "DoNotDisturbMetadata",
     "DriveDataRef",
     "DriveLinkData",
+    "Elements",
+    "ElementsImage",
     "Emoji",
     "EmojiReactionSummary",
     "FindDirectMessageRequest",
@@ -279,6 +310,8 @@ __all__ = (
     "ListCustomEmojisResponse",
     "ListMembershipsRequest",
     "ListMembershipsResponse",
+    "ListMessagePinsRequest",
+    "ListMessagePinsResponse",
     "ListMessagesRequest",
     "ListMessagesResponse",
     "ListReactionsRequest",
@@ -310,6 +343,7 @@ __all__ = (
     "MessageBatchUpdatedEventData",
     "MessageCreatedEventData",
     "MessageDeletedEventData",
+    "MessagePin",
     "MessageUpdatedEventData",
     "MoveSectionItemRequest",
     "MoveSectionItemResponse",
@@ -322,6 +356,8 @@ __all__ = (
     "ReactionBatchDeletedEventData",
     "ReactionCreatedEventData",
     "ReactionDeletedEventData",
+    "ReplaceMessageCardsRequest",
+    "ReplaceMessageCardsResponse",
     "RichLinkMetadata",
     "SearchMessageResult",
     "SearchMessagesRequest",
@@ -349,6 +385,7 @@ __all__ = (
     "UpdateSpaceNotificationSettingRequest",
     "UpdateSpaceReadStateRequest",
     "UpdateSpaceRequest",
+    "UpdateThreadReadStateRequest",
     "UploadAttachmentRequest",
     "UploadAttachmentResponse",
     "User",

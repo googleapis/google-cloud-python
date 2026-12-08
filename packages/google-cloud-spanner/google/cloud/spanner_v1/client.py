@@ -27,6 +27,7 @@ In the hierarchy of API concepts
   :class:`~google.cloud.spanner_v1.database.Database`
 """
 
+import copy
 import logging
 import os
 import threading
@@ -84,6 +85,7 @@ except ImportError:
 _CLIENT_INFO = client_info.ClientInfo(client_library_version=__version__)
 EMULATOR_ENV_VAR = "SPANNER_EMULATOR_HOST"
 SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR = "SPANNER_DISABLE_BUILTIN_METRICS"
+SPANNER_MONITORING_HOST_ENV_VAR = "SPANNER_MONITORING_HOST"
 LOG_CLIENT_OPTIONS_ENV_VAR = "GOOGLE_CLOUD_SPANNER_ENABLE_LOG_CLIENT_OPTIONS"
 _EMULATOR_HOST_HTTP_SCHEME = (
     "%s contains a http scheme. When used with a scheme it may cause gRPC's DNS resolver to endlessly attempt to resolve. %s is intended to be used without a scheme: ex %s=localhost:8080."
@@ -115,11 +117,15 @@ def _get_spanner_enable_builtin_metrics_env():
     return os.getenv(SPANNER_DISABLE_BUILTIN_METRICS_ENV_VAR) != "true"
 
 
+def _get_spanner_monitoring_host_env():
+    return os.getenv(SPANNER_MONITORING_HOST_ENV_VAR)
+
+
 def _get_spanner_log_client_options_env():
     return os.getenv(LOG_CLIENT_OPTIONS_ENV_VAR, "false").lower() == "true"
 
 
-def _initialize_metrics(project, credentials):
+def _initialize_metrics(project, credentials, emulator_host=None, client_options=None):
     """Initializes the Spanner built-in metrics.
 
     This function sets up the OpenTelemetry MeterProvider and the SpannerMetricsTracerFactory.
@@ -130,12 +136,38 @@ def _initialize_metrics(project, credentials):
             if not _metrics_monitor_initialized:
                 meter_provider = metrics.NoOpMeterProvider()
                 try:
-                    if not _get_spanner_emulator_host():
+                    if isinstance(client_options, dict):
+                        client_options = google.api_core.client_options.from_dict(
+                            client_options
+                        )
+                    monitoring_host = _get_spanner_monitoring_host_env()
+                    has_custom_endpoint = bool(
+                        getattr(client_options, "api_endpoint", None)
+                    )
+                    if (
+                        not _get_spanner_emulator_host()
+                        and (not emulator_host)
+                        and (not isinstance(credentials, AnonymousCredentials))
+                        and (not has_custom_endpoint or monitoring_host)
+                    ):
+                        universe_domain = getattr(
+                            client_options, "universe_domain", None
+                        )
+                        monitoring_options = (
+                            google.api_core.client_options.ClientOptions(
+                                api_endpoint=monitoring_host or None,
+                                universe_domain=universe_domain,
+                            )
+                            if monitoring_host or universe_domain
+                            else None
+                        )
                         meter_provider = MeterProvider(
                             metric_readers=[
                                 PeriodicExportingMetricReader(
                                     CloudMonitoringMetricsExporter(
-                                        project_id=project, credentials=credentials
+                                        project_id=project,
+                                        credentials=credentials,
+                                        client_options=monitoring_options,
                                     ),
                                     export_interval_millis=METRIC_EXPORT_INTERVAL_MS,
                                 )
@@ -267,6 +299,8 @@ class Client(ClientWithProject):
         client_certificate=None,
         client_key=None,
         instance_type=None,
+        username=None,
+        password=None,
     ):
         self._emulator_host = _get_spanner_emulator_host()
         self._use_plain_text = use_plain_text
@@ -279,7 +313,6 @@ class Client(ClientWithProject):
             )
         else:
             self._client_options = client_options
-
         host_endpoint = None
         if experimental_host is not None:
             warnings.warn(
@@ -289,13 +322,11 @@ class Client(ClientWithProject):
             )
             instance_type = "omni"
             host_endpoint = experimental_host
-
         if instance_type is not None:
             instance_type = instance_type.lower()
             if instance_type not in ("cloud", "omni"):
                 raise ValueError("instance_type must be one of 'cloud' or 'omni'")
         self._instance_type = instance_type
-
         if self._emulator_host:
             credentials = AnonymousCredentials()
         elif self._instance_type == "omni":
@@ -305,21 +336,43 @@ class Client(ClientWithProject):
                         host_endpoint = self._client_options.api_endpoint
                     elif isinstance(self._client_options, dict):
                         host_endpoint = self._client_options.get("api_endpoint")
-
             if not host_endpoint:
                 raise ValueError(
                     "Host must be set for connecting to Spanner Omni instances"
                 )
-
             project = "default"
             self._use_plain_text = use_plain_text
             self._ca_certificate = ca_certificate
             self._client_certificate = client_certificate
             self._client_key = client_key
-            credentials = AnonymousCredentials()
+            self._host = host_endpoint
+            has_username = username is not None
+            has_password = password is not None
+            if has_username != has_password:
+                raise ValueError(
+                    "Both username and password must be specified for Omni authentication"
+                )
+            from google.cloud.spanner_v1.omni.credentials import SpannerOmniCredentials
+
+            if has_username and has_password:
+                credentials = SpannerOmniCredentials(
+                    username=username,
+                    password=password,
+                    target=host_endpoint,
+                    use_plain_text=use_plain_text,
+                    ca_certificate=ca_certificate,
+                    client_certificate=client_certificate,
+                    client_key=client_key,
+                )
+            elif not isinstance(credentials, SpannerOmniCredentials):
+                credentials = AnonymousCredentials()
             disable_builtin_metrics = True
         elif isinstance(credentials, AnonymousCredentials):
             self._emulator_host = self._client_options.api_endpoint
+        elif username is not None or password is not None:
+            raise ValueError(
+                "username and password can only be used when instance_type='omni'."
+            )
         super(Client, self).__init__(
             project=project,
             credentials=credentials,
@@ -337,12 +390,18 @@ class Client(ClientWithProject):
             "http://" in self._emulator_host or "https://" in self._emulator_host
         ):
             warnings.warn(_EMULATOR_HOST_HTTP_SCHEME)
+        self._disable_builtin_metrics = disable_builtin_metrics
         if (
             _get_spanner_enable_builtin_metrics_env()
             and (not disable_builtin_metrics)
             and HAS_GOOGLE_CLOUD_MONITORING_INSTALLED
         ):
-            _initialize_metrics(project, credentials)
+            _initialize_metrics(
+                self.project,
+                self._credentials,
+                self._emulator_host,
+                client_options=self._client_options,
+            )
         else:
             SpannerMetricsTracerFactory(enabled=False)
         self._route_to_leader_enabled = route_to_leader_enabled
@@ -443,6 +502,7 @@ class Client(ClientWithProject):
                     self._ca_certificate,
                     self._client_certificate,
                     self._client_key,
+                    credentials=self.credentials,
                 )
                 self._instance_admin_api = InstanceAdminClient(
                     client_info=self._client_info,
@@ -481,6 +541,7 @@ class Client(ClientWithProject):
                     self._ca_certificate,
                     self._client_certificate,
                     self._client_key,
+                    credentials=self.credentials,
                 )
                 self._database_admin_api = DatabaseAdminClient(
                     client_info=self._client_info,
@@ -518,8 +579,7 @@ class Client(ClientWithProject):
         :rtype:
             :class:`~google.cloud.spanner_v1.DefaultTransactionOptions`
             or :class:`dict`
-        :returns: The default transaction options that are used by this client for all transactions.
-        """
+        :returns: The default transaction options that are used by this client for all transactions."""
         return self._default_transaction_options
 
     @property
@@ -532,15 +592,52 @@ class Client(ClientWithProject):
         :returns: The directed_read_options for the client."""
         return self._directed_read_options
 
-    def copy(self):
+    def copy(self) -> "Client":
         """Make a copy of this client.
 
-        Copies the local data stored as simple types but does not copy the
-        current state of any open connections with the Cloud Bigtable API.
+        Copies local client configuration (including ``client_options``,
+        ``client_info``, ``query_options``, ``route_to_leader_enabled``,
+        ``directed_read_options``, ``observability_options``,
+        ``default_transaction_options``, ``disable_builtin_metrics``,
+        ``client_context``, ``instance_type``, and TLS settings) without
+        copying open RPC connections. Clears ``credentials_file`` and
+        ``api_key`` on the copied ``client_options`` because resolved
+        credentials are passed directly.
 
         :rtype: :class:`.Client`
         :returns: A copy of the current client."""
-        return self.__class__(project=self.project, credentials=self._credentials)
+        if not self._client_options:
+            client_options = None
+        else:
+            client_options = copy.copy(self._client_options)
+        if client_options is not None:
+            client_options.credentials_file = None
+            client_options.api_key = None
+        if self._instance_type == "omni":
+            if client_options is None:
+                client_options = google.api_core.client_options.ClientOptions(
+                    api_endpoint=self._host
+                )
+            else:
+                client_options.api_endpoint = self._host
+        return self.__class__(
+            project=self.project,
+            credentials=self._credentials,
+            client_info=self._client_info,
+            client_options=client_options,
+            query_options=self._query_options,
+            route_to_leader_enabled=self._route_to_leader_enabled,
+            directed_read_options=copy.copy(self._directed_read_options),
+            observability_options=copy.copy(self._observability_options),
+            default_transaction_options=self._default_transaction_options,
+            disable_builtin_metrics=self._disable_builtin_metrics,
+            client_context=self._client_context,
+            instance_type=self._instance_type,
+            use_plain_text=self._use_plain_text,
+            ca_certificate=self._ca_certificate,
+            client_certificate=self._client_certificate,
+            client_key=self._client_key,
+        )
 
     def list_instance_configs(self, page_size=None):
         """List available instance configurations for the client's project.

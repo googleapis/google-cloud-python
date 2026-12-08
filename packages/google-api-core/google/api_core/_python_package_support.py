@@ -14,17 +14,29 @@
 
 """Code to check versions of dependencies used by Google Cloud Client Libraries."""
 
+import textwrap
 import warnings
 from collections import namedtuple
 from importlib import metadata
 from typing import Optional, Tuple
 
-from ._python_version_support import (
-    _flatten_message,
-    _get_distribution_and_import_packages,
-)
-
 ParsedVersion = Tuple[int, ...]
+
+
+def _flatten_message(text: str) -> str:
+    """Dedent a multi-line string and flatten it into a single line."""
+    return " ".join(textwrap.dedent(text).strip().split())
+
+
+def _get_distribution_and_import_packages(
+    import_package: str,
+) -> tuple[str, str | None]:
+    """Return ``(import_package, None)`` without scanning installed distributions."""
+    # NOTE(b/578467297, b/578099898): Do not call
+    # importlib.metadata.packages_distributions() here; it scans every
+    # .dist-info directory in site-packages and misses dotted namespace packages.
+    return import_package, None
+
 
 # Here we list all the packages for which we want to issue warnings
 # about deprecated and unsupported versions.
@@ -42,7 +54,7 @@ DependencyConstraint = namedtuple(
 PQC_GRPC_WARNING_TEMPLATE = (
     "Package {consumer_package} depends on {dependency_package}, currently installed at version {version_used_string}. "
     "grpcio < 1.83.0 does not support Post-Quantum Cryptography (PQC). "
-    "Support for non-PQC environments is deprecated. In October 2026, "
+    "Support for non-PQC environments is deprecated. In April 2027, "
     "Google Cloud Python packages will raise their minimum requirements "
     "(including google-api-core, grpcio, and grpcio-status) to enforce grpcio >= 1.83.0. "
     "For more details on Google Cloud's post-quantum security migration, visit: "

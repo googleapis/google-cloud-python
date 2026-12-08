@@ -23,7 +23,7 @@ import proto  # type: ignore
 
 from google.cloud.geminidataanalytics_v1beta.types import context as gcg_context
 from google.cloud.geminidataanalytics_v1beta.types import credentials as gcg_credentials
-from google.cloud.geminidataanalytics_v1beta.types import datasource
+from google.cloud.geminidataanalytics_v1beta.types import datasource, usage
 
 __protobuf__ = proto.module(
     package="google.cloud.geminidataanalytics.v1beta",
@@ -254,6 +254,8 @@ class QueryDataResponse(proto.Message):
             and may change at any time without notice. Do not write
             production code or business logic depending on the fields in
             this object.
+        token_usage (google.cloud.geminidataanalytics_v1beta.types.TokenUsage):
+            Overall token usage for the request.
     """
 
     generated_query: str = proto.Field(
@@ -282,6 +284,11 @@ class QueryDataResponse(proto.Message):
         number=9,
         message=struct_pb2.Struct,
     )
+    token_usage: usage.TokenUsage = proto.Field(
+        proto.MESSAGE,
+        number=10,
+        message=usage.TokenUsage,
+    )
 
 
 class ExecutedQueryResult(proto.Message):
@@ -296,13 +303,11 @@ class ExecutedQueryResult(proto.Message):
         total_row_count (int):
             The total number of rows in the full result
             set, if known. This may be an estimate or an
-            exact count.
-
-            Note: if an internal limit (such as LIMIT 1000)
-            was applied during query execution to guard
-            against excessive data transfer, this count
-            reflects the truncated result size rather than
-            the unrestricted table result size.
+            exact count. Note: if an internal limit (such as
+            LIMIT 1000) was applied during query execution
+            to guard against excessive data transfer, this
+            count reflects the truncated result size rather
+            than the unrestricted table result size.
         partial_result (bool):
             Set to true if the returned rows in ``query_result`` are a
             subset of the full result. This can happen, for example, if
@@ -416,6 +421,13 @@ class ListMessagesRequest(proto.Message):
             - create_time (e.g.,
               ``createTime > "2025-01-28T06:51:56-08:00"``)
             - update_time
+        pending_write_wait_skipped (bool):
+            Optional. If true, the wait for in-flight
+            writes on the most recent turn is skipped. By
+            default ListMessages waits for those writes to
+            become durable so a caller reading right after a
+            chat turn does not miss the tail of that turn's
+            messages.
     """
 
     parent: str = proto.Field(
@@ -433,6 +445,10 @@ class ListMessagesRequest(proto.Message):
     filter: str = proto.Field(
         proto.STRING,
         number=5,
+    )
+    pending_write_wait_skipped: bool = proto.Field(
+        proto.BOOL,
+        number=7,
     )
 
 
@@ -558,8 +574,9 @@ class ChatRequest(proto.Message):
 
         Values:
             THINKING_MODE_UNSPECIFIED (0):
-                Unspecified thinking mode, agent will use
-                THINKING mode by default.
+                The default value. For BigQuery and Looker
+                data sources, the agent uses FAST. For all other
+                data sources, the agent uses THINKING.
             FAST (1):
                 Fast mode, answers quickly.
             THINKING (2):
@@ -571,12 +588,12 @@ class ChatRequest(proto.Message):
         THINKING = 2
 
     class Model(proto.Enum):
-        r"""Model selection for the agent.
+        r"""Model selection for the agent for BigQuery users.
 
         Values:
             MODEL_UNSPECIFIED (0):
-                No model specified. The default model will be
-                used.
+                No model specified. Either preview or non
+                preview model can be used.
             LATEST_GA_MODEL (1):
                 Use the most up-to-date non-preview model.
                 This may constrain certain request level

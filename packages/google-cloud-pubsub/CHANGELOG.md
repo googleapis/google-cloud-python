@@ -4,6 +4,35 @@
 
 [1]: https://pypi.org/project/google-cloud-pubsub/#history
 
+## [2.44.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.43.0...google-cloud-pubsub-v2.44.0) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [2.43.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.42.0...google-cloud-pubsub-v2.43.0) (2026-10-15)
+
+
+### Features
+
+* update API sources and regenerate ([#18699](https://github.com/googleapis/google-cloud-python/issues/18699)) ([1aa57db](https://github.com/googleapis/google-cloud-python/commit/1aa57db6309e47e1a0505be80ed0443d2ca5a4d0))
+
+## [2.42.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.41.0...google-cloud-pubsub-v2.42.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [2.41.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.40.0...google-cloud-pubsub-v2.41.0) (2026-09-17)
+
+
+### Features
+
+* update API sources and regenerate ([#18396](https://github.com/googleapis/google-cloud-python/issues/18396)) ([e9f8e59](https://github.com/googleapis/google-cloud-python/commit/e9f8e590b7b395e660cc5437535166dfb920d246))
+* update API sources and regenerate. ([e9f8e59](https://github.com/googleapis/google-cloud-python/commit/e9f8e590b7b395e660cc5437535166dfb920d246))
+
 ## [2.40.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-pubsub-v2.39.2...google-cloud-pubsub-v2.40.0) (2026-09-03)
 
 

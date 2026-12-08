@@ -4,6 +4,110 @@
 
 [1]: https://pypi.org/project/google-api-core/#history
 
+## [2.46.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.45.0...google-api-core-v2.46.0) (2026-12-07)
+
+
+### Features
+
+* **google-api-core:** add normalize_client_options helper ([#19326](https://github.com/googleapis/google-cloud-python/issues/19326)) ([8a124ff](https://github.com/googleapis/google-cloud-python/commit/8a124ff82ce2c1cc391d02d40b334a32f7d27604))
+
+
+### Bug Fixes
+
+* **google-api-core:** remove import-time Python EOL FutureWarnings ([#19356](https://github.com/googleapis/google-cloud-python/issues/19356)) ([6f01b02](https://github.com/googleapis/google-cloud-python/commit/6f01b02ff2ccb47cf57e8dc61e9f1000880e3ae4))
+
+## [2.45.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.44.0...google-api-core-v2.45.0) (2026-12-02)
+
+
+### Features
+
+* **api_core:** add error logging feature gate and shared transport attempt logging helpers ([#19009](https://github.com/googleapis/google-cloud-python/issues/19009)) ([fa90cb6](https://github.com/googleapis/google-cloud-python/commit/fa90cb67c17150be63ddf4a86e4f9018d1df314e))
+* **api_core:** add HTTP transport attempt logging in _TraceContext ([#19011](https://github.com/googleapis/google-cloud-python/issues/19011)) ([64b8e0e](https://github.com/googleapis/google-cloud-python/commit/64b8e0e473b6a0afaecac65253faca8ab59f5373))
+* **api_core:** add shared universe_domain client and host helpers ([#19211](https://github.com/googleapis/google-cloud-python/issues/19211)) ([be7a791](https://github.com/googleapis/google-cloud-python/commit/be7a791f2f1fe5dd92bdc064e8471383eee83262))
+* **api_core:** add sync and async gRPC transport attempt logging interceptors ([#19010](https://github.com/googleapis/google-cloud-python/issues/19010)) ([9394dc5](https://github.com/googleapis/google-cloud-python/commit/9394dc5e76729890dcb85a728246f4046afa1c99))
+* **api_core:** restrict DirectPath to default universe ([#19163](https://github.com/googleapis/google-cloud-python/issues/19163)) ([ab6f215](https://github.com/googleapis/google-cloud-python/commit/ab6f2157dc00a1aadefd70e5854312e577f8c151))
+* **google-api-core:** centralize telemetry error attribute and trace context builders in _observability ([#18893](https://github.com/googleapis/google-cloud-python/issues/18893)) ([e0fb81e](https://github.com/googleapis/google-cloud-python/commit/e0fb81e2099f6d3171065ad6eb71f9172e605ff9))
+
+## [2.44.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.43.2...google-api-core-v2.44.0) (2026-11-05)
+
+
+### Features
+
+* **google-api-core:** extend ErrorInfo dict accessors, centralize status code extraction, and update StructuredLogFormatter ([#18884](https://github.com/googleapis/google-cloud-python/issues/18884)) ([0c3fa2b](https://github.com/googleapis/google-cloud-python/commit/0c3fa2b8bf60103f201fb349fe38ff058593568c))
+
+
+### Bug Fixes
+
+* **gapic-generator:** default client_options.api_endpoint to transport host for OpenTelemetry spans ([#18869](https://github.com/googleapis/google-cloud-python/issues/18869)) ([10cdc90](https://github.com/googleapis/google-cloud-python/commit/10cdc908c0fbd146ebdb7c170ad5df474344529e))
+* **google-api-core:** make RetryError picklable and copyable ([#18947](https://github.com/googleapis/google-cloud-python/issues/18947)) ([5ffc395](https://github.com/googleapis/google-cloud-python/commit/5ffc395a6f618f29cc1c1201c7da513ad16c3c40))
+
+## [2.43.2](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.43.1...google-api-core-v2.43.2) (2026-10-29)
+
+
+### Bug Fixes
+
+* **google-api-core:** align HTTP T3 and T4 OpenTelemetry span status and attributes ([#18868](https://github.com/googleapis/google-cloud-python/issues/18868)) ([deb2194](https://github.com/googleapis/google-cloud-python/commit/deb2194d3fd615e2054b165a2493cc9ddb36ee9b))
+* **google-api-core:** align OpenTelemetry span names, kinds, and T3 endpoint attributes with spec ([#18866](https://github.com/googleapis/google-cloud-python/issues/18866)) ([2a10196](https://github.com/googleapis/google-cloud-python/commit/2a1019643da54baae33e1737ee1506de178aa857))
+
+## [2.43.1](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.43.0...google-api-core-v2.43.1) (2026-10-28)
+
+
+### Bug Fixes
+
+* **google-api-core:** remove packages_distributions scan and shorten EOL warning window ([#18872](https://github.com/googleapis/google-cloud-python/issues/18872)) ([fa77b42](https://github.com/googleapis/google-cloud-python/commit/fa77b42af42933373c8143ac25635e376fcf3722))
+
+## [2.43.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.42.0...google-api-core-v2.43.0) (2026-10-22)
+
+
+### Features
+
+* **api_core:** support DirectPath over Interconnect with TLS composite credentials and ?force-xds ([#18431](https://github.com/googleapis/google-cloud-python/issues/18431)) ([fbd3188](https://github.com/googleapis/google-cloud-python/commit/fbd3188da49eee930a75d960fa57df12c4c9d32d))
+* **observability:** suppress redundant gRPC auto-instrumentation spans ([#18592](https://github.com/googleapis/google-cloud-python/issues/18592)) ([a597007](https://github.com/googleapis/google-cloud-python/commit/a5970072a0218060bc34857797c3008e0f30becf))
+
+## [2.42.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.41.0...google-api-core-v2.42.0) (2026-10-08)
+
+
+### Features
+
+* **observability:** implement universal 4-path OpenTelemetry tracing ([#18433](https://github.com/googleapis/google-cloud-python/issues/18433)) ([7d18b25](https://github.com/googleapis/google-cloud-python/commit/7d18b2575c5170518df0ba0e425d87a41f0eba56))
+
+## [2.41.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.40.0...google-api-core-v2.41.0) (2026-10-02)
+
+
+### Features
+
+* **api_core:** resumable upload supports request_body in constructor ([#18543](https://github.com/googleapis/google-cloud-python/issues/18543)) ([97bc619](https://github.com/googleapis/google-cloud-python/commit/97bc619323b524f8e686bb27c43bd7275f41c239))
+* **api-core:** support AsyncAuthorizedSession transport for resumable uploads ([#18544](https://github.com/googleapis/google-cloud-python/issues/18544)) ([9b96af7](https://github.com/googleapis/google-cloud-python/commit/9b96af76254c33b9c3e0ceb390bbaeab2e33bbea))
+* **auth:** Support sync credentials in AsyncAuthorizedSession ([#18542](https://github.com/googleapis/google-cloud-python/issues/18542)) ([3799568](https://github.com/googleapis/google-cloud-python/commit/379956865248ebc40e5b851ede520056e65abcac))
+
+## [2.40.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.39.0...google-api-core-v2.40.0) (2026-09-29)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [2.39.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.38.0...google-api-core-v2.39.0) (2026-09-24)
+
+
+### Features
+
+* **google-api-core:** add support for resumable uploads ([#18352](https://github.com/googleapis/google-cloud-python/issues/18352)) ([17d6c53](https://github.com/googleapis/google-cloud-python/commit/17d6c53698fa430d59fe43b81001e36459d24ef1))
+
+## [2.38.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.37.0...google-api-core-v2.38.0) (2026-09-17)
+
+
+### Features
+
+* **core:** add request hook to enrich T4 network spans with GCP resource attributes (E) ([#18272](https://github.com/googleapis/google-cloud-python/issues/18272)) ([1ca95e9](https://github.com/googleapis/google-cloud-python/commit/1ca95e90199cf0a40077437a4c00f8039599dd5e))
+
+## [2.37.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.36.0...google-api-core-v2.37.0) (2026-09-14)
+
+
+### Features
+
+* **gapic:** add OpenTelemetry T3 client method span wrapping in gapic_v1.method (D) ([#18274](https://github.com/googleapis/google-cloud-python/issues/18274)) ([156e319](https://github.com/googleapis/google-cloud-python/commit/156e31941b4bf6257a4d719b9630c388435660e8))
+
 ## [2.36.0](https://github.com/googleapis/google-cloud-python/compare/google-api-core-v2.35.0...google-api-core-v2.36.0) (2026-09-03)
 
 

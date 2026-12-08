@@ -57,6 +57,14 @@ from google.oauth2 import service_account
 from google.cloud.compute_v1.services.url_maps import UrlMapsClient, pagers, transports
 from google.cloud.compute_v1.types import compute
 
+try:
+    from google.api_core import version_header
+
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = True  # pragma: NO COVER
+except ImportError:  # pragma: NO COVER
+    HAS_GOOGLE_API_CORE_VERSION_HEADER = False
+
+
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
     "credential_type": "service account credentials",
@@ -160,6 +168,342 @@ def test__get_client_cert_source():
                 UrlMapsClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_aggregated_list_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(
+            type(client.transport.aggregated_list), "__call__"
+        ) as call:
+            call.return_value = compute.UrlMapsAggregatedList()
+            client.aggregated_list()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_delete_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.delete), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.delete()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_get_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.get), "__call__") as call:
+            call.return_value = compute.UrlMap()
+            client.get()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_insert_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.insert), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.insert()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_invalidate_cache_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(
+            type(client.transport.invalidate_cache), "__call__"
+        ) as call:
+            call.return_value = compute.Operation()
+            client.invalidate_cache()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_list_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.list), "__call__") as call:
+            call.return_value = compute.UrlMapList()
+            client.list()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_patch_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.patch), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.patch()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_test_iam_permissions_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(
+            type(client.transport.test_iam_permissions), "__call__"
+        ) as call:
+            call.return_value = compute.TestPermissionsResponse()
+            client.test_iam_permissions()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_update_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.update), "__call__") as call:
+            call.return_value = compute.Operation()
+            client.update()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
+
+
+@pytest.mark.parametrize(
+    "transport_name",
+    [
+        ("rest"),
+    ],
+)
+def test_validate_api_version_header(transport_name):
+    client = UrlMapsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport=transport_name
+    )
+    # TODO: Make this test unconditional once the minimum supported version of
+    # google-api-core becomes 2.19.0 or higher.
+    api_core_major, api_core_minor = [
+        int(part) for part in api_core_version.__version__.split(".")[0:2]
+    ]
+    if api_core_major > 2 or (api_core_major == 2 and api_core_minor >= 19):
+        # Mock the actual call within the gRPC stub, and fake the request.
+        with mock.patch.object(type(client.transport.validate), "__call__") as call:
+            call.return_value = compute.UrlMapsValidateResponse()
+            client.validate()
+
+        # Establish that the api version header was sent.
+        _, _, kw = call.mock_calls[0]
+        assert (
+            version_header.API_VERSION_METADATA_KEY,
+            "2026-11-01",
+        ) in kw["metadata"]
+    else:
+        pytest.skip(
+            "google-api-core>=2.19.0 is required for `google.api_core.version_header`"
+        )
 
 
 @pytest.mark.parametrize(
@@ -960,7 +1304,6 @@ def test_aggregated_list_rest_required_fields(
             "maxResults",
             "orderBy",
             "pageToken",
-            "returnPartialSuccess",
             "serviceProjectNumber",
         )
     )
@@ -2179,7 +2522,7 @@ def test_invalidate_cache_rest_flattened():
             project="project_value",
             url_map="url_map_value",
             cache_invalidation_rule_resource=compute.CacheInvalidationRule(
-                cache_tags=["cache_tags_value"]
+                backend_service="backend_service_value"
             ),
         )
         mock_args.update(sample_request)
@@ -2221,7 +2564,7 @@ def test_invalidate_cache_rest_flattened_error(transport: str = "rest"):
             project="project_value",
             url_map="url_map_value",
             cache_invalidation_rule_resource=compute.CacheInvalidationRule(
-                cache_tags=["cache_tags_value"]
+                backend_service="backend_service_value"
             ),
         )
 
@@ -2370,7 +2713,7 @@ def test_invalidate_cache_unary_rest_flattened():
             project="project_value",
             url_map="url_map_value",
             cache_invalidation_rule_resource=compute.CacheInvalidationRule(
-                cache_tags=["cache_tags_value"]
+                backend_service="backend_service_value"
             ),
         )
         mock_args.update(sample_request)
@@ -2412,7 +2755,7 @@ def test_invalidate_cache_unary_rest_flattened_error(transport: str = "rest"):
             project="project_value",
             url_map="url_map_value",
             cache_invalidation_rule_resource=compute.CacheInvalidationRule(
-                cache_tags=["cache_tags_value"]
+                backend_service="backend_service_value"
             ),
         )
 
@@ -2487,7 +2830,6 @@ def test_list_rest_required_fields(request_type=compute.ListUrlMapsRequest):
             "maxResults",
             "orderBy",
             "pageToken",
-            "returnPartialSuccess",
         )
     )
 
@@ -4392,9 +4734,15 @@ def test_insert_rest_call_success(request_type):
                 "expose_headers": ["expose_headers_value1", "expose_headers_value2"],
                 "max_age": 722,
             },
+            "dynamic_compression_policy": {
+                "compression_mode": "compression_mode_value"
+            },
             "fault_injection_policy": {
                 "abort": {"http_status": 1219, "percentage": 0.10540000000000001},
                 "delay": {"fixed_delay": {}, "percentage": 0.10540000000000001},
+            },
+            "image_optimization_policy": {
+                "query_parameter_interpretation": "query_parameter_interpretation_value"
             },
             "max_stream_duration": {},
             "request_mirror_policy": {
@@ -4542,6 +4890,7 @@ def test_insert_rest_call_success(request_type):
         ],
         "region": "region_value",
         "self_link": "self_link_value",
+        "status": {"quota_usage": {"forwarding_rules": 1725, "units": 563}},
         "tests": [
             {
                 "description": "description_value",
@@ -4786,8 +5135,11 @@ def test_invalidate_cache_rest_call_success(request_type):
     # send a request that will satisfy transcoding
     request_init = {"project": "sample1", "url_map": "sample2"}
     request_init["cache_invalidation_rule_resource"] = {
+        "backend_service": "backend_service_value",
         "cache_tags": ["cache_tags_value1", "cache_tags_value2"],
+        "content_type": "content_type_value",
         "host": "host_value",
+        "http_status": 1219,
         "path": "path_value",
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -5223,9 +5575,15 @@ def test_patch_rest_call_success(request_type):
                 "expose_headers": ["expose_headers_value1", "expose_headers_value2"],
                 "max_age": 722,
             },
+            "dynamic_compression_policy": {
+                "compression_mode": "compression_mode_value"
+            },
             "fault_injection_policy": {
                 "abort": {"http_status": 1219, "percentage": 0.10540000000000001},
                 "delay": {"fixed_delay": {}, "percentage": 0.10540000000000001},
+            },
+            "image_optimization_policy": {
+                "query_parameter_interpretation": "query_parameter_interpretation_value"
             },
             "max_stream_duration": {},
             "request_mirror_policy": {
@@ -5373,6 +5731,7 @@ def test_patch_rest_call_success(request_type):
         ],
         "region": "region_value",
         "self_link": "self_link_value",
+        "status": {"quota_usage": {"forwarding_rules": 1725, "units": 563}},
         "tests": [
             {
                 "description": "description_value",
@@ -5886,9 +6245,15 @@ def test_update_rest_call_success(request_type):
                 "expose_headers": ["expose_headers_value1", "expose_headers_value2"],
                 "max_age": 722,
             },
+            "dynamic_compression_policy": {
+                "compression_mode": "compression_mode_value"
+            },
             "fault_injection_policy": {
                 "abort": {"http_status": 1219, "percentage": 0.10540000000000001},
                 "delay": {"fixed_delay": {}, "percentage": 0.10540000000000001},
+            },
+            "image_optimization_policy": {
+                "query_parameter_interpretation": "query_parameter_interpretation_value"
             },
             "max_stream_duration": {},
             "request_mirror_policy": {
@@ -6036,6 +6401,7 @@ def test_update_rest_call_success(request_type):
         ],
         "region": "region_value",
         "self_link": "self_link_value",
+        "status": {"quota_usage": {"forwarding_rules": 1725, "units": 563}},
         "tests": [
             {
                 "description": "description_value",
@@ -6349,9 +6715,15 @@ def test_validate_rest_call_success(request_type):
                     ],
                     "max_age": 722,
                 },
+                "dynamic_compression_policy": {
+                    "compression_mode": "compression_mode_value"
+                },
                 "fault_injection_policy": {
                     "abort": {"http_status": 1219, "percentage": 0.10540000000000001},
                     "delay": {"fixed_delay": {}, "percentage": 0.10540000000000001},
+                },
+                "image_optimization_policy": {
+                    "query_parameter_interpretation": "query_parameter_interpretation_value"
                 },
                 "max_stream_duration": {},
                 "request_mirror_policy": {
@@ -6499,6 +6871,7 @@ def test_validate_rest_call_success(request_type):
             ],
             "region": "region_value",
             "self_link": "self_link_value",
+            "status": {"quota_usage": {"forwarding_rules": 1725, "units": 563}},
             "tests": [
                 {
                     "description": "description_value",

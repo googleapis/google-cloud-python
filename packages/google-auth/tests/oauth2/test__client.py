@@ -16,19 +16,13 @@ import datetime
 import http.client as http_client
 import json
 import os
-from unittest import mock
 import urllib
+from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers
-from google.auth import crypt
-from google.auth import exceptions
-from google.auth import iam
-from google.auth import jwt
-from google.auth import transport
+from google.auth import _helpers, crypt, exceptions, iam, jwt, transport
 from google.oauth2 import _client
-
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
 
@@ -347,6 +341,44 @@ def test_call_iam_generate_id_token_endpoint():
     # JWT does not store microseconds
     now = now.replace(microsecond=0)
     assert expiry == now
+
+
+@pytest.mark.parametrize(
+    "universe_domain,endpoint_template",
+    [
+        ("example.com", iam._IAM_IDTOKEN_ENDPOINT),
+        ("my.googleapis.com.example.com", iam._IAM_IDTOKEN_ENDPOINT),
+        (
+            "my.googleapis.com.example.com",
+            iam._build_iam_endpoint(
+                "{}", "my.googleapis.com.example.com", None, "generateIdToken"
+            ),
+        ),
+    ],
+)
+def test_call_iam_generate_id_token_endpoint_non_default_universe(
+    universe_domain, endpoint_template
+):
+    now = _helpers.utcnow()
+    id_token_expiry = _helpers.datetime_to_secs(now)
+    id_token = jwt.encode(SIGNER, {"exp": id_token_expiry}).decode("utf-8")
+    request = make_request({"token": id_token})
+
+    token, expiry = _client.call_iam_generate_id_token_endpoint(
+        request,
+        endpoint_template,
+        "fake_email",
+        "fake_audience",
+        "fake_access_token",
+        universe_domain=universe_domain,
+    )
+
+    assert request.call_args[1]["url"] == (
+        f"https://iamcredentials.{universe_domain}"
+        "/v1/projects/-/serviceAccounts/fake_email:generateIdToken"
+    )
+    assert token == id_token
+    assert expiry == now.replace(microsecond=0)
 
 
 def test_call_iam_generate_id_token_endpoint_no_id_token():

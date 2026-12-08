@@ -29,7 +29,6 @@ token exchange endpoint following the `OAuth 2.0 Token Exchange`_ spec.
 
 import abc
 import copy
-from dataclasses import dataclass
 import datetime
 import functools
 import io
@@ -37,17 +36,18 @@ import json
 import logging
 import re
 import threading
-from typing import Optional, TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Optional
 
-
-from google.auth import _helpers
-from google.auth import _regional_access_boundary_utils
-from google.auth import credentials
-from google.auth import exceptions
-from google.auth import impersonated_credentials
-from google.auth import metrics
-from google.oauth2 import sts
-from google.oauth2 import utils
+from google.auth import (
+    _helpers,
+    _regional_access_boundary_utils,
+    credentials,
+    exceptions,
+    impersonated_credentials,
+    metrics,
+)
+from google.oauth2 import sts, utils
 
 if TYPE_CHECKING:  # pragma: NO COVER
     import google.auth.transport
@@ -125,7 +125,7 @@ class Credentials(
         scopes=None,
         default_scopes=None,
         workforce_pool_user_project=None,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
         trust_boundary=None,
     ):
         """Instantiates an external account credentials object.
@@ -167,14 +167,14 @@ class Credentials(
         super(Credentials, self).__init__()
         self._audience = audience
         self._subject_token_type = subject_token_type
-        self._universe_domain = universe_domain
+        self._universe_domain = universe_domain or None
         self._token_url = token_url
         if self._token_url == _DEFAULT_TOKEN_URL:
             self._token_url = self._token_url.replace(
-                "{universe_domain}", self._universe_domain
+                "{universe_domain}", self.universe_domain
             )
         self._cloud_resource_manager_url = _CLOUD_RESOURCE_MANAGER.replace(
-            "{universe_domain}", self._universe_domain
+            "{universe_domain}", self.universe_domain
         )
         self._token_info_url = token_info_url
         self._credential_source = credential_source
@@ -417,6 +417,23 @@ class Credentials(
         # Scopes are required in order to retrieve a valid access token.
         project_number = self.project_number or self._workforce_pool_user_project
         if project_number and scopes:
+            # Avoid sending tokens minted for non-googleapis.com endpoints
+            # (e.g. another universe domain or custom proxy) to
+            # cloudresourcemanager.googleapis.com.
+            if _helpers.has_default_universe_host(self._cloud_resource_manager_url):
+                if not _helpers.has_default_universe_host(self._token_url):
+                    return None
+                # Impersonation is optional; calling
+                # has_default_universe_host(None) returns False and would block
+                # non-impersonated default-universe credentials.
+                if (
+                    self._service_account_impersonation_url
+                    and not _helpers.has_default_universe_host(
+                        self._service_account_impersonation_url
+                    )
+                ):
+                    return None
+
             headers = {}
             url = "{}{}".format(self._cloud_resource_manager_url, project_number)
             self.before_request(request, "GET", url, headers)
@@ -455,6 +472,9 @@ class Credentials(
                 HTTP requests.
             url (str): The URL of the request.
         """
+        if not _regional_access_boundary_utils.is_regional_access_boundary_lookup_enabled():
+            return
+
         if self._should_initialize_impersonated_credentials():
             with self._impersonation_lock:
                 if self._impersonated_credentials is None:
@@ -536,7 +556,8 @@ class Credentials(
             self.expiry = now + lifetime
 
     def _build_regional_access_boundary_lookup_url(
-        self, request: "Optional[google.auth.transport.Request]" = None  # noqa: F821
+        self,
+        request: "Optional[google.auth.transport.Request]" = None,  # noqa: F821
     ):
         """Builds and returns the URL for the Regional Access Boundary lookup API."""
         if getattr(self, "_impersonated_credentials", None):
@@ -742,11 +763,9 @@ class Credentials(
             credential_source=info.get("credential_source"),
             quota_project_id=info.get("quota_project_id"),
             workforce_pool_user_project=info.get("workforce_pool_user_project"),
-            universe_domain=info.get(
-                "universe_domain", credentials.DEFAULT_UNIVERSE_DOMAIN
-            ),
+            universe_domain=info.get("universe_domain"),
             trust_boundary=info.get("trust_boundary"),
-            **kwargs
+            **kwargs,
         )
 
     @classmethod

@@ -32,6 +32,7 @@ from google.apps.chat_v1.types import (
     availability,
     membership,
     message,
+    message_pin,
     reaction,
     section,
     space,
@@ -44,6 +45,7 @@ from google.apps.chat_v1.types import (
 from google.apps.chat_v1.types import availability as gc_availability
 from google.apps.chat_v1.types import membership as gc_membership
 from google.apps.chat_v1.types import message as gc_message
+from google.apps.chat_v1.types import message_pin as gc_message_pin
 from google.apps.chat_v1.types import reaction as gc_reaction
 from google.apps.chat_v1.types import section as gc_section
 from google.apps.chat_v1.types import space as gc_space
@@ -51,6 +53,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
@@ -93,6 +96,8 @@ class ChatServiceTransport(abc.ABC):
         "https://www.googleapis.com/auth/chat.messages.readonly",
         "https://www.googleapis.com/auth/chat.spaces",
         "https://www.googleapis.com/auth/chat.spaces.create",
+        "https://www.googleapis.com/auth/chat.spaces.pins",
+        "https://www.googleapis.com/auth/chat.spaces.pins.readonly",
         "https://www.googleapis.com/auth/chat.spaces.readonly",
         "https://www.googleapis.com/auth/chat.users.availability",
         "https://www.googleapis.com/auth/chat.users.availability.readonly",
@@ -568,6 +573,21 @@ class ChatServiceTransport(abc.ABC):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.list_message_pins: gapic_v1.method.wrap_method(
+                self.list_message_pins,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_message_pin: gapic_v1.method.wrap_method(
+                self.create_message_pin,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_message_pin: gapic_v1.method.wrap_method(
+                self.delete_message_pin,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.create_custom_emoji: gapic_v1.method.wrap_method(
                 self.create_custom_emoji,
                 default_retry=retries.Retry(
@@ -640,6 +660,20 @@ class ChatServiceTransport(abc.ABC):
             ),
             self.update_space_read_state: gapic_v1.method.wrap_method(
                 self.update_space_read_state,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.update_thread_read_state: gapic_v1.method.wrap_method(
+                self.update_thread_read_state,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -878,6 +912,20 @@ class ChatServiceTransport(abc.ABC):
             ),
             self.move_section_item: gapic_v1.method.wrap_method(
                 self.move_section_item,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.replace_message_cards: gapic_v1.method.wrap_method(
+                self.replace_message_cards,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -1140,6 +1188,36 @@ class ChatServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def list_message_pins(
+        self,
+    ) -> Callable[
+        [message_pin.ListMessagePinsRequest],
+        Union[
+            message_pin.ListMessagePinsResponse,
+            Awaitable[message_pin.ListMessagePinsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_message_pin(
+        self,
+    ) -> Callable[
+        [gc_message_pin.CreateMessagePinRequest],
+        Union[gc_message_pin.MessagePin, Awaitable[gc_message_pin.MessagePin]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_message_pin(
+        self,
+    ) -> Callable[
+        [message_pin.DeleteMessagePinRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def create_custom_emoji(
         self,
     ) -> Callable[
@@ -1197,6 +1275,18 @@ class ChatServiceTransport(abc.ABC):
         Union[
             gc_space_read_state.SpaceReadState,
             Awaitable[gc_space_read_state.SpaceReadState],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        Union[
+            gc_thread_read_state.ThreadReadState,
+            Awaitable[gc_thread_read_state.ThreadReadState],
         ],
     ]:
         raise NotImplementedError()
@@ -1369,6 +1459,18 @@ class ChatServiceTransport(abc.ABC):
         [section.MoveSectionItemRequest],
         Union[
             section.MoveSectionItemResponse, Awaitable[section.MoveSectionItemResponse]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def replace_message_cards(
+        self,
+    ) -> Callable[
+        [message.ReplaceMessageCardsRequest],
+        Union[
+            message.ReplaceMessageCardsResponse,
+            Awaitable[message.ReplaceMessageCardsResponse],
         ],
     ]:
         raise NotImplementedError()

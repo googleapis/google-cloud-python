@@ -14,22 +14,23 @@
 
 import asyncio
 import collections.abc
-from contextlib import asynccontextmanager
 import functools
 import http.client as http_client
 import inspect
 import logging
 import time
-from typing import Mapping, Optional, TYPE_CHECKING, Union
-import urllib.parse
 import warnings
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Mapping, Optional, Union
 
-from google.auth import _exponential_backoff, exceptions
+import google.auth.credentials
+import google.auth.transport._mtls_helper
+from google.auth import _exponential_backoff, _helpers, exceptions
 from google.auth.aio import transport
 from google.auth.aio.credentials import Credentials
 from google.auth.aio.transport import mtls
 from google.auth.exceptions import TimeoutError
-import google.auth.transport._mtls_helper
+from google.oauth2 import service_account
 
 if TYPE_CHECKING:  # pragma: NO COVER
     import aiohttp
@@ -43,11 +44,6 @@ else:
         ClientTimeout = None
 
 _LOGGER = logging.getLogger(__name__)
-_MTLS_URL_PREFIXES = [
-    "mtls.googleapis.com",
-    "mtls.sandbox.googleapis.com",
-    "p.googleapis.com",
-]
 
 # Tracks the internal aiohttp installation and usage
 try:
@@ -104,6 +100,137 @@ async def timeout_guard(timeout):
         _remaining_time()
 
 
+class _SyncCredentialsAdapter(Credentials):
+    """Adapts synchronous credentials to the asynchronous credentials interface.
+
+    :class:`AsyncAuthorizedSession` wraps :class:`google.auth.credentials.Credentials`
+    (e.g. application default credentials) with this adapter so that they can be
+    used with an asynchronous transport. Calls are delegated to the wrapped
+    credentials using a synchronous transport, and blocking calls such as
+    refreshing the access token run in a worker thread so that the event loop
+    is not blocked.
+
+    Args:
+        credentials (google.auth.credentials.Credentials): The synchronous
+            credentials to adapt.
+    """
+
+    def __init__(self, credentials: google.auth.credentials.Credentials):
+        self._credentials = credentials
+        # Synchronous credentials cannot use the asynchronous transport of the
+        # session, so they are called with a synchronous transport instead.
+        self._sync_request_instance = None
+        # Synchronous credentials are not safe to refresh concurrently, which
+        # concurrent requests would otherwise do from multiple worker threads.
+        # Instead, at most one refresh is in flight and concurrent callers share it.
+        self._pending_refresh: Optional["asyncio.Task[None]"] = None
+
+    @property
+    def _sync_request(self):
+        if self._sync_request_instance is None:
+            # Imported here because `requests` is an optional dependency of
+            # google-auth. It is installed alongside `aiohttp` by the `aiohttp` extra.
+            from google.auth.transport import requests as sync_requests
+
+            self._sync_request_instance = sync_requests.Request()
+        return self._sync_request_instance
+
+    def close(self):
+        if (
+            self._sync_request_instance is not None
+            and hasattr(self._sync_request_instance, "session")
+            and self._sync_request_instance.session is not None
+        ):
+            self._sync_request_instance.session.close()
+
+    @property
+    def token(self):
+        """Optional[str]: The bearer token that can be used in HTTP headers to make
+        authenticated requests."""
+        return self._credentials.token
+
+    @property
+    def expiry(self):
+        """Optional[datetime]: When the token expires and is no longer valid.
+        If this is None, the token is assumed to never expire."""
+        return self._credentials.expiry
+
+    @property
+    @_helpers.copy_docstring(google.auth.credentials.Credentials)
+    def valid(self):
+        return self._credentials.valid
+
+    @property
+    @_helpers.copy_docstring(google.auth.credentials.Credentials)
+    def expired(self):
+        return self._credentials.expired
+
+    async def _refresh_shared(self):
+        """Refreshes the wrapped credentials, joining a refresh already in flight.
+
+        The refresh is shielded from cancellation: a caller that is cancelled
+        while waiting (e.g. because of a timeout) stops waiting, but the refresh
+        completes so that the next caller joins it rather than starting a
+        second, concurrent refresh.
+        """
+        if self._pending_refresh is None or self._pending_refresh.done():
+            self._pending_refresh = asyncio.create_task(
+                asyncio.to_thread(self._credentials.refresh, self._sync_request)
+            )
+        await asyncio.shield(self._pending_refresh)
+
+    @_helpers.copy_docstring(Credentials)
+    async def apply(self, headers, token=None):
+        self._credentials.apply(headers, token=token)
+
+    @_helpers.copy_docstring(Credentials)
+    async def refresh(self, request):
+        await self._refresh_shared()
+
+    async def _refresh_self_signed_jwt_for_url(self, url):
+        """Refreshes a URL-derived self-signed JWT if supported by wrapped credentials.
+
+        Args:
+            url (Optional[str]): The request's URI.
+
+        Returns:
+            bool: ``True`` if the wrapped credentials use a URL-derived
+                self-signed JWT for ``url`` and its cached token was refreshed;
+                ``False`` otherwise.
+        """
+        refresh_for_url = getattr(
+            self._credentials, "_refresh_self_signed_jwt_for_url", None
+        )
+        if not callable(refresh_for_url):
+            return False
+        # Exact `is True` check avoids treating truthy Mock return values on
+        # mocked credentials as a completed URL-JWT refresh.
+        return await asyncio.to_thread(refresh_for_url, self._sync_request, url) is True
+
+    @_helpers.copy_docstring(Credentials)
+    async def before_request(self, request, method, url, headers):
+        # Skip _refresh_shared() when credentials mint a URL-derived self-signed
+        # JWT (e.g., unscoped service_account.Credentials without default_host):
+        # refresh() does not receive the request URL and would fail, whereas
+        # before_request() handles per-audience signing and lock-protected
+        # caching locally. Use getattr() to avoid coupling to service_account.
+        derive_audience = getattr(
+            self._credentials, "_derive_self_signed_jwt_audience", None
+        )
+        uses_url_jwt = callable(derive_audience) and isinstance(
+            derive_audience(url), str
+        )
+        if not uses_url_jwt and not self._credentials.valid:
+            await self._refresh_shared()
+        await asyncio.to_thread(
+            self._credentials.before_request,
+            self._sync_request,
+            method,
+            url,
+            headers,
+        )
+
+
 class AsyncAuthorizedSession:
     """This is an asynchronous implementation of :class:`google.auth.requests.AuthorizedSession` class.
     We utilize an instance of a class that implements :class:`google.auth.aio.transport.Request` configured
@@ -126,30 +253,42 @@ class AsyncAuthorizedSession:
     credentials' headers to the request and refreshing credentials as needed.
 
     Args:
-        credentials (google.auth.aio.credentials.Credentials):
-            The credentials to add to the request.
+        credentials (Union[google.auth.aio.credentials.Credentials, google.auth.credentials.Credentials]):
+            The credentials to add to the request. Synchronous credentials
+            (e.g. application default credentials) are also supported.
         auth_request (Optional[google.auth.aio.transport.Request]):
             An instance of a class that implements
             :class:`~google.auth.aio.transport.Request` used to make requests
             and refresh credentials. If not passed,
             an instance of :class:`~google.auth.aio.transport.aiohttp.Request`
             is created.
+        default_host (Optional[str]): A host like "pubsub.googleapis.com".
+            This is used when a self-signed JWT is created from service
+            account credentials.
 
     Raises:
         - google.auth.exceptions.TransportError: If `auth_request` is `None`
             and the external package `aiohttp` is not installed.
         - google.auth.exceptions.InvalidType: If the provided credentials are
-            not of type `google.auth.aio.credentials.Credentials`.
+            not of type `google.auth.aio.credentials.Credentials` or
+            `google.auth.credentials.Credentials`.
     """
 
     def __init__(
-        self, credentials: Credentials, auth_request: Optional[transport.Request] = None
+        self,
+        credentials: Union[Credentials, google.auth.credentials.Credentials],
+        auth_request: Optional[transport.Request] = None,
+        default_host: Optional[str] = None,
     ):
-        if not isinstance(credentials, Credentials):
+        if isinstance(credentials, google.auth.credentials.Credentials):
+            adapted_credentials: Credentials = _SyncCredentialsAdapter(credentials)
+        elif isinstance(credentials, Credentials):
+            adapted_credentials = credentials
+        else:
             raise exceptions.InvalidType(
-                f"The configured credentials of type {type(credentials)} are invalid and must be of type `google.auth.aio.credentials.Credentials`"
+                f"The configured credentials of type {type(credentials)} are invalid and must be of type `google.auth.aio.credentials.Credentials` or `google.auth.credentials.Credentials`"
             )
-        self._credentials = credentials
+        self._credentials: Credentials = adapted_credentials
         _auth_request = auth_request
         if not _auth_request and AIOHTTP_INSTALLED:
             _auth_request = AiohttpRequest()
@@ -163,8 +302,18 @@ class AsyncAuthorizedSession:
                 "`auth_request` must either be configured or the external package `aiohttp` must be installed to use the default value."
             )
         self._auth_request = _auth_request
+        self._default_host = default_host
+        # https://google.aip.dev/auth/4111
+        # Attempt to use self-signed JWTs when a service account is used.
+        # Configure after constructor validation so a failed __init__ does not
+        # mutate the caller's credentials.
+        if isinstance(credentials, service_account.Credentials):
+            credentials._create_self_signed_jwt(
+                "https://{}/".format(self._default_host) if self._default_host else None
+            )
         self._mtls_rotation_lock: Optional[asyncio.Lock] = None
         self._mtls_check_counter = 0
+        self._mtls_reconfig_counter = 0
         self._refresh_lock: Optional[asyncio.Lock] = None
         self._refresh_counter = 0
 
@@ -340,6 +489,7 @@ class AsyncAuthorizedSession:
         start_time = time.monotonic()
         refresh_counter_at_error = self._refresh_counter
         check_counter_at_error = self._mtls_check_counter
+        reconfig_counter_at_error = self._mtls_reconfig_counter
         async with timeout_guard(max_allowed_time) as with_timeout:
             await with_timeout(
                 # Note: before_request will attempt to refresh credentials if expired.
@@ -388,13 +538,9 @@ class AsyncAuthorizedSession:
                         channel_reconfigured = False
                         is_mtls_endpoint = False
                         if self._is_mtls:
-                            hostname = urllib.parse.urlsplit(url).hostname
-                            if hostname:
-                                is_mtls_endpoint = any(
-                                    hostname == prefix
-                                    or hostname.endswith("." + prefix)
-                                    for prefix in _MTLS_URL_PREFIXES
-                                )
+                            is_mtls_endpoint = (
+                                google.auth.transport._mtls_helper.is_mtls_endpoint(url)
+                            )
                             # Snapshot the stale certificate state BEFORE acquiring the lock.
                             # This represents the cert that caused the 401 rejection.
                             if is_mtls_endpoint:
@@ -448,6 +594,15 @@ class AsyncAuthorizedSession:
                                                         "Client certificate has changed, reconfiguring mTLS "
                                                         "channel."
                                                     )
+                                                    if self._mtls_init_task is not None:
+                                                        if not self._mtls_init_task.done():
+                                                            try:
+                                                                await (
+                                                                    self._mtls_init_task
+                                                                )
+                                                            except Exception:
+                                                                pass
+                                                        self._mtls_init_task = None
                                                     await self.configure_mtls_channel(
                                                         lambda: (
                                                             call_cert_bytes,
@@ -455,6 +610,7 @@ class AsyncAuthorizedSession:
                                                         )
                                                     )
                                                     channel_reconfigured = True
+                                                    self._mtls_reconfig_counter += 1
                                                 except Exception as e:
                                                     _LOGGER.error(
                                                         "Failed to reconfigure mTLS channel: %s",
@@ -479,382 +635,22 @@ class AsyncAuthorizedSession:
                                                         " certificate has not changed."
                                                     )
                                         if check_passed:
+                                            # Always increment so waiting tasks skip the check block
                                             self._mtls_check_counter += 1
-                        if self._refresh_lock is None:
-                            self._refresh_lock = asyncio.Lock()
-
-                        async with self._refresh_lock:
-                            # Check if another task already refreshed credentials while we were waiting
-                            if (
-                                not channel_reconfigured
-                                and self._refresh_counter > refresh_counter_at_error
-                            ):
-                                _LOGGER.debug(
-                                    "Credentials were already refreshed by a concurrent task. Skipping duplicate refresh."
-                                )
-                            else:
-                                try:
-                                    await self._credentials.refresh(self._auth_request)
-                                except NotImplementedError:
-                                    _LOGGER.debug(
-                                        "Credentials do not implement refresh()."
-                                    )
-                                except (
-                                    exceptions.RefreshError,
-                                    exceptions.InvalidOperation,
-                                ) as e:
-                                    _LOGGER.debug(
-                                        "Credential refresh failed, returning 401 response. Error: %s",
-                                        e,
-                                    )
-                                    return response
-                                else:
-                                    self._refresh_counter += 1
-
-                        if is_streaming:
-                            return response
-                        # Return None to explicitly signal successful recovery & trigger retry if needed
-                        return None
-
-                    async with timeout_guard(remaining_time) as auth_with_timeout:
-                        early_return_response = await auth_with_timeout(
-                            _recover_auth_state()
+                        refreshed_url_jwt = isinstance(
+                            self._credentials, _SyncCredentialsAdapter
+                        ) and await self._credentials._refresh_self_signed_jwt_for_url(
+                            url
                         )
-                except (Exception, asyncio.CancelledError):
-                    if hasattr(response, "close"):
-                        try:
-                            res = response.close()
-                            if inspect.isawaitable(res):
-                                await res
-                        except Exception:
-                            pass
-                    raise
-                # If it returned a response (meaning streaming or error), bail out
-                if early_return_response is not None:
-                    return early_return_response
-                if hasattr(response, "close"):
-                    try:
-                        res = response.close()
-                        if inspect.isawaitable(res):
-                            await res
-                    except Exception:
-                        pass
-                if max_allowed_time is not None:
-                    remaining_time = max(
-                        0.0, max_allowed_time - (time.monotonic() - start_time)
-                    )
-                    if remaining_time == 0.0:
-                        raise google.auth.exceptions.TimeoutError(
-                            "Timeout exceeded before retrying the request"
-                        )
-                kwargs["_auth_retry_count"] = _auth_retry_count + 1
-                return await self.request(
-                    method,
-                    url,
-                    data=data,
-                    headers=headers,
-                    max_allowed_time=remaining_time,
-                    timeout=timeout,
-                    total_attempts=total_attempts,
-                    **kwargs,
-                )
-        return response
+                        if not refreshed_url_jwt:
+                            if self._refresh_lock is None:
+                                self._refresh_lock = asyncio.Lock()
 
-    @functools.wraps(request)
-    async def get(
-        self,
-        url: str,
-        data: Optional[bytes] = None,
-        headers: Optional[Mapping[str, str]] = None,
-        max_allowed_time: float = transport._DEFAULT_TIMEOUT_SECONDS,
-        timeout: Union[float, ClientTimeout] = transport._DEFAULT_TIMEOUT_SECONDS,
-        total_attempts: Optional[int] = transport.DEFAULT_MAX_RETRY_ATTEMPTS,
-        **kwargs,
-    ) -> transport.Response:
-        """
-        Args:
-                url (str): The URI to be requested.
-                data (Optional[bytes]): The payload or body in HTTP request.
-                headers (Optional[Mapping[str, str]]): Request headers.
-                max_allowed_time (float):
-                If the method runs longer than this, a ``Timeout`` exception is
-                automatically raised. Unlike the ``timeout`` parameter, this
-                value applies to the total method execution time, even if
-                multiple requests are made under the hood.
-                timeout (float, aiohttp.ClientTimeout):
-                The amount of time in seconds to wait for the server response
-                with each individual request.
-                total_attempts (int):
-                The total number of retry attempts.
-
-                Mind that it is not guaranteed that the timeout error is raised
-                at ``max_allowed_time``. It might take longer, for example, if
-                an underlying request takes a lot of time, but the request
-                itself does not timeout, e.g. if a large file is being
-                transmitted. The timeout error will be raised after such
-                request completes.
-
-        Returns:
-                google.auth.aio.transport.Response: The HTTP response.
-
-        Raises:
-                google.auth.exceptions.TimeoutError: If the method does not complete within
-                the configured `max_allowed_time` or the request exceeds the configured
-                `timeout`.
-        """
-        return await self.request(
-            "GET",
-            url,
-            data,
-            headers,
-            max_allowed_time,
-            timeout,
-            total_attempts,
-            **kwargs,
-        )
-
-    @functools.wraps(request)
-    async def post(
-        self,
-        url: str,
-        data: Optional[bytes] = None,
-        headers: Optional[Mapping[str, str]] = None,
-        max_allowed_time: float = transport._DEFAULT_TIMEOUT_SECONDS,
-        timeout: Union[float, ClientTimeout] = transport._DEFAULT_TIMEOUT_SECONDS,
-        total_attempts: Optional[int] = transport.DEFAULT_MAX_RETRY_ATTEMPTS,
-        **kwargs,
-    ) -> transport.Response:
-        """
-        Args:
-                url (str): The URI to be requested.
-                data (Optional[bytes]): The payload or body in HTTP request.
-                headers (Optional[Mapping[str, str]]): Request headers.
-                max_allowed_time (float):
-                If the method runs longer than this, a ``Timeout`` exception is
-                automatically raised. Unlike the ``timeout`` parameter, this
-                value applies to the total method execution time, even if
-                multiple requests are made under the hood.
-                timeout (float, aiohttp.ClientTimeout):
-                The amount of time in seconds to wait for the server response
-                with each individual request.
-                total_attempts (int):
-                The total number of retry attempts.
-
-                Mind that it is not guaranteed that the timeout error is raised
-                at ``max_allowed_time``. It might take longer, for example, if
-                an underlying request takes a lot of time, but the request
-                itself does not timeout, e.g. if a large file is being
-                transmitted. The timeout error will be raised after such
-                request completes.
-
-        Returns:
-                google.auth.aio.transport.Response: The HTTP response.
-
-        Raises:
-                google.auth.exceptions.TimeoutError: If the method does not complete within
-                the configured `max_allowed_time` or the request exceeds the configured
-                `timeout`.
-        """
-        return await self.request(
-            "POST",
-            url,
-            data,
-            headers,
-            max_allowed_time,
-            timeout,
-            total_attempts,
-            **kwargs,
-        )
-
-    @functools.wraps(request)
-    async def put(
-        self,
-        url: str,
-        data: Optional[bytes] = None,
-        headers: Optional[Mapping[str, str]] = None,
-        max_allowed_time: float = transport._DEFAULT_TIMEOUT_SECONDS,
-        timeout: Union[float, ClientTimeout] = transport._DEFAULT_TIMEOUT_SECONDS,
-        total_attempts: Optional[int] = transport.DEFAULT_MAX_RETRY_ATTEMPTS,
-        **kwargs,
-    ) -> transport.Response:
-        """
-        Args:
-                url (str): The URI to be requested.
-                data (Optional[bytes]): The payload or body in HTTP request.
-                headers (Optional[Mapping[str, str]]): Request headers.
-                max_allowed_time (float):
-                If the method runs longer than this, a ``Timeout`` exception is
-                automatically raised. Unlike the ``timeout`` parameter, this
-                value applies to the total method execution time, even if
-                multiple requests are made under the hood.
-                timeout (float, aiohttp.ClientTimeout):
-                The amount of time in seconds to wait for the server response
-                with each individual request.
-                total_attempts (int):
-                The total number of retry attempts.
-
-                Mind that it is not guaranteed that the timeout error is raised
-                at ``max_allowed_time``. It might take longer, for example, if
-                an underlying request takes a lot of time, but the request
-                itself does not timeout, e.g. if a large file is being
-                transmitted. The timeout error will be raised after such
-                request completes.
-
-        Returns:
-                google.auth.aio.transport.Response: The HTTP response.
-
-        Raises:
-                google.auth.exceptions.TimeoutError: If the method does not complete within
-                the configured `max_allowed_time` or the request exceeds the configured
-                `timeout`.
-        """
-        return await self.request(
-            "PUT",
-            url,
-            data,
-            headers,
-            max_allowed_time,
-            timeout,
-            total_attempts,
-            **kwargs,
-        )
-
-    @functools.wraps(request)
-    async def patch(
-        self,
-        url: str,
-        data: Optional[bytes] = None,
-        headers: Optional[Mapping[str, str]] = None,
-        max_allowed_time: float = transport._DEFAULT_TIMEOUT_SECONDS,
-        timeout: Union[float, ClientTimeout] = transport._DEFAULT_TIMEOUT_SECONDS,
-        total_attempts: Optional[int] = transport.DEFAULT_MAX_RETRY_ATTEMPTS,
-        **kwargs,
-    ) -> transport.Response:
-        """
-        Args:
-                url (str): The URI to be requested.
-                data (Optional[bytes]): The payload or body in HTTP request.
-                headers (Optional[Mapping[str, str]]): Request headers.
-                max_allowed_time (float):
-                If the method runs longer than this, a ``Timeout`` exception is
-                automatically raised. Unlike the ``timeout`` parameter, this
-                value applies to the total method execution time, even if
-                multiple requests are made under the hood.
-                timeout (float, aiohttp.ClientTimeout):
-                The amount of time in seconds to wait for the server response
-                with each individual request.
-                total_attempts (int):
-                The total number of retry attempts.
-
-                Mind that it is not guaranteed that the timeout error is raised
-                at ``max_allowed_time``. It might take longer, for example, if
-                an underlying request takes a lot of time, but the request
-                itself does not timeout, e.g. if a large file is being
-                transmitted. The timeout error will be raised after such
-                request completes.
-
-        Returns:
-                google.auth.aio.transport.Response: The HTTP response.
-
-        Raises:
-                google.auth.exceptions.TimeoutError: If the method does not complete within
-                the configured `max_allowed_time` or the request exceeds the configured
-                `timeout`.
-        """
-        return await self.request(
-            "PATCH",
-            url,
-            data,
-            headers,
-            max_allowed_time,
-            timeout,
-            total_attempts,
-            **kwargs,
-        )
-
-    @functools.wraps(request)
-    async def delete(
-        self,
-        url: str,
-        data: Optional[bytes] = None,
-        headers: Optional[Mapping[str, str]] = None,
-        max_allowed_time: float = transport._DEFAULT_TIMEOUT_SECONDS,
-        timeout: Union[float, ClientTimeout] = transport._DEFAULT_TIMEOUT_SECONDS,
-        total_attempts: Optional[int] = transport.DEFAULT_MAX_RETRY_ATTEMPTS,
-        **kwargs,
-    ) -> transport.Response:
-        """
-        Args:
-                url (str): The URI to be requested.
-                data (Optional[bytes]): The payload or body in HTTP request.
-                headers (Optional[Mapping[str, str]]): Request headers.
-                max_allowed_time (float):
-                If the method runs longer than this, a ``Timeout`` exception is
-                automatically raised. Unlike the ``timeout`` parameter, this
-                value applies to the total method execution time, even if
-                multiple requests are made under the hood.
-                timeout (float, aiohttp.ClientTimeout):
-                The amount of time in seconds to wait for the server response
-                with each individual request.
-                total_attempts (int):
-                The total number of retry attempts.
-
-                Mind that it is not guaranteed that the timeout error is raised
-                at ``max_allowed_time``. It might take longer, for example, if
-                an underlying request takes a lot of time, but the request
-                itself does not timeout, e.g. if a large file is being
-                transmitted. The timeout error will be raised after such
-                request completes.
-
-        Returns:
-                google.auth.aio.transport.Response: The HTTP response.
-
-        Raises:
-                google.auth.exceptions.TimeoutError: If the method does not complete within
-                the configured `max_allowed_time` or the request exceeds the configured
-                `timeout`.
-        """
-        return await self.request(
-            "DELETE",
-            url,
-            data,
-            headers,
-            max_allowed_time,
-            timeout,
-            total_attempts,
-            **kwargs,
-        )
-
-    @property
-    def is_mtls(self):
-        """Indicates if mutual TLS is enabled."""
-        return self._is_mtls
-
-    async def close(self) -> None:
-        """
-        Close the underlying auth request session.
-        """
-        try:
-            if self._mtls_init_task and not self._mtls_init_task.done():
-                self._mtls_init_task.cancel()
-                try:
-                    await self._mtls_init_task
-                except (Exception, asyncio.CancelledError):
-                    pass
-        finally:
-            while self._old_auth_requests:
-                old_request = self._old_auth_requests.pop(0)
-                try:
-                    if hasattr(old_request, "close"):
-                        res = old_request.close()
-                        if inspect.isawaitable(res):
-                            await res
-                except Exception:
-                    pass
-            try:
-                if hasattr(self._auth_request, "close"):
-                    res = self._auth_request.close()
-                    if inspect.isawaitable(res):
-                        await res
-            except Exception:
-                pass
+                            async with self._refresh_lock:
+                                # Check if another task already refreshed credentials while we were waiting
+                                if (
+                                    not channel_reconfigured
+                                    and self._refresh_counter > refresh_counter_at_error
+                                ):
+                                    _LOGGER.debug(
+                                        "Credentials were already refreshed by a concurrent task. Skipping dupl

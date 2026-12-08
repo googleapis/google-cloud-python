@@ -20,8 +20,7 @@ import logging
 import warnings
 
 from google.auth import exceptions
-from google.auth.transport import _mtls_helper
-from google.auth.transport import mtls
+from google.auth.transport import _mtls_helper, mtls
 from google.oauth2 import service_account
 
 try:
@@ -43,7 +42,7 @@ if isinstance(_grpc_ver_str, str):
     if _parts and tuple(_parts) < (1, 83, 0):
         warnings.warn(
             "grpcio < 1.83.0 does not support Post-Quantum Cryptography (PQC). "
-            "Support for non-PQC environments is deprecated. In October 2026, "
+            "Support for non-PQC environments is deprecated. In April 2027, "
             "google-auth will raise its minimum requirements "
             "to enforce grpcio >= 1.83.0. "
             "For more details on Google Cloud's post-quantum security migration, visit: "
@@ -129,7 +128,8 @@ def secure_authorized_channel(
     target,
     ssl_credentials=None,
     client_cert_callback=None,
-    **kwargs
+    default_host=None,
+    **kwargs,
 ):
     """Creates a secure authorized gRPC channel.
 
@@ -261,6 +261,9 @@ def secure_authorized_channel(
             ssl_credentials; providing both will raise an exception.
             This argument does nothing unless `GOOGLE_API_USE_CLIENT_CERTIFICATE`
             environment variable is explicitly set to `true`.
+        default_host (Optional[str]): A host like "pubsub.googleapis.com".
+            This is used when a self-signed JWT is created from service
+            account credentials.
         kwargs: Additional arguments to pass to :func:`grpc.secure_channel`.
 
     Returns:
@@ -271,7 +274,11 @@ def secure_authorized_channel(
             creation failed for any reason.
     """
     # Create the metadata plugin for inserting the authorization header.
-    metadata_plugin = AuthMetadataPlugin(credentials, request)
+    # Forward default_host so service account credentials can mint
+    # self-signed JWTs with the intended audience (AIP-4111).
+    metadata_plugin = AuthMetadataPlugin(
+        credentials, request, default_host=default_host
+    )
 
     # Create a set of grpc.CallCredentials using the metadata plugin.
     google_auth_credentials = grpc.metadata_call_credentials(metadata_plugin)

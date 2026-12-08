@@ -25,6 +25,7 @@ import pytest
 from google.api_core import client_options, grpc_helpers
 from google.api_core import exceptions as core_exceptions
 from google.auth.credentials import AnonymousCredentials
+from google.oauth2 import credentials as oauth2_credentials
 
 from google.cloud.bigtable.data import TABLE_DEFAULT, mutations
 from google.cloud.bigtable.data._cross_sync import CrossSync
@@ -82,6 +83,19 @@ def mock_metrics_batch_write():
         yield
 
 
+class _StubCredentials(oauth2_credentials.Credentials):
+    """Non-anonymous credential stub with a read-only ``universe_domain``
+    property across all supported ``google-auth`` versions."""
+
+    def __init__(self, universe_domain: str = "googleapis.com"):
+        super().__init__("token")
+        self._test_universe_domain = universe_domain
+
+    @property
+    def universe_domain(self) -> str:
+        return self._test_universe_domain
+
+
 @CrossSync._Sync_Impl.add_mapping_decorator("TestBigtableDataClient")
 class TestBigtableDataClient:
     @staticmethod
@@ -99,7 +113,7 @@ class TestBigtableDataClient:
 
             warnings.filterwarnings("ignore", category=RuntimeWarning)
         else:
-            kwargs["credentials"] = kwargs.get("credentials", AnonymousCredentials())
+            kwargs["credentials"] = kwargs.get("credentials", _StubCredentials())
             kwargs["project"] = kwargs.get("project", "project-id")
         if use_mtls is not None:
             env_mask["GOOGLE_API_USE_MTLS_ENDPOINT"] = use_mtls
@@ -114,7 +128,7 @@ class TestBigtableDataClient:
         )
 
         expected_project = "project-id"
-        expected_credentials = AnonymousCredentials()
+        expected_credentials = _StubCredentials()
         client = self._make_client(
             project="project-id", credentials=expected_credentials, use_emulator=False
         )
@@ -250,23 +264,37 @@ class TestBigtableDataClient:
     def test_metrics_exporter_init_shares_arguments(
         self, exporter_mock_sync, exporter_mock_async
     ):
-        expected_credentials = AnonymousCredentials()
+        import os
+
+        expected_credentials = _StubCredentials()
         expected_project = "custom_project"
-        expected_options = client_options.ClientOptions()
-        expected_options.credentials_file = None
-        expected_options.quota_project_id = None
+        cert_source = mock.Mock()
+        input_options = client_options.ClientOptions(
+            client_cert_source=cert_source,
+            api_audience="https://bigtable.googleapis.com/",
+        )
         mock_called = (
             exporter_mock_async if CrossSync._Sync_Impl.is_async else exporter_mock_sync
         )
-        with self._make_client(
-            project=expected_project,
-            credentials=expected_credentials,
-            client_options=expected_options,
-            use_emulator=False,
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
         ):
-            mock_called.assert_called_once_with(
-                credentials=expected_credentials, client_options=expected_options
-            )
+            with self._make_client(
+                project=expected_project,
+                credentials=expected_credentials,
+                client_options=input_options,
+                use_emulator=False,
+            ) as client:
+                mock_called.assert_called_once()
+                call_kwargs = mock_called.call_args.kwargs
+                assert call_kwargs["credentials"] == client._credentials
+                exporter_options = call_kwargs["client_options"]
+                assert isinstance(exporter_options, client_options.ClientOptions)
+                assert exporter_options is not input_options
+                assert exporter_options.universe_domain == "googleapis.com"
+                assert exporter_options.client_cert_source is cert_source
+                assert exporter_options.api_endpoint is None
+                assert exporter_options.api_audience is None
 
     @mock.patch(
         "google.cloud.bigtable.data._async.client.BigtableMetricsExporter",
@@ -345,6 +373,32 @@ class TestBigtableDataClient:
             client._start_background_channel_refresh()
             assert client._channel_refresh_task is None
             ping_and_warm.assert_not_called()
+
+    def test__start_background_channel_refresh_task_creation_failure(self, caplog):
+        import logging
+
+        client = self._make_client(
+            project="project-id", _disable_background_refresh=True
+        )
+        client._disable_background_refresh = False
+        client._emulator_host = None
+        with mock.patch.object(
+            CrossSync._Sync_Impl,
+            "create_daemon_task",
+            side_effect=RuntimeError("can't start new thread"),
+        ) as mock_create_task:
+            target_logger = logging.getLogger(client.__class__.__module__)
+            target_logger.addHandler(caplog.handler)
+            with caplog.at_level(logging.WARNING, logger="google.cloud.bigtable.data"):
+                client._start_background_channel_refresh()
+                assert client._channel_refresh_task is None
+                assert "Failed to start background channel refresh task" in caplog.text
+                assert "can't start new thread" in caplog.text
+                mock_create_task.assert_called_once_with(
+                    client._manage_channel,
+                    task_name=f"{client.__class__.__name__} channel refresh",
+                )
+        client.close()
 
     def test__ping_and_warm_instances(self):
         """test ping and warm with mocked asyncio.gather"""
@@ -1055,8 +1109,7 @@ class TestBigtableDataClient:
 
     def test_credential_universe_domain_matches_GDU(self):
         """Test with credentials"""
-        creds = AnonymousCredentials()
-        creds._universe_domain = "googleapis.com"
+        creds = _StubCredentials("googleapis.com")
         with self._make_client(project="project_id", credentials=creds) as client:
             assert client.universe_domain == "googleapis.com"
 
@@ -1072,13 +1125,9 @@ class TestBigtableDataClient:
     def test_configured_universe_domain_mismatched_credentials(self):
         """Test that configured universe domain errors with mismatched universe
         domain credentials."""
-        creds = AnonymousCredentials()
-        universe_exists = hasattr(creds, "universe_domain")
-        if not universe_exists:
-            pytest.skip("Skip test for older versions of google-auth")
         universe_domain = "test-universe.test"
         options = client_options.ClientOptions(universe_domain=universe_domain)
-        creds._universe_domain = "different-universe"
+        creds = _StubCredentials("different-universe")
         with pytest.raises(ValueError) as exc:
             self._make_client(
                 project="project_id",
@@ -1090,13 +1139,105 @@ class TestBigtableDataClient:
         err_msg = f"The configured universe domain ({universe_domain}) does not match the universe domain found in the credentials ({creds.universe_domain}). If you haven't configured the universe domain explicitly, `googleapis.com` is the default."
         assert exc.value.args[0] == err_msg
 
+    def test_metrics_exporter_uses_universe_domain(self):
+        """BigtableMetricsExporter should stay enabled in custom universes and target monitoring.{universe_domain}."""
+        import os
+
+        universe_domain = "custom-universe.test"
+        creds = _StubCredentials(universe_domain)
+        options = client_options.ClientOptions(universe_domain=universe_domain)
+        with self._make_client(
+            project="project_id",
+            credentials=creds,
+            client_options=options,
+            use_emulator=False,
+            use_mtls="never",
+        ) as client:
+            assert client.universe_domain == universe_domain
+            assert client.api_endpoint == f"bigtable.{universe_domain}"
+            assert len(client._metrics.handlers) == 1
+            exporter = client._metrics.handlers[0]._exporter
+            assert exporter.client.universe_domain == universe_domain
+            assert exporter.client.api_endpoint == f"monitoring.{universe_domain}"
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": universe_domain}
+        ):
+            with self._make_client(
+                project="project_id",
+                credentials=creds,
+                use_emulator=False,
+                use_mtls="never",
+            ) as client:
+                assert client.universe_domain == universe_domain
+                assert client.api_endpoint == f"bigtable.{universe_domain}"
+                assert len(client._metrics.handlers) == 1
+                exporter = client._metrics.handlers[0]._exporter
+                assert exporter.client.universe_domain == universe_domain
+                assert exporter.client.api_endpoint == f"monitoring.{universe_domain}"
+
+    def test_metrics_exporter_disabled_with_anonymous_credentials(self):
+        """BigtableMetricsExporter should be disabled when AnonymousCredentials are used."""
+        with (
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.BigtableMetricsExporter"
+            ) as exporter_mock_async,
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.BigtableMetricsExporter"
+            ) as exporter_mock_sync,
+        ):
+            with self._make_client(
+                project="project_id",
+                credentials=AnonymousCredentials(),
+                use_emulator=False,
+                use_mtls="never",
+            ) as client:
+                assert len(client._metrics.handlers) == 0
+                exporter_mock_async.assert_not_called()
+                exporter_mock_sync.assert_not_called()
+
+    def test_metrics_exporter_disabled_with_custom_api_endpoint(self):
+        """BigtableMetricsExporter should be disabled when a custom api_endpoint is set."""
+        universe_domain = "custom-universe.test"
+        cases = [
+            (
+                _StubCredentials(),
+                client_options.ClientOptions(api_endpoint="bigtable.custom.local:443"),
+            ),
+            (
+                _StubCredentials(universe_domain),
+                client_options.ClientOptions(
+                    api_endpoint="bigtable.custom.local:443",
+                    universe_domain=universe_domain,
+                ),
+            ),
+        ]
+        with (
+            mock.patch(
+                "google.cloud.bigtable.data._async.client.BigtableMetricsExporter"
+            ) as exporter_mock_async,
+            mock.patch(
+                "google.cloud.bigtable.data._sync_autogen.client.BigtableMetricsExporter"
+            ) as exporter_mock_sync,
+        ):
+            for creds, options in cases:
+                with self._make_client(
+                    project="project_id",
+                    credentials=creds,
+                    client_options=options,
+                    use_emulator=False,
+                    use_mtls="never",
+                ) as client:
+                    assert client.api_endpoint == "bigtable.custom.local:443"
+                    assert len(client._metrics.handlers) == 0
+                    exporter_mock_async.assert_not_called()
+                    exporter_mock_sync.assert_not_called()
+
     def test_configured_universe_domain_matches_credentials(self):
         """Test that configured universe domain succeeds with matching universe
         domain credentials."""
         universe_domain = "test-universe.test"
         options = client_options.ClientOptions(universe_domain=universe_domain)
-        creds = AnonymousCredentials()
-        creds._universe_domain = universe_domain
+        creds = _StubCredentials(universe_domain)
         with self._make_client(
             project="project_id",
             credentials=creds,
@@ -1105,6 +1246,78 @@ class TestBigtableDataClient:
         ) as client:
             assert client.universe_domain == universe_domain
             assert client.api_endpoint == f"bigtable.{universe_domain}"
+
+    def test_adc_credentials_universe_mismatch(self):
+        """Resolved ADC credentials must be validated against client universe_domain before opening a channel."""
+        import os
+
+        from google.api_core.universe import UniverseMismatchError
+
+        with (
+            mock.patch(
+                "google.auth.default",
+                return_value=(_StubCredentials("tpc.test"), "project_id"),
+            ),
+            mock.patch.object(
+                CrossSync._Sync_Impl.GapicClient, "__init__"
+            ) as gapic_init,
+        ):
+            with pytest.raises(UniverseMismatchError):
+                self._make_client(
+                    project="project_id",
+                    credentials=None,
+                    use_emulator=False,
+                    use_mtls="never",
+                )
+            gapic_init.assert_not_called()
+        with (
+            mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "tpc.test"}),
+            mock.patch(
+                "google.auth.default",
+                return_value=(_StubCredentials("googleapis.com"), "project_id"),
+            ),
+            mock.patch.object(
+                CrossSync._Sync_Impl.GapicClient, "__init__"
+            ) as gapic_init,
+        ):
+            with pytest.raises(UniverseMismatchError):
+                self._make_client(
+                    project="project_id",
+                    credentials=None,
+                    use_emulator=False,
+                    use_mtls="never",
+                )
+            gapic_init.assert_not_called()
+
+    def test_anonymous_credentials_allowed_in_custom_universe(self):
+        """AnonymousCredentials should be exempted from universe validation in custom universes."""
+        universe_domain = "tpc.test"
+        options = client_options.ClientOptions(universe_domain=universe_domain)
+        with self._make_client(
+            project="project_id",
+            credentials=AnonymousCredentials(),
+            client_options=options,
+            use_emulator=False,
+            use_mtls="never",
+        ) as client:
+            assert client.universe_domain == universe_domain
+            assert len(client._metrics.handlers) == 0
+
+    def test_uncached_compute_engine_credentials_skip_validation(self):
+        """Uncached compute_engine.Credentials should not trigger synchronous MDS requests."""
+        from google.auth import compute_engine
+
+        creds = compute_engine.Credentials()
+        options = client_options.ClientOptions(universe_domain="tpc.test")
+        with self._make_client(
+            project="project_id",
+            credentials=creds,
+            client_options=options,
+            use_emulator=False,
+            use_mtls="never",
+        ) as client:
+            assert client.universe_domain == "tpc.test"
+            assert not getattr(creds, "_universe_domain_cached", False)
 
 
 @CrossSync._Sync_Impl.add_mapping_decorator("TestTable")
@@ -1262,19 +1475,46 @@ class TestTable:
             assert "operation_timeout must be greater than 0" in str(e.value)
         client.close()
 
+    def test_table_ctor_task_creation_failure_warns_and_continues(self, caplog):
+        import logging
+
+        client = self._make_client()
+        with mock.patch.object(
+            CrossSync._Sync_Impl,
+            "create_task",
+            side_effect=RuntimeError("can't start new thread"),
+        ) as mock_create_task:
+            with caplog.at_level(logging.WARNING):
+                table = self._make_one(client)
+                assert table._register_instance_future is None
+                assert "Failed to start background instance registration" in caplog.text
+                assert "can't start new thread" in caplog.text
+                mock_create_task.assert_called_once_with(
+                    client._register_instance,
+                    table.instance_id,
+                    table.app_profile_id,
+                    id(table),
+                    sync_executor=client._executor,
+                )
+        with table:
+            pass
+        table.close()
+        client.close()
+
     @pytest.mark.parametrize(
-        "fn_name,fn_args,is_stream,extra_retryables",
+        "fn_name,fn_args,is_read_rows_fn,is_stream,extra_retryables",
         [
-            ("read_rows_stream", (ReadRowsQuery(),), True, ()),
-            ("read_rows", (ReadRowsQuery(),), True, ()),
-            ("read_row", (b"row_key",), True, ()),
-            ("read_rows_sharded", ([ReadRowsQuery()],), True, ()),
-            ("row_exists", (b"row_key",), True, ()),
-            ("sample_row_keys", (), False, ()),
-            ("mutate_row", (b"row_key", [DeleteAllFromRow()]), False, ()),
+            ("read_rows_stream", (ReadRowsQuery(),), True, True, ()),
+            ("read_rows", (ReadRowsQuery(),), True, True, ()),
+            ("read_row", (b"row_key",), True, True, ()),
+            ("read_rows_sharded", ([ReadRowsQuery()],), True, True, ()),
+            ("row_exists", (b"row_key",), True, True, ()),
+            ("sample_row_keys", (), False, False, ()),
+            ("mutate_row", (b"row_key", [DeleteAllFromRow()]), False, False, ()),
             (
                 "bulk_mutate_rows",
                 ([mutations.RowMutationEntry(b"key", [DeleteAllFromRow()])],),
+                False,
                 False,
                 (_MutateRowsIncomplete,),
             ),
@@ -1310,6 +1550,7 @@ class TestTable:
         expected_retryables,
         fn_name,
         fn_args,
+        is_read_rows_fn,
         is_stream,
         extra_retryables,
     ):
@@ -1319,6 +1560,11 @@ class TestTable:
         if is_stream:
             retry_fn += "_stream"
         retry_fn = f"CrossSync._Sync_Impl.{retry_fn}"
+        subpackage = "_sync_autogen"
+        if is_read_rows_fn:
+            predicate_builder = f"google.cloud.bigtable.data.{subpackage}._read_rows._rst_stream_aware_predicate"
+        else:
+            predicate_builder = "google.api_core.retry.if_exception_type"
         with mock.patch(
             f"google.cloud.bigtable.data._cross_sync.{retry_fn}"
         ) as retry_fn_mock:
@@ -1326,9 +1572,7 @@ class TestTable:
                 table = client.get_table("instance-id", "table-id")
                 expected_predicate = expected_retryables.__contains__
                 retry_fn_mock.side_effect = RuntimeError("stop early")
-                with mock.patch(
-                    "google.api_core.retry.if_exception_type"
-                ) as predicate_builder_mock:
+                with mock.patch(predicate_builder) as predicate_builder_mock:
                     predicate_builder_mock.return_value = expected_predicate
                     with pytest.raises(Exception):
                         test_fn = table.__getattribute__(fn_name)
@@ -2711,6 +2955,32 @@ class TestMutateRow:
                 with pytest.raises(ValueError) as e:
                     table.mutate_row("key", mutations=mutations)
                     assert e.value.args[0] == "No mutations provided"
+
+    def test_mutate_row_attempt_timeout_per_retry(self):
+        """Each retry attempt should draw a fresh timeout from _attempt_timeout_generator"""
+        subpath = "_async" if CrossSync._Sync_Impl.is_async else "_sync_autogen"
+        timeout_gen = iter([5.0, 1.5])
+        with self._make_client(project="project") as client:
+            with client.get_table("instance", "table") as table:
+                with (
+                    mock.patch(
+                        f"google.cloud.bigtable.data.{subpath}.client._attempt_timeout_generator",
+                        return_value=timeout_gen,
+                    ) as mock_timeout_gen,
+                    mock.patch.object(client._gapic_client, "mutate_row") as mock_gapic,
+                ):
+                    mock_gapic.side_effect = [
+                        core_exceptions.ServiceUnavailable("transient"),
+                        None,
+                    ]
+                    mutation = mutations.DeleteAllFromRow()
+                    table.mutate_row(
+                        "row_key", mutation, operation_timeout=10.0, attempt_timeout=5.0
+                    )
+                    mock_timeout_gen.assert_called_once_with(5.0, 10.0)
+                    assert mock_gapic.call_count == 2
+                    assert mock_gapic.call_args_list[0].kwargs["timeout"] == 5.0
+                    assert mock_gapic.call_args_list[1].kwargs["timeout"] == 1.5
 
 
 class TestBulkMutateRows:

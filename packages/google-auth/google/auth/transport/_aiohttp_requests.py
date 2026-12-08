@@ -27,12 +27,10 @@ import logging
 import aiohttp  # type: ignore
 import urllib3  # type: ignore
 
-from google.auth import _helpers
-from google.auth import exceptions
-from google.auth import transport
+from google.auth import _helpers, exceptions, transport
 from google.auth.aio import _helpers as _helpers_async
 from google.auth.transport import requests
-
+from google.oauth2 import service_account
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -465,10 +463,23 @@ class AuthorizedSession(aiohttp.ClientSession):
                 with requests.TimeoutGuard(
                     remaining_time, asyncio.TimeoutError
                 ) as guard:
-                    async with self._refresh_lock:
-                        await self._loop.run_in_executor(
-                            None, self.credentials.refresh, auth_request
+                    # Exact `is True` check avoids treating truthy Mock return
+                    # values on mocked service_account.Credentials as refreshed.
+                    refreshed_url_jwt = (
+                        isinstance(self.credentials, service_account.Credentials)
+                        and await self._loop.run_in_executor(
+                            None,
+                            self.credentials._refresh_self_signed_jwt_for_url,
+                            auth_request,
+                            url,
                         )
+                        is True
+                    )
+                    if not refreshed_url_jwt:
+                        async with self._refresh_lock:
+                            await self._loop.run_in_executor(
+                                None, self.credentials.refresh, auth_request
+                            )
 
                 remaining_time = guard.remaining_timeout
 
