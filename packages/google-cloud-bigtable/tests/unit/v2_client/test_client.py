@@ -644,17 +644,22 @@ def test_client_admin_clients_w_empty_universe_domain(
             os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
         else:
             os.environ["GOOGLE_CLOUD_UNIVERSE_DOMAIN"] = env_universe
-        # google-cloud-core >= 2.9.0 rejects empty client/env universes in __init__.
-        for admin_attr in ("table_admin_client", "instance_admin_client"):
-            with pytest.raises(EmptyUniverseError):
-                client = _make_client(
-                    project=PROJECT,
-                    credentials=_make_credentials(),
-                    admin=True,
-                    client_options=client_options,
-                    admin_client_options=admin_client_options,
-                )
-                _ = getattr(client, admin_attr)
+        try:
+            client = _make_client(
+                project=PROJECT,
+                credentials=_make_credentials(),
+                admin=True,
+                client_options=client_options,
+                admin_client_options=admin_client_options,
+            )
+        except EmptyUniverseError:
+            # google-cloud-core >= 2.9.0 rejects empty client/env universes in __init__.
+            return
+
+        with pytest.raises(EmptyUniverseError):
+            _ = client.table_admin_client
+        with pytest.raises(EmptyUniverseError):
+            _ = client.instance_admin_client
 
 
 @pytest.mark.parametrize(
