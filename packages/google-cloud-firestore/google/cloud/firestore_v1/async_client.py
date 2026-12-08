@@ -120,7 +120,7 @@ class AsyncClient(BaseClient):
 
         if not getattr(self, "_sync_copy", None):
             client_options = _helpers._inherit_universe_in_client_options(
-                self._universe_domain,
+                self.universe_domain,
                 self._client_options,
             )
             self._sync_copy = Client(
