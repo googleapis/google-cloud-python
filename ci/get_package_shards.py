@@ -142,6 +142,9 @@ def get_packages_to_test():
     target_branch = os.environ.get("TARGET_BRANCH", "main")
     test_all_packages = os.environ.get("TEST_ALL_PACKAGES", "false").lower() == "true"
     handwritten_only = os.environ.get("HANDWRITTEN_ONLY", "false").lower() == "true"
+    include_core_dependents = (
+        os.environ.get("INCLUDE_CORE_DEPENDENTS", "true").lower() != "false"
+    )
 
     all_packages = get_packages(handwritten_only=handwritten_only)
 
@@ -179,7 +182,9 @@ def get_packages_to_test():
                 if full_path not in to_test_paths[pkg_name]:
                     to_test_paths[pkg_name].append(full_path)
 
-    has_core_change = any(pkg in CORE_PACKAGES for pkg in to_test_paths)
+    has_core_change = include_core_dependents and any(
+        pkg in CORE_PACKAGES for pkg in to_test_paths
+    )
 
     # If CI infrastructure or a core dependency was touched, merge all handwritten packages
     if has_ci_change or has_core_change:

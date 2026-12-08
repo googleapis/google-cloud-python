@@ -32,6 +32,8 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       packages: ${{ steps.set-matrix.outputs.packages }}
+      unit_matrix: ${{ steps.set-unit-matrix.outputs.matrix }}
+      unit_packages: ${{ steps.set-unit-matrix.outputs.packages }}
       is_full_run: ${{ steps.check-label.outputs.is_full_run }}
     env:
       MAX_SHARDS: 16
@@ -98,16 +100,28 @@ jobs:
           git fetch --no-tags --quiet origin "$TARGET_BRANCH" || true
         fi
         python3 ci/get_package_shards.py
+    # unit installs deps from PyPI; core-deps tests downstream handwritten libraries from source.
+    - name: Get unit test package shards
+      id: set-unit-matrix
+      env:
+        BUILD_TYPE: presubmit
+        TARGET_BRANCH: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        TEST_ALL_PACKAGES: ${{ steps.check-label.outputs.is_full_run }}
+        INCLUDE_CORE_DEPENDENTS: "false"
+        MAX_SHARDS: ${{ env.MAX_SHARDS }}
+        PACKAGE_WEIGHTS: ${{ env.PACKAGE_WEIGHTS }}
+      run: |
+        python3 ci/get_package_shards.py
 
   unit:
     needs: initialize
-    if: needs.initialize.outputs.matrix != '[]' && needs.initialize.outputs.matrix != ''
+    if: needs.initialize.outputs.unit_matrix != '[]' && needs.initialize.outputs.unit_matrix != ''
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: true
       matrix:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-        package_shard: ${{ fromJson(needs.initialize.outputs.matrix) }}
+        package_shard: ${{ fromJson(needs.initialize.outputs.unit_matrix) }}
     name: ${{ matrix.package_shard.is_sharded && format('unit ({0}, {1})', matrix.python, matrix.package_shard.name) || format('unit ({0})', matrix.python) }}
     steps:
     - name: Checkout
@@ -232,12 +246,12 @@ jobs:
       with:
         python-version: "3.10"
     - name: Install coverage
-      if: ${{ needs.initialize.outputs.packages != '' }}
+      if: ${{ needs.initialize.outputs.unit_packages != '' }}
       run: |
         python -m pip install --upgrade setuptools pip wheel
         python -m pip install coverage
     - name: Download coverage results
-      if: ${{ needs.initialize.outputs.packages != '' }}
+      if: ${{ needs.initialize.outputs.unit_packages != '' }}
       uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
       with:
         path: /dev/shm/.coverage-results/
@@ -248,7 +262,7 @@ jobs:
         # https://github.com/googleapis/google-cloud-python/issues/17459
         DEFAULT_FAIL_UNDER: 99
         TEST_ALL_PACKAGES: ${{ needs.initialize.outputs.is_full_run }}
-        PACKAGE_LIST: ${{ needs.initialize.outputs.packages }}
+        PACKAGE_LIST: ${{ needs.initialize.outputs.unit_packages }}
         TARGET_BRANCH: ${{ github.base_ref || github.event.merge_group.base_ref }}
         BUILD_TYPE: presubmit
       run: |
