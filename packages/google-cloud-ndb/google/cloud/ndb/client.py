@@ -81,7 +81,7 @@ def _resolve_client_universe(client_options=None):
 # google.api_core.universe.validate_credentials_universe once
 # testing/constraints-3.10.txt exceeds google-api-core 2.44.0.
 def _validate_credentials_universe(
-    client_universe: str,
+    client_universe: str | None,
     credentials: Any,
 ) -> None:
     """Validate that resolved client credentials match ``client_universe``.
@@ -95,7 +95,8 @@ def _validate_credentials_universe(
     Metadata Server HTTP requests during client initialization).
 
     Args:
-        client_universe: Resolved universe domain of the client.
+        client_universe: Resolved universe domain of the client, or ``None``
+            (in which case validation is skipped).
         credentials: Resolved credentials bound to the client, or ``None`` (in
             which case validation is skipped).
 
@@ -104,7 +105,11 @@ def _validate_credentials_universe(
             an in-memory universe domain configured for a different universe
             than ``client_universe``.
     """
-    if credentials is None or isinstance(credentials, _ANONYMOUS_CREDENTIAL_TYPES):
+    if (
+        not client_universe
+        or credentials is None
+        or isinstance(credentials, _ANONYMOUS_CREDENTIAL_TYPES)
+    ):
         return
     if isinstance(credentials, compute_engine.Credentials) and not getattr(
         credentials, "_universe_domain_cached", False
