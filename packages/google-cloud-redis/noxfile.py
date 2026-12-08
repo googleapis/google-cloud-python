@@ -13,26 +13,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import importlib.util
 import os
 import pathlib
 import re
 import shutil
-import sys
 import warnings
 from typing import Dict, List
 
 import nox
 
-CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+CURRENT_DIRECTORY = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = next(
-    (p for p in CURRENT_DIRECTORY.parents if (p / "nox_core.py").exists()),
+    (
+        parent
+        for parent in CURRENT_DIRECTORY.parents
+        if (parent / "nox_core.py").exists()
+    ),
     CURRENT_DIRECTORY.parent.parent,
 )
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
-# Ignore E402 (flake8/ruff) because sys.path must include REPO_ROOT before importing nox_core.
-import nox_core  # noqa: E402
+_spec = importlib.util.spec_from_file_location("nox_core", REPO_ROOT / "nox_core.py")
+if _spec is not None and _spec.loader is not None:
+    nox_core = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(nox_core)
+else:
+    raise ImportError(f"Could not load nox_core from {REPO_ROOT}")
 
 RUFF_VERSION = nox_core.RUFF_VERSION
 
@@ -42,7 +48,7 @@ LINT_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 if os.path.isdir("samples"):
     LINT_PATHS.append("samples")
 
-ALL_PYTHON = nox_core.ALL_PYTHON
+ALL_PYTHON = list(nox_core.ALL_PYTHON)
 
 DEFAULT_PYTHON_VERSION = nox_core.DEFAULT_PYTHON_VERSION
 
