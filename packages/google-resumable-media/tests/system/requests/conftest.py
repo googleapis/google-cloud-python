@@ -16,6 +16,7 @@
 import os
 
 import google.auth  # type: ignore
+import google.auth.credentials  # type: ignore
 import google.auth.transport.requests as tr_requests  # type: ignore
 import pytest  # type: ignore
 
@@ -26,8 +27,13 @@ def ensure_bucket(transport):
     get_response = transport.get(utils.BUCKET_URL)
     if get_response.status_code == 404:
         credentials = transport.credentials
+        project_id = None
+        if isinstance(credentials, google.auth.credentials.Credentials):
+            creds_project_id = getattr(credentials, "project_id", None)
+            if isinstance(creds_project_id, str):
+                project_id = creds_project_id
         project_id = (
-            getattr(credentials, "project_id", None)
+            project_id
             or os.environ.get("GOOGLE_CLOUD_PROJECT")
             or os.environ.get("PROJECT_ID")
         )
