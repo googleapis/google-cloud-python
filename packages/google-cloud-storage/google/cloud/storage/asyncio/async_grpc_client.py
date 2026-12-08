@@ -87,15 +87,20 @@ class AsyncGrpcClient:
     :type attempt_direct_path: bool
     :param attempt_direct_path:
         (Optional) Whether to attempt to use DirectPath for gRPC connections.
-        Defaults to ``True``.
+        Defaults to ``True``. When DirectPath over Interconnect is enabled,
+        ``attempt_direct_path`` is treated as ``True``.
 
     :type attempt_direct_path_xds_over_interconnect: bool
     :param attempt_direct_path_xds_over_interconnect:
         (Optional) Whether to attempt DirectPath over Cloud Interconnect
-        using xDS and standard TLS. Can also be overridden via the
+        using xDS and standard TLS. Enabling it also enables DirectPath, even
+        when ``attempt_direct_path`` is ``False``. The
         ``GOOGLE_CLOUD_ENABLE_DIRECT_PATH_XDS_OVER_INTERCONNECT`` environment
-        variable (``"true"`` or ``"false"``). Not used outside the default
-        universe domain. Defaults to ``False``.
+        variable (``"true"`` or ``"false"``) overrides this argument, and any
+        other value raises ``ValueError``. Outside the default universe domain
+        a request for DirectPath over Interconnect is ignored with a
+        ``UserWarning``. Requires ``google-api-core >= 2.45.0``. Defaults to
+        ``False``.
 
     :type enable_metrics: bool or None
     :param enable_metrics:

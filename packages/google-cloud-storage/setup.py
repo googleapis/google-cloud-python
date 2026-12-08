@@ -60,7 +60,8 @@ extras = {
     # TODO: Make these extra dependencies as mandatory once gRPC out of
     # experimental in this SDK. More info in b/465352227
     "grpc": [
-        "google-api-core[grpc] >= 2.27.0, < 3.0.0",
+        # DirectPath over Interconnect needs google-api-core 2.45.0 or later.
+        "google-api-core[grpc] >= 2.45.0, < 3.0.0",
         "grpcio >= 1.59.0, < 2.0.0",
         "grpcio >= 1.75.1, < 2.0.0; python_version >= '3.14'",
         "grpcio-status >= 1.59.0, < 2.0.0",
