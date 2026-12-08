@@ -96,40 +96,10 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
     interface so developers can have a consistent client experience.
     """
 
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint):
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            str: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
+    _get_default_mtls_endpoint = staticmethod(universe_lib.get_default_mtls_endpoint)
 
     DEFAULT_ENDPOINT = "longrunning.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = universe_lib.get_default_mtls_endpoint(DEFAULT_ENDPOINT)
     _DEFAULT_ENDPOINT_TEMPLATE = "longrunning.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = universe_lib.DEFAULT_UNIVERSE
 
@@ -314,33 +284,6 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             or client_options_lib.ClientOptions()
         )
 
-        # Create SSL credentials for mutual TLS if needed.
-        if hasattr(mtls, "should_use_client_cert"):
-            use_client_cert = mtls.should_use_client_cert()
-        else:
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            use_client_cert = use_client_cert_str == "true"
-        client_cert_source_func = None
-        is_mtls = False
-        if use_client_cert:
-            if client_options.client_cert_source:
-                is_mtls = True
-                client_cert_source_func = client_options.client_cert_source
-            else:
-                is_mtls = mtls.has_default_client_cert_source()
-                if is_mtls:
-                    client_cert_source_func = mtls.default_client_cert_source()
-                else:
-                    client_cert_source_func = None
-
         # Save or instantiate the transport.
         # Ordinarily, we provide the transport, but allowing a custom transport
         # instance provides an extensibility point for unusual situations.
@@ -359,7 +302,10 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             # without forwarding client_options, so avoid reading
             # GOOGLE_CLOUD_UNIVERSE_DOMAIN unless universe_domain is explicitly set.
             if client_options.universe_domain is not None:
-                universe_domain = universe_lib.resolve_client_universe(client_options)
+                universe_domain = universe_lib.get_universe_domain(
+                    client_options.universe_domain,
+                    default_universe=self._DEFAULT_UNIVERSE,
+                )
                 universe_lib.validate_credentials_universe(
                     universe_domain,
                     getattr(transport, "_credentials", None),
@@ -367,6 +313,34 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
             self._transport = transport
         else:
             universe_domain = universe_lib.resolve_client_universe(client_options)
+
+            # Create SSL credentials for mutual TLS if needed.
+            if hasattr(mtls, "should_use_client_cert"):
+                use_client_cert = mtls.should_use_client_cert()
+            else:
+                # if unsupported, fallback to reading from env var
+                use_client_cert_str = os.getenv(
+                    "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
+                ).lower()
+                if use_client_cert_str not in ("true", "false"):
+                    raise ValueError(
+                        "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
+                        " either `true` or `false`"
+                    )
+                use_client_cert = use_client_cert_str == "true"
+            client_cert_source_func = None
+            is_mtls = False
+            if use_client_cert:
+                if client_options.client_cert_source:
+                    is_mtls = True
+                    client_cert_source_func = client_options.client_cert_source
+                else:
+                    is_mtls = mtls.has_default_client_cert_source()
+                    if is_mtls:
+                        client_cert_source_func = mtls.default_client_cert_source()
+                    else:
+                        client_cert_source_func = None
+
             use_mtls_env = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
             if use_mtls_env not in ("never", "auto", "always"):
                 raise MutualTLSChannelError(
@@ -382,7 +356,10 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 use_mtls=use_mtls_env == "always"
                 or (use_mtls_env == "auto" and is_mtls),
             )
-            universe_lib.validate_credentials_universe(universe_domain, credentials)
+            if universe_domain.lower() != self._DEFAULT_UNIVERSE.lower():
+                client_cert_source_func = None
+            if credentials is not None:
+                universe_lib.validate_credentials_universe(universe_domain, credentials)
             Transport = type(self).get_transport_class(transport)
             self._transport = Transport(
                 credentials=credentials,
@@ -394,7 +371,8 @@ class AbstractOperationsBaseClient(metaclass=AbstractOperationsBaseClientMeta):
                 client_info=client_info,
                 always_use_jwt_access=True,
             )
-            universe_lib.validate_credentials_universe(
-                universe_domain,
-                getattr(self._transport, "_credentials", None),
-            )
+            if credentials is None:
+                universe_lib.validate_credentials_universe(
+                    universe_domain,
+                    getattr(self._transport, "_credentials", None),
+                )
