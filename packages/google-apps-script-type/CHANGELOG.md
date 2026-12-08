@@ -4,6 +4,13 @@
 
 [1]: https://pypi.org/project/google-apps-script-type/#history
 
+## [0.8.2](https://github.com/googleapis/google-cloud-python/compare/google-apps-script-type-v0.8.1...google-apps-script-type-v0.8.2) (2026-12-07)
+
+
+### Features
+
+* **google/apps/script/type/meet:** add google-apps-script-type ([#19317](https://github.com/googleapis/google-cloud-python/issues/19317)) ([f19bad0](https://github.com/googleapis/google-cloud-python/commit/f19bad0cb0932846dba6dcaeb33ca75fc16ba94a))
+
 ## [0.8.1](https://github.com/googleapis/google-cloud-python/compare/google-apps-script-type-v0.8.0...google-apps-script-type-v0.8.1) (2026-10-01)
 
 
