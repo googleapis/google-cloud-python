@@ -15,7 +15,6 @@
 """Python :mod:`logging` handlers for Cloud Logging."""
 
 import collections
-import functools
 import json
 import logging
 from typing import IO, Optional, Type
@@ -187,10 +186,10 @@ class CloudLoggingHandler(logging.StreamHandler):
             resource = detect_resource(client.project)
         self.name = name
         self.client = client
-        client._handlers.add(self)
-        self._transport_cls = functools.partial(transport, **kwargs)
-        self.transport = self._transport_cls(client, name, resource=resource)
+        self.transport = transport(client, name, resource=resource)
         self._transport_open = True
+        self._transport_cls = transport
+        client._handlers.add(self)
         self.project_id = client.project
         self.resource = resource
         self.labels = labels
