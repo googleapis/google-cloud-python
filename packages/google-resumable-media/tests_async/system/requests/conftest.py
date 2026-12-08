@@ -16,9 +16,11 @@
 import inspect
 import os
 
+import google.auth.credentials  # type: ignore
 import google.auth.transport._aiohttp_requests as tr_requests  # type: ignore
 import pytest  # type: ignore
 from google.auth._default_async import default_async  # type: ignore
+from google.oauth2 import service_account  # type: ignore
 
 from tests.system import utils
 
@@ -27,8 +29,13 @@ async def ensure_bucket(transport):
     get_response = await transport.request("GET", utils.BUCKET_URL)
     if get_response.status == 404:
         credentials = transport.credentials
+        project_id = None
+        if isinstance(credentials, google.auth.credentials.Credentials):
+            creds_project_id = getattr(credentials, "project_id", None)
+            if isinstance(creds_project_id, str):
+                project_id = creds_project_id
         project_id = (
-            getattr(credentials, "project_id", None)
+            project_id
             or os.environ.get("GOOGLE_CLOUD_PROJECT")
             or os.environ.get("PROJECT_ID")
         )
@@ -63,9 +70,12 @@ def _get_authorized_transport():
         sync_creds, sync_project = google.auth.default(scopes=(utils.GCS_RW_SCOPE,))
         sync_creds.refresh(google.auth.transport.requests.Request())
         credentials = _credentials_async.Credentials(token=sync_creds.token)
-        credentials.project_id = (
-            getattr(sync_creds, "project_id", None) or sync_project or project_id
+        sync_project_id = (
+            sync_creds.project_id
+            if isinstance(sync_creds, service_account.Credentials)
+            else None
         )
+        credentials.project_id = sync_project_id or sync_project or project_id
     return tr_requests.AuthorizedSession(credentials)
 
 

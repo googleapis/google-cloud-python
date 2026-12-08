@@ -16,6 +16,7 @@ import typing
 from typing import Any
 
 import google.auth
+from google.oauth2 import service_account
 
 import authenticate_service_account  # type: ignore
 
@@ -27,9 +28,9 @@ def mock_credentials(*args: Any, **kwargs: Any) -> google.auth.credentials.Crede
     credentials, project_id = google.auth.default(
         ["https://www.googleapis.com/auth/cloud-platform"]
     )
-    # compute_engine.Credentials (unlike service_account.Credentials) lacks
+    # Non-service-account ADC (e.g., Compute Engine or user credentials) lacks
     # .project_id, which authenticate_service_account.py reads directly.
-    if not hasattr(credentials, "project_id"):
+    if not isinstance(credentials, service_account.Credentials):
         credentials.project_id = project_id  # type: ignore[attr-defined]
     return credentials
 
