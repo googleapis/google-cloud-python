@@ -1297,9 +1297,15 @@ class Blob(_PropertyMixin):
         if isinstance(filename, _path_containment._ContainedPath):
             # Destination must stay inside its root: pin every filesystem
             # operation to descriptors opened without following symlinks.
-            with _path_containment.open_for_write_within(
-                filename.destination_root, filename
-            ) as contained_file:
+            try:
+                contained_ctx = _path_containment.open_for_write_within(
+                    filename.destination_root,
+                    filename,
+                    exclusive=filename.exclusive,
+                )
+            except FileExistsError:
+                return _path_containment._SkippedFileExists()
+            with contained_ctx as contained_file:
                 try:
                     self._prep_and_do_download(
                         contained_file.file,

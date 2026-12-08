@@ -582,3 +582,46 @@ def test_contained_file_close_without_parent_fd(root, fallback):
 
 def test_safe_open_supported_flag_is_bool():
     assert isinstance(_path_containment.SAFE_OPEN_SUPPORTED, bool)
+
+
+def test_contained_path_exclusive_pickle_roundtrip():
+    p = _ContainedPath("/tmp/dest/file.txt", "/tmp/dest", exclusive=True)
+    assert p.exclusive is True
+    unpickled = pickle.loads(pickle.dumps(p))
+    assert isinstance(unpickled, _ContainedPath)
+    assert unpickled == "/tmp/dest/file.txt"
+    assert unpickled.destination_root == "/tmp/dest"
+    assert unpickled.exclusive is True
+
+
+@safe_open_only
+def test_open_for_write_within_exclusive_creates_new_and_skips_existing(root):
+    path = os.path.join(root.dest, "file.txt")
+    with open_for_write_within(root.dest, path, exclusive=True) as cf:
+        cf.file.write(b"first")
+    assert _read(path) == b"first"
+
+    with pytest.raises(FileExistsError):
+        open_for_write_within(root.dest, path, exclusive=True)
+    assert _read(path) == b"first"
+
+
+@safe_open_only
+def test_open_for_write_within_exclusive_rejects_leaf_symlink(root):
+    outside_file = _write_outside(root)
+    link = os.path.join(root.dest, "link.txt")
+    os.symlink(outside_file, link)
+    with pytest.raises(InvalidPathError):
+        open_for_write_within(root.dest, link, exclusive=True)
+    assert _read(outside_file) == b"original"
+
+
+def test_fallback_open_for_write_exclusive(root, fallback):
+    path = os.path.join(root.dest, "file.txt")
+    with open_for_write_within(root.dest, path, exclusive=True) as cf:
+        cf.file.write(b"first")
+    assert _read(path) == b"first"
+
+    with pytest.raises(FileExistsError):
+        open_for_write_within(root.dest, path, exclusive=True)
+    assert _read(path) == b"first"

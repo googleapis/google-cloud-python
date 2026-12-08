@@ -341,6 +341,49 @@ def test_download_many_to_path_mixed_results(shared_bucket, file_data, blobs_to_
             assert f.read() == "already here"
 
 
+def test_download_many_to_path_skip_if_exists_race(
+    shared_bucket, file_data, blobs_to_delete
+):
+    """Test skip_if_exists=True does not overwrite a file created between check and worker open."""
+    import mock
+
+    PREFIX = "skip_if_exists_race/"
+    BLOB_NAME = "raced.txt"
+    blob = shared_bucket.blob(PREFIX + BLOB_NAME)
+    blob.upload_from_filename(file_data["simple"]["path"])
+    blobs_to_delete.append(blob)
+
+    with tempfile.TemporaryDirectory() as tempdir:
+        target_path = os.path.join(tempdir, BLOB_NAME)
+        real_download_many = transfer_manager.download_many
+
+        def create_file_before_worker(*args, **kwargs):
+            with open(target_path, "w") as f:
+                f.write("concurrently created")
+            return real_download_many(*args, **kwargs)
+
+        with mock.patch(
+            "google.cloud.storage.transfer_manager.download_many",
+            side_effect=create_file_before_worker,
+        ):
+            results = transfer_manager.download_many_to_path(
+                shared_bucket,
+                [BLOB_NAME],
+                destination_directory=tempdir,
+                blob_name_prefix=PREFIX,
+                deadline=DEADLINE,
+                create_directories=True,
+                skip_if_exists=True,
+                raise_exception=True,
+            )
+
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "skipped because destination file already exists" in str(results[0])
+        with open(target_path, "r") as f:
+            assert f.read() == "concurrently created"
+
+
 def test_download_many(listable_bucket):
     blobs = list(listable_bucket.list_blobs())
     with tempfile.TemporaryDirectory() as tempdir:

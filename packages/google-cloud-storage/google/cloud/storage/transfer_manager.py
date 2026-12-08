@@ -859,7 +859,9 @@ def download_many_to_path(
         blob_file_pairs.append(
             (
                 bucket.blob(full_blob_name),
-                _path_containment._ContainedPath(resolved_path, str(root)),
+                _path_containment._ContainedPath(
+                    resolved_path, str(root), exclusive=skip_if_exists
+                ),
             )
         )
         indices_to_process.append(i)
@@ -875,7 +877,14 @@ def download_many_to_path(
     )
 
     for meta_index, result in zip(indices_to_process, many_results):
-        results[meta_index] = result
+        if isinstance(result, _path_containment._SkippedFileExists):
+            msg = (
+                f"The blob {blob_names[meta_index]} is skipped because "
+                f"destination file already exists"
+            )
+            results[meta_index] = UserWarning(msg)
+        else:
+            results[meta_index] = result
 
     if raise_exception and deferred_exceptions:
         raise deferred_exceptions[0]

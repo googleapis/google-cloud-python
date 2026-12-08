@@ -1213,6 +1213,44 @@ def test_download_many_to_path_sets_mtime_via_fd():
         assert os.path.getmtime(path) == blob.updated.timestamp()
 
 
+@pytest.mark.parametrize("raise_exception", [False, True])
+def test_download_many_to_path_skip_if_exists_race(raise_exception):
+    bucket = mock.Mock()
+    blob = Blob("raced.txt", bucket)
+    bucket.blob.return_value = blob
+    blob._prep_and_do_download = mock.Mock()
+
+    with tempfile.TemporaryDirectory() as tempdir:
+        dest_dir = os.path.realpath(tempdir)
+        target_path = os.path.join(dest_dir, "raced.txt")
+        real_download_many = transfer_manager.download_many
+
+        def create_file_before_worker(*args, **kwargs):
+            with open(target_path, "wb") as f:
+                f.write(b"concurrently_created")
+            return real_download_many(*args, **kwargs)
+
+        with mock.patch(
+            "google.cloud.storage.transfer_manager.download_many",
+            side_effect=create_file_before_worker,
+        ):
+            results = transfer_manager.download_many_to_path(
+                bucket,
+                ["raced.txt"],
+                destination_directory=dest_dir,
+                skip_if_exists=True,
+                raise_exception=raise_exception,
+                worker_type=transfer_manager.THREAD,
+            )
+
+        assert _read_bytes(target_path) == b"concurrently_created"
+        blob._prep_and_do_download.assert_not_called()
+        assert len(results) == 1
+        assert isinstance(results[0], UserWarning)
+        assert "raced.txt" in str(results[0])
+        assert "already exists" in str(results[0])
+
+
 def test_download_many_with_plain_str_unchanged():
     bucket = mock.Mock()
     blob = Blob("file.txt", bucket)

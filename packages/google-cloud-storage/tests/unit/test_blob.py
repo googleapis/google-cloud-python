@@ -2279,6 +2279,32 @@ class Test_Blob(unittest.TestCase):
             prep_and_do_download.assert_not_called()
             self.assertEqual(os.listdir(outside), [])
 
+    def test__handle_filename_and_download_contained_path_exclusive_exists(self):
+        from google.cloud.storage._path_containment import (
+            _ContainedPath,
+            _SkippedFileExists,
+        )
+
+        client = self._make_client()
+        blob = self._make_one("blob-name", bucket=_Bucket(client))
+
+        with tempfile.TemporaryDirectory() as tempdir:
+            root = os.path.realpath(tempdir)
+            path = os.path.join(root, "existing.txt")
+            with open(path, "wb") as f:
+                f.write(b"keep")
+            filename = _ContainedPath(path, root, exclusive=True)
+
+            with mock.patch.object(
+                blob, "_prep_and_do_download"
+            ) as prep_and_do_download:
+                result = blob._handle_filename_and_download(filename)
+
+            self.assertIsInstance(result, _SkippedFileExists)
+            prep_and_do_download.assert_not_called()
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), b"keep")
+
     def _download_as_bytes_helper(
         self, raw_download, timeout=None, single_shot_download=False, **extra_kwargs
     ):
