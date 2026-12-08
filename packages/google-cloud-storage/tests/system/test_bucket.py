@@ -19,8 +19,12 @@ from google.api_core import exceptions
 
 from google.cloud.storage.bucket import EncryptionEnforcementConfig
 from google.cloud.storage.constants import (
+    ARCHIVE_STORAGE_CLASS,
     ENFORCEMENT_MODE_FULLY_RESTRICTED,
     ENFORCEMENT_MODE_NOT_RESTRICTED,
+    LR_STANDARD_ENTERPRISE_STORAGE_CLASS,
+    STANDARD_ENTERPRISE_STORAGE_CLASS,
+    STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS,
 )
 from google.cloud.storage.ip_filter import (
     IPFilter,
@@ -31,22 +35,31 @@ from google.cloud.storage.ip_filter import (
 from . import _helpers
 
 
-def test_bucket_create_w_alt_storage_class(storage_client, buckets_to_delete):
-    from google.cloud.storage import constants
-
-    bucket_name = _helpers.unique_name("bucket-w-archive")
+@pytest.mark.parametrize(
+    "storage_class,suffix,location",
+    [
+        (ARCHIVE_STORAGE_CLASS, "archive", None),
+        (STANDARD_ENTERPRISE_STORAGE_CLASS, "std-ent", "us-central1"),
+        (LR_STANDARD_ENTERPRISE_STORAGE_CLASS, "lr-std-ent", "us-central1"),
+        (STANDARD_FLEXBACKUP_ENTERPRISE_STORAGE_CLASS, "fb-ent", "us"),
+    ],
+)
+def test_bucket_create_w_storage_class(
+    storage_client, buckets_to_delete, storage_class, suffix, location
+):
+    bucket_name = _helpers.unique_name(f"bucket-w-{suffix}")
 
     with pytest.raises(exceptions.NotFound):
         storage_client.get_bucket(bucket_name)
 
     bucket = storage_client.bucket(bucket_name)
-    bucket.storage_class = constants.ARCHIVE_STORAGE_CLASS
+    bucket.storage_class = storage_class
 
-    _helpers.retry_429_503(bucket.create)()
+    _helpers.retry_429_503(bucket.create)(location=location)
     buckets_to_delete.append(bucket)
 
     created = storage_client.get_bucket(bucket_name)
-    assert created.storage_class == constants.ARCHIVE_STORAGE_CLASS
+    assert created.storage_class == storage_class
 
 
 def test_bucket_lifecycle_rules(storage_client, buckets_to_delete):
