@@ -39,6 +39,7 @@ from typing import (
     Tuple,
     Type,
     Union,
+    cast,
 )
 
 import google.api_core.client_options
@@ -257,7 +258,8 @@ class BaseClient(ClientWithProject):
     @property
     def universe_domain(self) -> str:
         """The universe domain used by the client."""
-        return self._universe_domain or universe.DEFAULT_UNIVERSE
+        # __init__ always assigns a non-empty str; base Client types it Optional[str].
+        return cast(str, self._universe_domain)
 
     @property
     def _target(self):
