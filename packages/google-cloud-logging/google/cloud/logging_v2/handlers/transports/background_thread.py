@@ -238,6 +238,11 @@ class _Worker(object):
             return True
 
         with self._operational_lock:
+            # Another thread may have stopped the worker while we waited for
+            # the lock.
+            if not self.is_alive:
+                return True
+
             self._queue.put_nowait(_WORKER_TERMINATOR)
             self._stop_event.set()
 

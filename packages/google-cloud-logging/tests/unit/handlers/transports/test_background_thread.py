@@ -276,6 +276,49 @@ class Test_Worker(unittest.TestCase):
         # Stopping twice should not be an error
         worker.stop()
 
+    def test_concurrent_stop_does_not_raise(self):
+        import threading
+
+        in_join = threading.Event()
+        t2_checked_alive = threading.Event()
+        release_join = threading.Event()
+        worker = self._make_one(_Logger(self.NAME))
+
+        class _SlowJoinThread(_Thread):
+            def is_alive(self):
+                if in_join.is_set() and not release_join.is_set():
+                    t2_checked_alive.set()
+                return super().is_alive()
+
+            def join(self, timeout=None):
+                in_join.set()
+                release_join.wait(timeout=5.0)
+                super().join(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch("threading.Thread", new=_SlowJoinThread):
+                worker.start()
+
+            errors = []
+
+            def _call_stop():
+                try:
+                    worker.stop(grace_period=1.0)
+                except Exception as exc:
+                    errors.append(exc)
+
+            t1 = threading.Thread(target=_call_stop)
+            t2 = threading.Thread(target=_call_stop)
+            t1.start()
+            self.assertTrue(in_join.wait(timeout=2.0))
+            t2.start()
+            self.assertTrue(t2_checked_alive.wait(timeout=2.0))
+            release_join.set()
+            t1.join(timeout=2.0)
+            t2.join(timeout=2.0)
+
+        self.assertEqual(errors, [])
+
     def test_stop_no_grace(self):
         worker = self._make_one(_Logger(self.NAME))
 
