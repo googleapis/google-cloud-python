@@ -83,6 +83,7 @@ class _ErrorInjectorInterceptor(
     def __init__(self):
         self._exc_list = []
         self.fail_mid_stream = False
+        self.simulate_timeout = False
 
     def push(self, exc: Exception):
         self._exc_list.append(exc)
@@ -90,17 +91,49 @@ class _ErrorInjectorInterceptor(
     def clear(self):
         self._exc_list.clear()
         self.fail_mid_stream = False
+        self.simulate_timeout = False
+
+    def _make_deadline_exceeded(self):
+        if CrossSync.is_async:
+            return AioRpcError(StatusCode.DEADLINE_EXCEEDED, Metadata(), Metadata())
+        else:
+            exc = RpcError(StatusCode.DEADLINE_EXCEEDED)
+            exc.trailing_metadata = lambda: []
+            exc.initial_metadata = lambda: []
+            exc.code = lambda: StatusCode.DEADLINE_EXCEEDED
+            exc.details = lambda: "Deadline Exceeded"
+
+            def _result():
+                raise exc
+
+            exc.result = _result
+            return exc
 
     @CrossSync.convert
     async def intercept_unary_unary(self, continuation, client_call_details, request):
         if self._exc_list:
             raise self._exc_list.pop(0)
+        # Deterministic client-side timeout for *_failure_timeout tests:
+        # When the CI worker and Bigtable cluster sit in the same GCP region
+        # (e.g. Cloud Build in us-central1 with <1ms RTT), tiny 1–5ms timeouts
+        # race against Bigtable returning server headers (setting cluster_id) on
+        # one hand, and expiring inside Python's local shard-dispatch loop before
+        # all shards start on the other. Tests opt in via simulate_timeout=True
+        # with a 50ms timeout so Python starts all sub-requests cleanly under
+        # xdist CPU load, then sleeps past the deadline for DEADLINE_EXCEEDED
+        # with no server headers.
+        if self.simulate_timeout and client_call_details.timeout is not None:
+            await CrossSync.sleep(client_call_details.timeout + 0.01)
+            raise self._make_deadline_exceeded()
         return await continuation(client_call_details, request)
 
     @CrossSync.convert
     async def intercept_unary_stream(self, continuation, client_call_details, request):
         if not self.fail_mid_stream and self._exc_list:
             raise self._exc_list.pop(0)
+        if self.simulate_timeout and client_call_details.timeout is not None:
+            await CrossSync.sleep(client_call_details.timeout + 0.01)
+            raise self._make_deadline_exceeded()
 
         response = await continuation(client_call_details, request)
 
@@ -124,6 +157,10 @@ class _ErrorInjectorInterceptor(
                     if not self._raised:
                         self._raised = True
                         if self._exc:
+                            if callable(getattr(self._call, "cancel", None)):
+                                self._call.cancel()
+                            elif callable(getattr(self._call, "close", None)):
+                                self._call.close()
                             raise self._exc
                     return await self._call.__anext__()
 
@@ -320,7 +357,9 @@ class TestMetricsAsync(SystemTestRunner):
         assert final_attempt.gfe_latency_ns is None
 
     @CrossSync.pytest
-    async def test_read_rows_failure_timeout(self, table, temp_rows, handler):
+    async def test_read_rows_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -328,8 +367,9 @@ class TestMetricsAsync(SystemTestRunner):
         """
         await temp_rows.add_row(b"row_key_1")
         handler.clear()
+        error_injector.simulate_timeout = True
         with pytest.raises(GoogleAPICallError):
-            await table.read_rows(ReadRowsQuery(), operation_timeout=0.001)
+            await table.read_rows(ReadRowsQuery(), operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -512,7 +552,9 @@ class TestMetricsAsync(SystemTestRunner):
         assert final_attempt.gfe_latency_ns is None
 
     @CrossSync.pytest
-    async def test_read_rows_stream_failure_timeout(self, table, temp_rows, handler):
+    async def test_read_rows_stream_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -520,8 +562,9 @@ class TestMetricsAsync(SystemTestRunner):
         """
         await temp_rows.add_row(b"row_key_1")
         handler.clear()
+        error_injector.simulate_timeout = True
         generator = await table.read_rows_stream(
-            ReadRowsQuery(), operation_timeout=0.001
+            ReadRowsQuery(), operation_timeout=0.05
         )
         with pytest.raises(GoogleAPICallError):
             [_ async for _ in generator]
@@ -739,7 +782,9 @@ class TestMetricsAsync(SystemTestRunner):
         assert final_attempt.gfe_latency_ns is None
 
     @CrossSync.pytest
-    async def test_read_row_failure_timeout(self, table, temp_rows, handler):
+    async def test_read_row_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -747,8 +792,9 @@ class TestMetricsAsync(SystemTestRunner):
         """
         await temp_rows.add_row(b"row_key_1")
         handler.clear()
+        error_injector.simulate_timeout = True
         with pytest.raises(GoogleAPICallError):
-            await table.read_row(b"row_key_1", operation_timeout=0.001)
+            await table.read_row(b"row_key_1", operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -900,7 +946,9 @@ class TestMetricsAsync(SystemTestRunner):
         )
 
     @CrossSync.pytest
-    async def test_read_rows_sharded_failure_timeout(self, table, temp_rows, handler):
+    async def test_read_rows_sharded_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -916,8 +964,9 @@ class TestMetricsAsync(SystemTestRunner):
         query1 = ReadRowsQuery(row_keys=[b"a"])
         query2 = ReadRowsQuery(row_keys=[b"b"])
         handler.clear()
+        error_injector.simulate_timeout = True
         with pytest.raises(ShardedReadRowsExceptionGroup) as e:
-            await table.read_rows_sharded([query1, query2], operation_timeout=0.005)
+            await table.read_rows_sharded([query1, query2], operation_timeout=0.05)
         assert len(e.value.exceptions) == 2
         for sub_exc in e.value.exceptions:
             assert isinstance(sub_exc.__cause__, DeadlineExceeded)
@@ -1144,7 +1193,9 @@ class TestMetricsAsync(SystemTestRunner):
         assert final_attempt.gfe_latency_ns is None
 
     @CrossSync.pytest
-    async def test_bulk_mutate_rows_failure_timeout(self, table, temp_rows, handler):
+    async def test_bulk_mutate_rows_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -1158,8 +1209,9 @@ class TestMetricsAsync(SystemTestRunner):
         entry = RowMutationEntry(row_key, [mutation])
 
         handler.clear()
+        error_injector.simulate_timeout = True
         with pytest.raises(MutationsExceptionGroup):
-            await table.bulk_mutate_rows([entry], operation_timeout=0.001)
+            await table.bulk_mutate_rows([entry], operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -1367,7 +1419,9 @@ class TestMetricsAsync(SystemTestRunner):
         assert final_attempt.gfe_latency_ns is None
 
     @CrossSync.pytest
-    async def test_mutate_rows_batcher_failure_timeout(self, table, temp_rows, handler):
+    async def test_mutate_rows_batcher_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -1380,10 +1434,9 @@ class TestMetricsAsync(SystemTestRunner):
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
         entry = RowMutationEntry(row_key, [mutation])
 
+        error_injector.simulate_timeout = True
         with pytest.raises(MutationsExceptionGroup):
-            async with table.mutations_batcher(
-                batch_operation_timeout=0.001
-            ) as batcher:
+            async with table.mutations_batcher(batch_operation_timeout=0.05) as batcher:
                 await batcher.append(entry)
         # validate counts
         assert len(handler.completed_operations) == 1
@@ -1547,7 +1600,9 @@ class TestMetricsAsync(SystemTestRunner):
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
     @CrossSync.pytest
-    async def test_mutate_row_failure_timeout(self, table, temp_rows, handler):
+    async def test_mutate_row_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -1558,8 +1613,9 @@ class TestMetricsAsync(SystemTestRunner):
         row_key = b"row_key_1"
         mutation = SetCell(TEST_FAMILY, b"q", b"v")
 
+        error_injector.simulate_timeout = True
         with pytest.raises(GoogleAPICallError):
-            await table.mutate_row(row_key, [mutation], operation_timeout=0.001)
+            await table.mutate_row(row_key, [mutation], operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -1794,14 +1850,17 @@ class TestMetricsAsync(SystemTestRunner):
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
     @CrossSync.pytest
-    async def test_sample_row_keys_failure_timeout(self, table, handler):
+    async def test_sample_row_keys_failure_timeout(
+        self, table, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
         No grpc headers expected
         """
+        error_injector.simulate_timeout = True
         with pytest.raises(GoogleAPICallError):
-            await table.sample_row_keys(operation_timeout=0.001)
+            await table.sample_row_keys(operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -1953,7 +2012,9 @@ class TestMetricsAsync(SystemTestRunner):
         bool(os.environ.get(BIGTABLE_EMULATOR)), reason="not supported by emulator"
     )
     @CrossSync.pytest
-    async def test_read_modify_write_failure_timeout(self, table, temp_rows, handler):
+    async def test_read_modify_write_failure_timeout(
+        self, table, temp_rows, handler, error_injector
+    ):
         """
         Test failure in gapic layer by passing very low timeout
 
@@ -1966,8 +2027,9 @@ class TestMetricsAsync(SystemTestRunner):
         qualifier = b"test-qualifier"
         await temp_rows.add_row(row_key, value=0, family=family, qualifier=qualifier)
         rule = IncrementRule(family, qualifier, 1)
+        error_injector.simulate_timeout = True
         with pytest.raises(GoogleAPICallError):
-            await table.read_modify_write_row(row_key, rule, operation_timeout=0.001)
+            await table.read_modify_write_row(row_key, rule, operation_timeout=0.05)
         # validate counts
         assert len(handler.completed_operations) == 1
         assert len(handler.completed_attempts) == 1
@@ -2134,7 +2196,7 @@ class TestMetricsAsync(SystemTestRunner):
     )
     @CrossSync.pytest
     async def test_check_and_mutate_row_failure_timeout(
-        self, table, temp_rows, handler
+        self, table, temp_rows, handler, error_injector
     ):
         """
         Test failure in gapic layer by passing very low timeout
@@ -2153,12 +2215,13 @@ class TestMetricsAsync(SystemTestRunner):
         true_mutation = SetCell(
             family=TEST_FAMILY, qualifier=qualifier, new_value=true_mutation_value
         )
+        error_injector.simulate_timeout = True
         with pytest.raises(GoogleAPICallError):
             await table.check_and_mutate_row(
                 row_key,
                 predicate=ValueRangeFilter(0, 2),
                 true_case_mutations=true_mutation,
-                operation_timeout=0.001,
+                operation_timeout=0.05,
             )
         # validate counts
         assert len(handler.completed_operations) == 1
