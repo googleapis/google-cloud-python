@@ -192,9 +192,7 @@ class Client(_ClientFactoryMixin):
         # Respect subclasses (such as older google-cloud-storage releases) that
         # resolve and set self._universe_domain before calling super().__init__().
         if "_universe_domain" not in self.__dict__:
-            self._universe_domain: Optional[str] = _resolve_client_universe(
-                client_options
-            )
+            self._universe_domain: str = _resolve_client_universe(client_options)
         if isinstance(client_options, Mapping):
             client_options = google.api_core.client_options.from_dict(client_options)
         if client_options is None:
