@@ -65,6 +65,7 @@ def mock_credentials(monkeypatch):
     credentials = mock.create_autospec(
         google.auth.credentials.Credentials, instance=True
     )
+    credentials.universe_domain = "googleapis.com"
 
     # Set up the context with monkeypatch so that it's reset for subsequent
     # tests.
