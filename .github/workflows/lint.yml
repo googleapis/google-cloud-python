@@ -30,6 +30,7 @@ jobs:
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       is_full_run: ${{ steps.check-label.outputs.is_full_run }}
+      changed_core_packages: ${{ steps.set-matrix.outputs.changed_core_packages }}
     env:
       MAX_SHARDS: 4
     steps:
@@ -147,6 +148,21 @@ jobs:
       run: |
         python -m pip install --upgrade setuptools pip wheel
         python -m pip install nox uv
+    # Build local wheels for changed core packages and pin via UV_CONSTRAINT
+    # (not UV_OVERRIDE, which strips requested extras such as [grpc]).
+    - name: Build local wheels for changed core packages
+      if: needs.initialize.outputs.changed_core_packages != ''
+      env:
+        CHANGED_CORE_PACKAGES: ${{ needs.initialize.outputs.changed_core_packages }}
+        # setup-python installs 3.15; force a py3-none-any wheel instead of cp315 for mypy-3.14.
+        CRC32C_PURE_PYTHON: "1"
+      run: |
+        for pkg in ${CHANGED_CORE_PACKAGES}; do
+          python -m pip wheel --no-deps "packages/${pkg}" -w "/tmp/local_core_wheels/${pkg}"
+          wheel=$(ls "/tmp/local_core_wheels/${pkg}"/*.whl)
+          echo "${pkg} @ file://${wheel}" >> /tmp/local_core_constraints.txt
+        done
+        echo "UV_CONSTRAINT=/tmp/local_core_constraints.txt" >> "$GITHUB_ENV"
     - name: Run mypy for ${{ matrix.package_shard.description }}
       env:
         BUILD_TYPE: presubmit
