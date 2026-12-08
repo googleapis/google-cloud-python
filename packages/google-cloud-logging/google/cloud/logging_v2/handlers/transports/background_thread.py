@@ -121,6 +121,13 @@ class _Worker(object):
         return self._thread is not None and self._thread.is_alive()
 
     def _safely_commit_batch(self, batch):
+        """Commits a batch, logging and suppressing any exception.
+
+        Returns:
+            bool: True if the batch committed successfully (or was empty),
+                False if an exception occurred. The worker backs off after
+                any failure, whatever the error.
+        """
         total_logs = len(batch.entries)
 
         try:
