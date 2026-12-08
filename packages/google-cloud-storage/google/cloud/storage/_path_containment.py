@@ -166,9 +166,7 @@ def _open_root(root: str) -> int:
     return fd
 
 
-def _walk(
-    fd: int, parts: Sequence[str], create: bool, path: str, root: str
-) -> int:
+def _walk(fd: int, parts: Sequence[str], create: bool, path: str, root: str) -> int:
     """Descend ``parts`` from directory ``fd`` without following symlinks.
 
     Takes ownership of ``fd`` and returns a descriptor for the final
