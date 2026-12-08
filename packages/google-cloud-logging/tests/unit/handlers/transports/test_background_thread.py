@@ -678,10 +678,100 @@ class Test_Worker(unittest.TestCase):
     def test_enqueue_from_worker_thread_ignored(self):
         import threading
 
-        worker = self._make_one(_Logger(self.NAME))
-        worker._thread = threading.current_thread()
+        from google.cloud.logging_v2.handlers.transports import background_thread
 
-        self._enqueue_record(worker, "recursive error log")
+        worker = self._make_one(_Logger(self.NAME))
+        thread = threading.Thread(
+            target=self._enqueue_record,
+            args=(worker, "recursive error log"),
+            name=background_thread._WORKER_THREAD_NAME,
+        )
+        thread.start()
+        thread.join()
+
+        self.assertTrue(worker._queue.empty())
+
+    def test_enqueue_from_another_worker_thread_ignored(self):
+        import threading
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        worker1 = self._make_one(_Logger(self.NAME))
+        worker2 = self._make_one(_Logger(self.NAME))
+        enqueued_from_worker1 = threading.Event()
+
+        class _CrossLoggingBatch(_Batch):
+            def commit(self):
+                record = logging.LogRecord(
+                    background_thread.__name__,
+                    logging.ERROR,
+                    None,
+                    None,
+                    "Failed to submit logs",
+                    None,
+                    None,
+                )
+                worker2.enqueue(record, "Failed to submit logs")
+                enqueued_from_worker1.set()
+                del self.entries[:]
+
+        worker1._cloud_logger._batch_cls = _CrossLoggingBatch
+
+        with self._init_atexit_mock():
+            worker1.start()
+            try:
+                self._enqueue_record(worker1, "trigger")
+                self.assertTrue(enqueued_from_worker1.wait(timeout=2.0))
+            finally:
+                worker1.stop(grace_period=2.0)
+
+        self.assertTrue(worker2._queue.empty())
+
+    def test_enqueue_from_orphaned_worker_thread_after_stop_timeout_ignored(self):
+        import threading
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        in_commit = threading.Event()
+        release_commit = threading.Event()
+        logger = _Logger(self.NAME)
+        worker = self._make_one(logger, max_batch_size=1)
+
+        class _BlockingThenLoggingBatch(_Batch):
+            def commit(self):
+                in_commit.set()
+                release_commit.wait(timeout=5.0)
+                record = logging.LogRecord(
+                    background_thread.__name__,
+                    logging.ERROR,
+                    None,
+                    None,
+                    "Failed to submit logs",
+                    None,
+                    None,
+                )
+                worker.enqueue(record, "Failed to submit logs")
+                del self.entries[:]
+
+        logger._batch_cls = _BlockingThenLoggingBatch
+
+        with self._init_atexit_mock():
+            worker.start()
+            worker_thread = worker._thread
+            try:
+                self._enqueue_record(worker, "1")
+                self.assertTrue(in_commit.wait(timeout=2.0))
+                # Stop times out while commit is in flight -> sets worker._thread = None.
+                stopped = worker.stop(grace_period=0.05)
+                self.assertFalse(stopped)
+                self.assertIsNone(worker._thread)
+
+                release_commit.set()
+                # Wait for orphaned thread to consume _WORKER_TERMINATOR and exit.
+                worker_thread.join(timeout=2.0)
+                self.assertFalse(worker_thread.is_alive())
+            finally:
+                release_commit.set()
 
         self.assertTrue(worker._queue.empty())
 

@@ -284,7 +284,7 @@ class _Worker(object):
     def enqueue(self, record, message, **kwargs):
         """Queues a log entry to be written by the background thread.
 
-        Log entries emitted from the background worker thread itself are ignored.
+        Log entries emitted from a background worker thread are ignored.
 
         Args:
             record (logging.LogRecord): Python log record that the handler was called with.
@@ -292,8 +292,8 @@ class _Worker(object):
                         formatted by the associated log formatters.
             kwargs: Additional optional arguments for the logger
         """
-        if threading.current_thread() is self._thread:
-            # Ignore logs emitted by the worker thread itself (e.g. commit errors)
+        if threading.current_thread().name == _WORKER_THREAD_NAME:
+            # Ignore logs emitted by any worker thread (e.g. commit errors)
             # to avoid infinite recursion when internal loggers propagate to root.
             return
         # set python logger name as label if missing
