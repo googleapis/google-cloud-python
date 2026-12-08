@@ -186,7 +186,7 @@ class BaseClient(ClientWithProject):
                 channel = self._emulator_channel(transport)
             else:
                 _helpers._validate_credentials_universe(
-                    self._universe_domain, self._credentials
+                    self.universe_domain, self._credentials
                 )
                 channel = transport.create_channel(
                     self._target,
@@ -197,7 +197,7 @@ class BaseClient(ClientWithProject):
             self._transport = transport(host=self._target, channel=channel)
 
             client_options = _helpers._inherit_universe_in_client_options(
-                self._universe_domain,
+                self.universe_domain,
                 self._client_options,
             )
             self._firestore_api_internal = client_class(
@@ -257,7 +257,7 @@ class BaseClient(ClientWithProject):
     @property
     def universe_domain(self) -> str:
         """The universe domain used by the client."""
-        return self._universe_domain
+        return self._universe_domain or universe.DEFAULT_UNIVERSE
 
     @property
     def _target(self):
