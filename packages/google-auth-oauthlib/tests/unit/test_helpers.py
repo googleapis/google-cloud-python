@@ -171,6 +171,7 @@ def test_bad_credentials(session):
     reason="Requires google-auth with universe_domain support",
 )
 def test_credentials_from_session_3pi_universe_domain(session):
+    """Tests propagation of Third-Party Identity (3pi) universe domains."""
     session.token = {
         "access_token": mock.sentinel.access_token,
         "refresh_token": mock.sentinel.refresh_token,
@@ -212,6 +213,7 @@ def test_credentials_from_session_universe_domain(session):
 
 @pytest.mark.parametrize("is_3pi", [True, False])
 def test_credentials_from_session_universe_domain_kwarg_forwarding(session, is_3pi):
+    """Tests universe_domain forwarding for Google and Third-Party Identity (3pi)."""
     session.token = {
         "access_token": mock.sentinel.access_token,
         "refresh_token": mock.sentinel.refresh_token,
@@ -259,6 +261,7 @@ def test_credentials_from_session_universe_domain_kwarg_forwarding(session, is_3
     ],
 )
 def test_credentials_from_session_invalid_universe_domain(session, bad_universe):
+    """Tests invalid universe_domain rejection for Third-Party Identity (3pi)."""
     session.token = {
         "access_token": mock.sentinel.access_token,
         "refresh_token": mock.sentinel.refresh_token,

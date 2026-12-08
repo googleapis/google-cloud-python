@@ -282,6 +282,7 @@ class TestFlow(object):
         reason="Requires google-auth with universe_domain support",
     )
     def test_credentials_3pi_top_level_universe_domain(self):
+        """Tests propagation of Third-Party Identity (3pi) domains."""
         inner = CLIENT_SECRETS_INFO["web"].copy()
         inner["3pi"] = True
         inner["token_uri"] = "https://sts.example.com/v1/token"
