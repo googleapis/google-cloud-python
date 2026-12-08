@@ -442,13 +442,23 @@ class AsyncAppendableObjectWriter:
                 self.generation = redirect_proto.generation
 
     async def _abort_stream(self) -> None:
-        """Best-effort close of the current stream, then marks the writer closed."""
-        if self.write_obj_stream is not None and self.write_obj_stream.is_stream_open:
-            try:
-                await self.write_obj_stream.close()
-            except Exception as e:
-                logger.debug(f"Closing the write stream resulted in: {e}")
+        """Best-effort close of the current stream, then marks the writer closed.
+
+        The writer is marked closed before the close is awaited, so a cancelled
+        close can't leave it open. A cancelled close also leaves the gRPC call
+        unusable, so the stream is dropped and the cancellation is re-raised.
+        """
         self._is_stream_open = False
+        stream = self.write_obj_stream
+        if stream is None or not stream.is_stream_open:
+            return
+        try:
+            await stream.close()
+        except Exception as e:
+            logger.debug(f"Closing the write stream resulted in: {e}")
+        except BaseException:
+            self.write_obj_stream = None
+            raise
 
     def _raise_if_offset_lost(self, expected_offset: Optional[int]) -> None:
         """Raises DataLoss if a reconnect reports fewer bytes than were sent.
