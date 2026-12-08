@@ -336,8 +336,8 @@ class GenerateEphemeralCertRequest(proto.Message):
             Optional. Optional snapshot read timestamp to
             trade freshness for performance.
         valid_duration (google.protobuf.duration_pb2.Duration):
-            Optional. If set, it will contain the cert
-            valid duration.
+            Optional. The valid duration of the
+            certificate. The maximum duration is 25 hours.
     """
 
     instance: str = proto.Field(

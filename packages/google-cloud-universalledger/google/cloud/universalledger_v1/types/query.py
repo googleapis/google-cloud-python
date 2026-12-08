@@ -187,6 +187,9 @@ class AccountManagerDetails(proto.Message):
             Output only. The ID of the default token
             manager for accounts created by this account
             manager.
+        currency_operator_id (str):
+            Output only. The ID of the active currency
+            operator for this account manager's currency.
     """
 
     num_accounts: int = proto.Field(
@@ -196,6 +199,10 @@ class AccountManagerDetails(proto.Message):
     token_manager_id: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+    currency_operator_id: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 
@@ -210,6 +217,12 @@ class TokenManagerDetails(proto.Message):
             Output only. The amount of tokens minted by
             this token manager. This number will increase
             when minting and decrease when burning.
+        currency_operator_id (str):
+            Output only. The ID of the active currency
+            operator for this token manager's currency.
+        clearinghouse_id (str):
+            Output only. The ID of the clearinghouse for
+            this token manager's currency.
     """
 
     issuance_limit: common.CurrencyValue = proto.Field(
@@ -221,6 +234,14 @@ class TokenManagerDetails(proto.Message):
         proto.MESSAGE,
         number=2,
         message=common.CurrencyValue,
+    )
+    currency_operator_id: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    clearinghouse_id: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 
@@ -421,6 +442,9 @@ class ClearingHouseDetails(proto.Message):
         settlement_mode (google.cloud.universalledger_v1.types.SettlementMode):
             Output only. The settlement mode of this
             clearinghouse.
+        currency_operator_id (str):
+            Output only. The ID of the active currency
+            operator for this clearinghouse's currency.
     """
 
     account_status: accounts.AccountStatus = proto.Field(
@@ -437,6 +461,10 @@ class ClearingHouseDetails(proto.Message):
         proto.ENUM,
         number=3,
         enum=transactions.SettlementMode,
+    )
+    currency_operator_id: str = proto.Field(
+        proto.STRING,
+        number=4,
     )
 
 

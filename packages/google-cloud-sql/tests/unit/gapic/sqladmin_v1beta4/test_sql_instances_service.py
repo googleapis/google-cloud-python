@@ -23279,6 +23279,14 @@ def test_insert_rest_call_success(request_type):
                     }
                 ]
             },
+            "sql_server_password_validation_policy": {
+                "enable_password_policy": {},
+                "password_minimum_length": {},
+                "password_history_length": {},
+                "password_minimum_age": {},
+                "password_maximum_age": {},
+            },
+            "connect_tunnel_access": 1,
         },
         "etag": "etag_value",
         "failover_replica": {"name": "name_value", "available": {}},
@@ -23353,6 +23361,7 @@ def test_insert_rest_call_success(request_type):
             "kind": "kind_value",
             "confidential_mode": True,
             "cmek_source_log_encryption_enforced": True,
+            "auto_reencrypt_config": {"resources": [1]},
         },
         "disk_encryption_status": {
             "kms_key_version_name": "kms_key_version_name_value",
@@ -24445,6 +24454,14 @@ def test_patch_rest_call_success(request_type):
                     }
                 ]
             },
+            "sql_server_password_validation_policy": {
+                "enable_password_policy": {},
+                "password_minimum_length": {},
+                "password_history_length": {},
+                "password_minimum_age": {},
+                "password_maximum_age": {},
+            },
+            "connect_tunnel_access": 1,
         },
         "etag": "etag_value",
         "failover_replica": {"name": "name_value", "available": {}},
@@ -24519,6 +24536,7 @@ def test_patch_rest_call_success(request_type):
             "kind": "kind_value",
             "confidential_mode": True,
             "cmek_source_log_encryption_enforced": True,
+            "auto_reencrypt_config": {"resources": [1]},
         },
         "disk_encryption_status": {
             "kms_key_version_name": "kms_key_version_name_value",
@@ -25950,6 +25968,14 @@ def test_restore_backup_rest_call_success(request_type):
                         }
                     ]
                 },
+                "sql_server_password_validation_policy": {
+                    "enable_password_policy": {},
+                    "password_minimum_length": {},
+                    "password_history_length": {},
+                    "password_minimum_age": {},
+                    "password_maximum_age": {},
+                },
+                "connect_tunnel_access": 1,
             },
             "etag": "etag_value",
             "failover_replica": {"name": "name_value", "available": {}},
@@ -26024,6 +26050,7 @@ def test_restore_backup_rest_call_success(request_type):
                 "kind": "kind_value",
                 "confidential_mode": True,
                 "cmek_source_log_encryption_enforced": True,
+                "auto_reencrypt_config": {"resources": [1]},
             },
             "disk_encryption_status": {
                 "kms_key_version_name": "kms_key_version_name_value",
@@ -27755,6 +27782,14 @@ def test_update_rest_call_success(request_type):
                     }
                 ]
             },
+            "sql_server_password_validation_policy": {
+                "enable_password_policy": {},
+                "password_minimum_length": {},
+                "password_history_length": {},
+                "password_minimum_age": {},
+                "password_maximum_age": {},
+            },
+            "connect_tunnel_access": 1,
         },
         "etag": "etag_value",
         "failover_replica": {"name": "name_value", "available": {}},
@@ -27829,6 +27864,7 @@ def test_update_rest_call_success(request_type):
             "kind": "kind_value",
             "confidential_mode": True,
             "cmek_source_log_encryption_enforced": True,
+            "auto_reencrypt_config": {"resources": [1]},
         },
         "disk_encryption_status": {
             "kms_key_version_name": "kms_key_version_name_value",
@@ -30765,6 +30801,14 @@ def test_point_in_time_restore_rest_call_success(request_type):
                         }
                     ]
                 },
+                "sql_server_password_validation_policy": {
+                    "enable_password_policy": {},
+                    "password_minimum_length": {},
+                    "password_history_length": {},
+                    "password_minimum_age": {},
+                    "password_maximum_age": {},
+                },
+                "connect_tunnel_access": 1,
             },
             "etag": "etag_value",
             "failover_replica": {"name": "name_value", "available": {}},
@@ -30839,6 +30883,7 @@ def test_point_in_time_restore_rest_call_success(request_type):
                 "kind": "kind_value",
                 "confidential_mode": True,
                 "cmek_source_log_encryption_enforced": True,
+                "auto_reencrypt_config": {"resources": [1]},
             },
             "disk_encryption_status": {
                 "kms_key_version_name": "kms_key_version_name_value",

@@ -20,6 +20,7 @@ from typing import MutableMapping, MutableSequence
 import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import google.type.date_pb2 as date_pb2  # type: ignore
+import google.type.interval_pb2 as interval_pb2  # type: ignore
 import proto  # type: ignore
 
 from google.devicesandservices.health_v4beta.types import data_coordinates
@@ -109,6 +110,17 @@ __protobuf__ = proto.module(
         "OvulationTest",
         "Symptoms",
         "Moods",
+        "MindfulnessSession",
+        "MindfulnessSessionRollupValue",
+        "Speed",
+        "SpeedRollupValue",
+        "StepCadence",
+        "StepCadenceRollupValue",
+        "StrideLength",
+        "StrideLengthRollupValue",
+        "RunningVerticalOscillation",
+        "RunningVerticalOscillationRollupValue",
+        "HeartRateNotification",
     },
 )
 
@@ -5873,6 +5885,361 @@ class Moods(proto.Message):
         proto.ENUM,
         number=5,
         enum=Valence,
+    )
+
+
+class MindfulnessSession(proto.Message):
+    r"""A mindfulness session, such as a meditation or a guided
+    breathing exercise.
+
+    Attributes:
+        interval (google.devicesandservices.health_v4beta.types.SessionTimeInterval):
+            Required. Observed interval.
+        heart_rate_summary (google.devicesandservices.health_v4beta.types.MindfulnessSession.HeartRateSummary):
+            Optional. Heart rate summary for the duration
+            of the session.
+        pause_intervals (MutableSequence[google.type.interval_pb2.Interval]):
+            Optional. Time intervals during which the user paused the
+            session. ``start_time`` is always set. ``end_time`` is unset
+            if the session ended while paused.
+    """
+
+    class HeartRateSummary(proto.Message):
+        r"""Heart rate summary for the duration of a mindfulness session.
+
+        Attributes:
+            average_beats_per_minute (int):
+                Required. Average heart rate during the
+                session, in beats per minute.
+            start_beats_per_minute (int):
+                Required. Heart rate at the start of the
+                session, in beats per minute.
+            end_beats_per_minute (int):
+                Required. Heart rate at the end of the
+                session, in beats per minute.
+        """
+
+        average_beats_per_minute: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        start_beats_per_minute: int = proto.Field(
+            proto.INT64,
+            number=2,
+        )
+        end_beats_per_minute: int = proto.Field(
+            proto.INT64,
+            number=3,
+        )
+
+    interval: data_coordinates.SessionTimeInterval = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=data_coordinates.SessionTimeInterval,
+    )
+    heart_rate_summary: HeartRateSummary = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=HeartRateSummary,
+    )
+    pause_intervals: MutableSequence[interval_pb2.Interval] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=4,
+        message=interval_pb2.Interval,
+    )
+
+
+class MindfulnessSessionRollupValue(proto.Message):
+    r"""Represents the result of the rollup of the mindfulness
+    session data type.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        session_count (int):
+            Number of mindfulness sessions in the
+            interval.
+
+            This field is a member of `oneof`_ ``_session_count``.
+    """
+
+    session_count: int = proto.Field(
+        proto.INT64,
+        number=2,
+        optional=True,
+    )
+
+
+class Speed(proto.Message):
+    r"""An instantaneous measurement of the user's speed.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        sample_time (google.devicesandservices.health_v4beta.types.ObservationSampleTime):
+            Required. The time at which the speed was
+            measured.
+        millimeters_per_second (int):
+            Required. Speed in millimeters per second.
+
+            This field is a member of `oneof`_ ``_millimeters_per_second``.
+    """
+
+    sample_time: data_coordinates.ObservationSampleTime = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=data_coordinates.ObservationSampleTime,
+    )
+    millimeters_per_second: int = proto.Field(
+        proto.INT64,
+        number=2,
+        optional=True,
+    )
+
+
+class SpeedRollupValue(proto.Message):
+    r"""Represents the result of the rollup of the speed data type.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        millimeters_per_second_avg (float):
+            Average speed in the interval, in millimeters
+            per second.
+
+            This field is a member of `oneof`_ ``_millimeters_per_second_avg``.
+    """
+
+    millimeters_per_second_avg: float = proto.Field(
+        proto.DOUBLE,
+        number=1,
+        optional=True,
+    )
+
+
+class StepCadence(proto.Message):
+    r"""An instantaneous measurement of the user's step cadence, the
+    frequency of their foot strikes.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        sample_time (google.devicesandservices.health_v4beta.types.ObservationSampleTime):
+            Required. The time at which the step cadence
+            was measured.
+        steps_per_minute (int):
+            Required. Step cadence in steps per minute.
+
+            This field is a member of `oneof`_ ``_steps_per_minute``.
+    """
+
+    sample_time: data_coordinates.ObservationSampleTime = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=data_coordinates.ObservationSampleTime,
+    )
+    steps_per_minute: int = proto.Field(
+        proto.INT64,
+        number=2,
+        optional=True,
+    )
+
+
+class StepCadenceRollupValue(proto.Message):
+    r"""Represents the result of the rollup of the step cadence data
+    type.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        steps_per_minute_avg (float):
+            Average step cadence in the interval, in
+            steps per minute.
+
+            This field is a member of `oneof`_ ``_steps_per_minute_avg``.
+    """
+
+    steps_per_minute_avg: float = proto.Field(
+        proto.DOUBLE,
+        number=1,
+        optional=True,
+    )
+
+
+class StrideLength(proto.Message):
+    r"""An instantaneous measurement of the user's stride length, the
+    distance covered by a single stride.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        sample_time (google.devicesandservices.health_v4beta.types.ObservationSampleTime):
+            Required. The time at which the stride length
+            was measured.
+        millimeters (int):
+            Required. Stride length in millimeters.
+
+            This field is a member of `oneof`_ ``_millimeters``.
+    """
+
+    sample_time: data_coordinates.ObservationSampleTime = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=data_coordinates.ObservationSampleTime,
+    )
+    millimeters: int = proto.Field(
+        proto.INT64,
+        number=2,
+        optional=True,
+    )
+
+
+class StrideLengthRollupValue(proto.Message):
+    r"""Represents the result of the rollup of the stride length data
+    type.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        millimeters_avg (float):
+            Average stride length in the interval, in
+            millimeters.
+
+            This field is a member of `oneof`_ ``_millimeters_avg``.
+    """
+
+    millimeters_avg: float = proto.Field(
+        proto.DOUBLE,
+        number=1,
+        optional=True,
+    )
+
+
+class RunningVerticalOscillation(proto.Message):
+    r"""A measurement of the user's running vertical oscillation, the
+    vertical distance the user's center of mass moves with each step
+    while running. A data point can hold the average over a short
+    period, for example one second.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        sample_time (google.devicesandservices.health_v4beta.types.ObservationSampleTime):
+            Required. The time at which the running
+            vertical oscillation was measured.
+        millimeters (float):
+            Required. Running vertical oscillation in
+            millimeters.
+
+            This field is a member of `oneof`_ ``_millimeters``.
+    """
+
+    sample_time: data_coordinates.ObservationSampleTime = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=data_coordinates.ObservationSampleTime,
+    )
+    millimeters: float = proto.Field(
+        proto.DOUBLE,
+        number=2,
+        optional=True,
+    )
+
+
+class RunningVerticalOscillationRollupValue(proto.Message):
+    r"""Represents the result of the rollup of the running vertical
+    oscillation data type.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        millimeters_avg (float):
+            Average running vertical oscillation in the
+            interval, in millimeters.
+
+            This field is a member of `oneof`_ ``_millimeters_avg``.
+    """
+
+    millimeters_avg: float = proto.Field(
+        proto.DOUBLE,
+        number=1,
+        optional=True,
+    )
+
+
+class HeartRateNotification(proto.Message):
+    r"""A high or low heart rate notification: an alert sent to the
+    user when their heart rate stayed above their high threshold or
+    below their low threshold while they were inactive.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        interval (google.devicesandservices.health_v4beta.types.ObservationTimeInterval):
+            Required. The start and end time of the heart
+            rate episode that triggered the notification.
+        notification_type (google.devicesandservices.health_v4beta.types.HeartRateNotification.HeartRateNotificationType):
+            Required. Whether the notification was
+            triggered by a high or a low heart rate.
+        threshold_beats_per_minute (int):
+            Required. The heart rate threshold, in beats
+            per minute, that the heart rate went above (for
+            a high notification) or below (for a low
+            notification).
+
+            This field is a member of `oneof`_ ``_threshold_beats_per_minute``.
+        trigger_value_beats_per_minute (int):
+            Required. The heart rate, in beats per
+            minute, that triggered the notification.
+
+            This field is a member of `oneof`_ ``_trigger_value_beats_per_minute``.
+    """
+
+    class HeartRateNotificationType(proto.Enum):
+        r"""The type of a heart rate notification.
+
+        Values:
+            HEART_RATE_NOTIFICATION_TYPE_UNSPECIFIED (0):
+                Unspecified heart rate notification type.
+            HIGH (1):
+                The heart rate was above the high heart rate
+                threshold.
+            LOW (2):
+                The heart rate was below the low heart rate
+                threshold.
+        """
+
+        HEART_RATE_NOTIFICATION_TYPE_UNSPECIFIED = 0
+        HIGH = 1
+        LOW = 2
+
+    interval: data_coordinates.ObservationTimeInterval = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=data_coordinates.ObservationTimeInterval,
+    )
+    notification_type: HeartRateNotificationType = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=HeartRateNotificationType,
+    )
+    threshold_beats_per_minute: int = proto.Field(
+        proto.INT64,
+        number=4,
+        optional=True,
+    )
+    trigger_value_beats_per_minute: int = proto.Field(
+        proto.INT64,
+        number=5,
+        optional=True,
     )
 
 
