@@ -685,6 +685,59 @@ class Test_Worker(unittest.TestCase):
 
         self.assertTrue(worker._queue.empty())
 
+    def test_flush_does_not_block_during_failed_batch_backoff(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        flushed = threading.Event()
+
+        def _do_flush():
+            worker.flush()
+            flushed.set()
+
+        flush_thread = threading.Thread(target=_do_flush, daemon=True)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(5.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    try:
+                        self._enqueue_record(worker, "1")
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+
+                        flush_thread.start()
+                        try:
+                            self.assertTrue(flushed.wait(timeout=0.5))
+                        finally:
+                            worker.stop(grace_period=2.0)
+                            flush_thread.join(timeout=2.0)
+                    finally:
+                        worker.stop(grace_period=2.0)
+
 
 class _Thread(object):
     def __init__(self, target, name):

@@ -155,18 +155,22 @@ class _Worker(object):
                 else:
                     batch.log(**item)
 
+            commit_failed = False
             # We cannot commit logs upstream if the main thread is shutting down
             if threading.main_thread().is_alive():
                 if self._safely_commit_batch(batch):
                     sleep_generator = None
-                elif not done:
-                    sleep_generator = sleep_generator or exponential_sleep_generator(
-                        _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
-                    )
-                    self._stop_event.wait(timeout=next(sleep_generator))
+                else:
+                    commit_failed = True
 
             for it in items:
                 self._queue.task_done()
+
+            if commit_failed and not done:
+                sleep_generator = sleep_generator or exponential_sleep_generator(
+                    _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
+                )
+                self._stop_event.wait(timeout=next(sleep_generator))
 
         _LOGGER.debug("Background thread exited gracefully.")
 
