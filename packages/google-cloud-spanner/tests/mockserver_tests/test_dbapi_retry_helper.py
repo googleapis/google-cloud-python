@@ -24,6 +24,7 @@ from grpc_status.rpc_status import _Status
 from google.cloud.spanner_dbapi import Connection
 from google.cloud.spanner_dbapi.checksum import RETRY_ABORTED_ERROR
 from google.cloud.spanner_dbapi.exceptions import ProgrammingError, RetryAborted
+from google.cloud.spanner_v1 import RollbackRequest
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     aborted_status,
@@ -175,5 +176,37 @@ class TestDbapiRetryHelper(MockServerTestBase):
             ):
                 with self.assertRaises(Aborted):
                     connection.commit()
+        finally:
+            connection.close()
+
+    def test_failed_retry_rolls_back_retried_transaction(self):
+        """Verifies that when the retried transaction fails with RetryAborted,
+        the transaction opened by the replay is rolled back before the error is
+        raised. Otherwise the replay's transaction stays open on Spanner and
+        keeps holding locks, blocking other writers until Spanner drops it.
+        """
+        connection = Connection(self.instance, self.database)
+        connection.autocommit = False
+        try:
+            with connection.cursor() as cursor:
+                cursor.executemany(_BATCH_INSERT_SQL, [()])
+                cursor.execute(_UPDATE_SQL)
+                self.assertEqual(cursor.rowcount, 1)
+
+            add_error(SpannerServicer.Commit.__name__, aborted_status())
+            add_error(
+                SpannerServicer.ExecuteStreamingSql.__name__,
+                _rpc_status(code_pb2.INTERNAL, "unexpected replay failure"),
+            )
+
+            with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                connection.commit()
+
+            rollback_requests = [
+                request
+                for request in self.spanner_service.requests
+                if isinstance(request, RollbackRequest)
+            ]
+            self.assertEqual(len(rollback_requests), 1)
         finally:
             connection.close()

@@ -31,6 +31,7 @@ from google.cloud.spanner_dbapi.exceptions import (
     InterfaceError,
     OperationalError,
     ProgrammingError,
+    RetryAborted,
 )
 from google.cloud.spanner_dbapi.parsed_statement import (
     AutocommitDmlMode,
@@ -568,7 +569,16 @@ class Connection:
             if self._spanner_transaction_started and not self._read_only:
                 self._transaction.commit()
         except Aborted:
-            self._transaction_helper.retry_transaction()
+            try:
+                self._transaction_helper.retry_transaction()
+            except RetryAborted:
+                # The replay ran on a new transaction. If the replay fails, roll
+                # that transaction back before the error propagates. Otherwise it
+                # is left open on Spanner with the locks it took, blocking other
+                # writers until Spanner drops it.
+                if self._transaction is not None and not self._read_only:
+                    self._transaction.rollback()
+                raise
             self.commit()
         finally:
             self._reset_post_commit_or_rollback()
