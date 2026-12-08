@@ -362,7 +362,7 @@ class Client(ClientWithProject):
     @property
     def universe_domain(self) -> str:
         """The universe domain used by the client instance."""
-        return self._universe_domain
+        return self._universe_domain or _DEFAULT_UNIVERSE
 
     @property
     def default_job_creation_mode(self):
@@ -754,7 +754,7 @@ class Client(ClientWithProject):
 
         if bqstorage_client is None:
             client_options = _inherit_universe_in_client_options(
-                self._universe_domain,
+                self.universe_domain,
                 client_options,
                 clear_credentials=True,
             )
