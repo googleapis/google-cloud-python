@@ -71,18 +71,23 @@ def _get_published_http_port(container_name: str) -> int:
         timeout=10,
         check=True,
     )
-    first_line = result.stdout.strip().splitlines()[0]
-    return int(first_line.rsplit(":", 1)[-1])
+    lines = result.stdout.strip().splitlines()
+    if not lines:
+        raise RuntimeError(f"No published ports found for {container_name}")
+    return int(lines[0].rsplit(":", 1)[-1])
 
 
 def stop_testbench(container_name: str) -> None:
     """Force-remove a running storage-testbench container, ignoring errors."""
-    subprocess.run(
-        ["docker", "rm", "-f", container_name],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
+    try:
+        subprocess.run(
+            ["docker", "rm", "-f", container_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        pass
 
 
 def start_testbench(

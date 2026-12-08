@@ -19,7 +19,7 @@ TEST_BENCH_ENDPOINT = (
     "http://localhost:9002"  # 9000 in VM is taken by test_conformance.py, 9001 by reads
 )
 _HTTP_PORT = 9002
-_GRPC_PORT = 8888
+_GRPC_PORT = 8889
 
 PROJECT_NUMBER = "12345"  # A dummy project number is fine for the testbench.
 GRPC_ENDPOINT = f"localhost:{_GRPC_PORT}"
