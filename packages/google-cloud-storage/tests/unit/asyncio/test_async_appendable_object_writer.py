@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import io
 import unittest.mock as mock
 from unittest.mock import AsyncMock, MagicMock
@@ -973,8 +974,17 @@ class TestAsyncAppendableObjectWriter:
         mock_stream = mock_appendable_writer["mock_stream"]
         mock_stream.persisted_size = 0
 
+        # Track the stream's open state, so only an explicit close closes it.
+        async def stream_open(*args, **kwargs):
+            mock_stream.is_stream_open = True
+
+        async def stream_close():
+            mock_stream.is_stream_open = False
+
+        mock_stream.open.side_effect = stream_open
+        mock_stream.close.side_effect = stream_close
+
         await writer.open()
-        mock_stream.is_stream_open = True
         await writer.append(b"unflushed-first-append")
         assert writer.offset == len(b"unflushed-first-append")
         assert writer.persisted_size == 0
@@ -996,12 +1006,55 @@ class TestAsyncAppendableObjectWriter:
         assert mock_stream.open.await_count == 2
         assert writer.offset == 0
         assert writer.bytes_appended_since_last_flush == 0
-        # The reopened stream is closed, so a later close(finalize_on_close=True)
+        # The retry's open() closes the first stream, and the DataLoss path
+        # closes the reopened one, so a later close(finalize_on_close=True)
         # raises instead of finalizing the truncated object.
-        mock_stream.close.assert_awaited()
+        assert mock_stream.close.await_count == 2
+        assert not mock_stream.is_stream_open
         assert not writer.is_stream_open
         with pytest.raises(ValueError, match="Stream is not open"):
             await writer.close(finalize_on_close=True)
+
+    @pytest.mark.asyncio
+    async def test_cancelled_close_leaves_writer_closed(self, mock_appendable_writer):
+        """Verify a cancelled close() marks the writer closed so it can reopen."""
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        await writer.open()
+        mock_stream.is_stream_open = True
+        # A cancelled gRPC call raises CancelledError on every later operation.
+        mock_stream.close.side_effect = asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await writer.close()
+
+        assert not writer.is_stream_open
+        assert writer.write_obj_stream is None
+        with pytest.raises(ValueError, match="Stream is not open"):
+            await writer.close()
+        mock_stream.close.side_effect = None
+        await writer.open()
+        assert writer.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_close_after_cancelled_append_leaves_writer_closed(
+        self, mock_appendable_writer
+    ):
+        """Verify close() after a cancelled append() marks the writer closed."""
+        writer = self._make_one(mock_appendable_writer["mock_client"])
+        mock_stream = mock_appendable_writer["mock_stream"]
+        await writer.open()
+        mock_stream.is_stream_open = True
+        mock_stream.send.side_effect = asyncio.CancelledError()
+        mock_stream.close.side_effect = asyncio.CancelledError()
+
+        with pytest.raises(asyncio.CancelledError):
+            await writer.append(b"cancelled-append")
+        with pytest.raises(asyncio.CancelledError):
+            await writer.close()
+
+        assert not writer.is_stream_open
+        assert writer.write_obj_stream is None
 
     @pytest.mark.asyncio
     async def test_append_from_file_multi_block_retry_preserves_data(
