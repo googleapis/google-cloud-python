@@ -131,3 +131,45 @@ class TestDbapiPartitionQuery(MockServerTestBase):
                 all_names.append(row[0])
 
         self.assertEqual(["Charlie"], all_names)
+
+    def _add_multi_line_partition_results(self, sql):
+        partition_response = spanner_types.PartitionResponse()
+        partition_response.partitions.extend(
+            [spanner_types.Partition(partition_token=b"multi-line-token")]
+        )
+        self.spanner_service.mock_spanner.add_partition_result(sql, partition_response)
+        add_single_result(sql, "name", TypeCode.STRING, [("Alice",)])
+
+    def _assert_sql_sent(self, request_type, sql):
+        requests = [
+            r for r in self.spanner_service.requests if isinstance(r, request_type)
+        ]
+        self.assertEqual(1, len(requests))
+        self.assertEqual(sql, requests[0].sql)
+
+    def test_multi_line_partition_and_run_partition(self):
+        sql = "SELECT name FROM users\nWHERE active = true\nAND age > 18"
+        self._add_multi_line_partition_results(sql)
+        connection = Connection(self.instance, self.database, read_only=True)
+
+        with connection.cursor() as cursor:
+            cursor.execute(f"PARTITION\n{sql}")
+            partition_ids = cursor.fetchall()
+            self.assertEqual(1, len(partition_ids))
+            cursor.execute(f"RUN PARTITION {partition_ids[0][0]}")
+            self.assertEqual([["Alice"]], [list(row) for row in cursor.fetchall()])
+
+        self._assert_sql_sent(spanner_types.PartitionQueryRequest, sql)
+        self._assert_sql_sent(spanner_types.ExecuteSqlRequest, sql)
+
+    def test_multi_line_run_partitioned_query(self):
+        sql = "SELECT name FROM users\nWHERE active = true\nAND age > 18"
+        self._add_multi_line_partition_results(sql)
+        connection = Connection(self.instance, self.database, read_only=True)
+
+        with connection.cursor() as cursor:
+            cursor.execute(f"RUN PARTITIONED QUERY\n{sql}")
+            self.assertEqual([["Alice"]], [list(row) for row in cursor.fetchall()])
+
+        self._assert_sql_sent(spanner_types.PartitionQueryRequest, sql)
+        self._assert_sql_sent(spanner_types.ExecuteSqlRequest, sql)
