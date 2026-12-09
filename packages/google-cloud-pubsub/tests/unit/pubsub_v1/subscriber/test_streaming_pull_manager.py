@@ -1323,12 +1323,11 @@ def test_open(heartbeater, dispatcher, leaser, background_consumer, resumable_bi
     leaser.return_value.start.assert_called_once()
     assert manager.leaser == leaser.return_value
 
-    if streaming_pull_manager._SHOULD_USE_ON_FATAL_ERROR_CALLBACK:
-        background_consumer.assert_called_once_with(
-            manager._rpc, manager._on_response, manager._on_fatal_exception
-        )
-    else:
-        background_consumer.assert_called_once_with(manager._rpc, manager._on_response)
+    background_consumer.assert_called_once_with(
+        manager._rpc,
+        manager._on_response,
+        on_fatal_exception=manager._on_fatal_exception,
+    )
 
     background_consumer.return_value.start.assert_called_once()
     assert manager._consumer == background_consumer.return_value
@@ -1437,20 +1436,38 @@ def test_closes_on_fatal_consumer_error():
         heartbeater,
         scheduler,
     ) = make_running_manager()
+    close_callback = mock.Mock()
+    manager.add_close_callback(close_callback)
 
-    if streaming_pull_manager._SHOULD_USE_ON_FATAL_ERROR_CALLBACK:
-        error = ValueError("some fatal exception")
-        manager._on_fatal_exception(error)
+    error = ValueError("some fatal exception")
+    manager._on_fatal_exception(error)
 
-        await_manager_shutdown(manager, timeout=3)
+    await_manager_shutdown(manager, timeout=3)
 
-        consumer.stop.assert_called_once()
-        leaser.stop.assert_called_once()
-        dispatcher.stop.assert_called_once()
-        heartbeater.stop.assert_called_once()
-        scheduler.shutdown.assert_called_once()
+    consumer.stop.assert_called_once()
+    leaser.stop.assert_called_once()
+    dispatcher.stop.assert_called_once()
+    heartbeater.stop.assert_called_once()
+    scheduler.shutdown.assert_called_once()
+    close_callback.assert_called_once_with(manager, error)
 
-        assert manager.is_active is False
+    assert manager.is_active is False
+
+
+def test_closes_on_fatal_consumer_grpc_error_wrapped():
+    manager, _, _, _, _, _ = make_running_manager()
+    close_callback = mock.Mock()
+    manager.add_close_callback(close_callback)
+
+    error = mock.create_autospec(grpc.RpcError, instance=True)
+    manager._on_fatal_exception(error)
+
+    await_manager_shutdown(manager, timeout=3)
+
+    close_callback.assert_called_once()
+    called_manager, reason = close_callback.call_args.args
+    assert called_manager is manager
+    assert isinstance(reason, exceptions.GoogleAPICallError)
 
 
 def test_close_inactive_consumer():
