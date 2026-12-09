@@ -3936,7 +3936,6 @@ def test_transaction_rollback(client, cleanup, database, with_rollback, expected
     assert result[0][0].value == expected
 
 
-@pytest.mark.skip(reason="Temporarily skipped. Not yet in production.")
 @pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
 def test_large_document_standard_writes(client, cleanup, database):
     """Test standard write and read operations for 5MB document on Enterprise DB."""
@@ -3952,7 +3951,6 @@ def test_large_document_standard_writes(client, cleanup, database):
     assert snapshot.to_dict() == {"payload": large_payload}
 
 
-@pytest.mark.skip(reason="Temporarily skipped. Not yet in production.")
 @pytest.mark.parametrize("method", ["execute", "stream"])
 @pytest.mark.parametrize("database", [FIRESTORE_ENTERPRISE_DB], indirect=True)
 def test_large_document_pipeline(client, cleanup, database, method):
