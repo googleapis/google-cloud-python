@@ -22,6 +22,7 @@ from __future__ import absolute_import
 
 import asyncio
 import functools
+import inspect
 import logging
 
 import aiohttp  # type: ignore
@@ -477,9 +478,12 @@ class AuthorizedSession(aiohttp.ClientSession):
                     )
                     if not refreshed_url_jwt:
                         async with self._refresh_lock:
-                            await self._loop.run_in_executor(
-                                None, self.credentials.refresh, auth_request
-                            )
+                            if inspect.iscoroutinefunction(self.credentials.refresh):
+                                await self.credentials.refresh(auth_request)
+                            else:
+                                await self._loop.run_in_executor(
+                                    None, self.credentials.refresh, auth_request
+                                )
 
                 remaining_time = guard.remaining_timeout
 
