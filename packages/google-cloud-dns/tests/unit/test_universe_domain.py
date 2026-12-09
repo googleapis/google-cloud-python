@@ -152,7 +152,9 @@ class TestDnsUniverseDomain:
         assert client.universe_domain == CUSTOM_UNIVERSE
         assert client._connection.API_BASE_URL == f"https://dns.{CUSTOM_UNIVERSE}"
         assert client.quotas() == {"managedZones": 10}
-        assert len(captured_requests) == 1
+        assert captured_requests == [
+            f"https://dns.{CUSTOM_UNIVERSE}/dns/v1/projects/{DEFAULT_PROJECT_ID}?prettyPrint=false"
+        ]
 
     def test_universe_validation_and_empty_errors(
         self, monkeypatch: pytest.MonkeyPatch
