@@ -19,7 +19,7 @@ import copy
 import datetime
 import json
 import warnings
-from typing import Any, Optional, Set, Tuple, Union, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Optional, Set, Tuple, Union
 from urllib.parse import urlsplit
 
 from google.api_core import datetime_helpers
@@ -28,6 +28,7 @@ from google.api_core.iam import Policy
 from google.api_core.retry import Retry
 from google.cloud._helpers import _datetime_to_rfc3339, _rfc3339_nanos_to_datetime
 from google.cloud.exceptions import NotFound
+
 from google.cloud.storage import _signing
 from google.cloud.storage._helpers import (
     _NOW,
