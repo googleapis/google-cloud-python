@@ -12,16 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import importlib
-
 import pytest
 
 pytest.importorskip("IPython")
 
-_lexer = importlib.import_module("google.cloud.bigquery.magics.line_arg_parser.lexer")
-Lexer = _lexer.Lexer
-Token = _lexer.Token
-TokenType = _lexer.TokenType
+from google.cloud.bigquery.magics.line_arg_parser import TokenType  # noqa: E402
+from google.cloud.bigquery.magics.line_arg_parser.lexer import (  # noqa: E402
+    Lexer,
+    Token,
+)
 
 
 def test_empy_input():
