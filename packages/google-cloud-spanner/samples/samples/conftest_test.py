@@ -87,7 +87,8 @@ def _parse_kv_output(output):
 
 def _write_wiring_probe_module(tmp_path, filename="test_wiring.py"):
     """Write a minimal test module that stubs spanner_client at session scope."""
-    module_code = textwrap.dedent(f"""\
+    module_code = textwrap.dedent(
+        f"""\
         from types import SimpleNamespace
         import pytest
 
@@ -110,74 +111,16 @@ def _write_wiring_probe_module(tmp_path, filename="test_wiring.py"):
             print(f"KMS_KEY_NAME={{kms_key_name}}")
             print(f"MULTI_REGION_CONFIG={{multi_region_instance_config}}")
             print(f"KMS_KEY_NAMES={{','.join(kms_key_names)}}")
-        """)
+        """
+    )
     (tmp_path / filename).write_text(module_code, encoding="utf-8")
-
-
-def test_get_sample_region_default_when_unset(monkeypatch):
-    monkeypatch.delenv(conftest.SAMPLE_REGION_ENV_VAR, raising=False)
-    assert conftest._get_sample_region() == "us-central1"
-
-
-@pytest.mark.parametrize(
-    "region",
-    [
-        "us-east1",
-        "us-central1",
-        "europe-west12",
-        "northamerica-northeast1",
-    ],
-)
-def test_get_sample_region_valid(monkeypatch, region):
-    monkeypatch.setenv(conftest.SAMPLE_REGION_ENV_VAR, region)
-    assert conftest._get_sample_region() == region
-
-
-@pytest.mark.parametrize(
-    "raw_region",
-    [
-        "",
-        "   ",
-        "\t",
-        "  us-east1\t ",
-        "regional-us-east1",
-        "nam3",
-        "US-EAST1",
-        "us-east1\n",
-        "us-east1\r",
-        "us-east1/foo",
-        "us-east1\x1b",
-        "us_east1",
-        "us-east",
-        "us-east\u00b9",
-    ],
-)
-def test_get_sample_region_invalid(monkeypatch, raw_region):
-    monkeypatch.setenv(conftest.SAMPLE_REGION_ENV_VAR, raw_region)
-    with pytest.raises(ValueError) as exc_info:
-        conftest._get_sample_region()
-
-    message = str(exc_info.value)
-    assert conftest.SAMPLE_REGION_ENV_VAR in message
-    assert repr(raw_region) in message
-    assert "regional-" in message
-
-
-def test_get_sample_region_bidirectional_transition(monkeypatch):
-    monkeypatch.delenv(conftest.SAMPLE_REGION_ENV_VAR, raising=False)
-    assert conftest._get_sample_region() == "us-central1"
-
-    monkeypatch.setenv(conftest.SAMPLE_REGION_ENV_VAR, "us-east1")
-    assert conftest._get_sample_region() == "us-east1"
-
-    monkeypatch.delenv(conftest.SAMPLE_REGION_ENV_VAR, raising=False)
-    assert conftest._get_sample_region() == "us-central1"
 
 
 @pytest.mark.parametrize(
     ("sample_region_env", "expected_region"),
     [
         (None, "us-central1"),
+        ("", "us-central1"),
         ("us-east1", "us-east1"),
     ],
 )
@@ -201,7 +144,8 @@ def test_fixtures_region_wiring(tmp_path, sample_region_env, expected_region):
 
 
 def test_fixtures_session_region_immutability(tmp_path):
-    mod1_code = textwrap.dedent(f"""\
+    mod1_code = textwrap.dedent(
+        f"""\
         import os
         from types import SimpleNamespace
         import pytest
@@ -216,8 +160,10 @@ def test_fixtures_session_region_immutability(tmp_path):
         def test_mutate_env_after_session_init(instance_config):
             print(f"MOD1_INSTANCE_CONFIG={{instance_config}}")
             os.environ["{conftest.SAMPLE_REGION_ENV_VAR}"] = "europe-west1"
-        """)
-    mod2_code = textwrap.dedent(f"""\
+        """
+    )
+    mod2_code = textwrap.dedent(
+        f"""\
         from types import SimpleNamespace
         import pytest
 
@@ -230,7 +176,8 @@ def test_fixtures_session_region_immutability(tmp_path):
 
         def test_kms_key_keeps_session_region(kms_key_name):
             print(f"MOD2_KMS_KEY_NAME={{kms_key_name}}")
-        """)
+        """
+    )
     (tmp_path / "test_01_mutate.py").write_text(mod1_code, encoding="utf-8")
     (tmp_path / "test_02_verify.py").write_text(mod2_code, encoding="utf-8")
 
@@ -245,16 +192,6 @@ def test_fixtures_session_region_immutability(tmp_path):
         f"projects/{_TEST_PROJECT}/locations/us-east1"
         "/keyRings/spanner-test-keyring/cryptoKeys/spanner-test-cmek"
     )
-
-
-def test_fixtures_invalid_region_fails_closed(tmp_path):
-    _write_wiring_probe_module(tmp_path)
-    result = _run_conftest_pytest(tmp_path, sample_region_env="regional-us-east1")
-
-    assert result.returncode != 0, result.stdout
-    assert "ValueError" in result.stdout
-    assert conftest.SAMPLE_REGION_ENV_VAR in result.stdout
-    assert "'regional-us-east1'" in result.stdout
 
 
 def test_fixtures_default_region_ignores_outer_env(tmp_path, monkeypatch):

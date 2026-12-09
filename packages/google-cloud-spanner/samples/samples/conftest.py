@@ -14,7 +14,6 @@
 """Shared pytest fixtures."""
 
 import os
-import re
 import time
 import uuid
 
@@ -28,8 +27,6 @@ from test_utils import retry
 
 DEFAULT_SAMPLE_REGION = "us-central1"
 SAMPLE_REGION_ENV_VAR = "SPANNER_SAMPLE_REGION"
-# Matches standard GCP single-region names such as "us-central1" or "us-east1".
-_VALID_GCP_REGION_RE = re.compile(r"[a-z]+-[a-z]+[0-9]+", re.ASCII)
 
 INSTANCE_CREATION_TIMEOUT = 560  # seconds
 
@@ -108,36 +105,15 @@ def multi_region_instance_id():
     return f"multi-instance-{uuid.uuid4().hex[:10]}"
 
 
-def _get_sample_region():
-    """Return the validated GCP region for single-region Spanner sample tests.
-
-    Reads ``SPANNER_SAMPLE_REGION`` from the environment and defaults to
-    ``DEFAULT_SAMPLE_REGION`` when unset. Fails fast with ``ValueError`` if
-    explicitly set to an empty or malformed region string.
-    """
-    raw_region = os.environ.get(SAMPLE_REGION_ENV_VAR)
-    if raw_region is None:
-        return DEFAULT_SAMPLE_REGION
-
-    # fullmatch() rejects trailing newlines that a '$' anchor would allow.
-    if not _VALID_GCP_REGION_RE.fullmatch(raw_region):
-        raise ValueError(
-            f"Invalid {SAMPLE_REGION_ENV_VAR}={raw_region!r}: "
-            "expected a GCP region name such as 'us-central1' or 'us-east1' "
-            "(without a 'regional-' prefix)."
-        )
-    return raw_region
-
-
 @pytest.fixture(scope="session")
 def sample_region():
     """GCP region for single-region sample instances and CMEK keys.
 
     Configured via ``SPANNER_SAMPLE_REGION`` (defaults to
-    ``DEFAULT_SAMPLE_REGION``). Resolved once per session so ``instance_config``
-    and ``kms_key_name`` always target the same region.
+    ``DEFAULT_SAMPLE_REGION`` when unset or empty). Resolved once per session
+    so ``instance_config`` and ``kms_key_name`` always target the same region.
     """
-    return _get_sample_region()
+    return os.environ.get(SAMPLE_REGION_ENV_VAR) or DEFAULT_SAMPLE_REGION
 
 
 @pytest.fixture(scope="session")
@@ -145,7 +121,7 @@ def instance_config(spanner_client, sample_region):
     """Regional instance config derived from ``SPANNER_SAMPLE_REGION``.
 
     Defaults to ``DEFAULT_SAMPLE_REGION`` when ``SPANNER_SAMPLE_REGION`` is
-    unset.
+    unset or empty.
     """
     return "{}/instanceConfigs/regional-{}".format(
         spanner_client.project_name, sample_region
@@ -378,7 +354,7 @@ def kms_key_name(spanner_client, sample_region):
     """CMEK KMS key path derived from ``SPANNER_SAMPLE_REGION``.
 
     Defaults to ``DEFAULT_SAMPLE_REGION`` when ``SPANNER_SAMPLE_REGION`` is
-    unset.
+    unset or empty.
     """
     return "projects/{}/locations/{}/keyRings/{}/cryptoKeys/{}".format(
         spanner_client.project,
