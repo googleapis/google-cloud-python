@@ -77,6 +77,7 @@ _CALLBACK_EXCEPTION_LOGGER = logging.getLogger("callback-exceptions")
 _EXPIRY_LOGGER = logging.getLogger("expiry")
 _REGULAR_SHUTDOWN_THREAD_NAME = "Thread-RegularStreamShutdown"
 _RPC_ERROR_THREAD_NAME = "Thread-OnRpcTerminated"
+_FATAL_ERROR_THREAD_NAME = "Thread-OnConsumerFatalException"
 _RETRYABLE_STREAM_ERRORS = (
     exceptions.Aborted,
     exceptions.DeadlineExceeded,
@@ -958,14 +959,15 @@ class StreamingPullManager(object):
         # Start the thread to pass the requests.
         self._dispatcher.start()
 
-        # Start consuming messages.
-        self._consumer.start()
-
         # Start the lease maintainer thread.
         self._leaser.start()
 
         # Start the stream heartbeater thread.
         self._heartbeater.start()
+
+        # Start consuming messages last so helper threads are running before
+        # any immediate startup error can trigger shutdown.
+        self._consumer.start()
 
     def close(self, reason: Any = None) -> None:
         """Stop consuming messages and shutdown all helper threads.
@@ -1328,15 +1330,23 @@ class StreamingPullManager(object):
         self.maybe_pause_consumer()
 
     def _on_fatal_exception(self, exception: BaseException) -> None:
+        """Called whenever ``self._consumer`` exits due to an unhandled exception.
+
+        This method is *non-blocking*: it starts a dedicated shutdown thread so
+        the consumer thread can exit cleanly and be joined during shutdown.
         """
-        Called whenever `self.consumer` receives a non-retryable exception.
-        We close the manager on such non-retryable cases.
-        """
+        error = _wrap_as_exception(exception)
         _LOGGER.info(
             "Streaming pull terminating after receiving non-recoverable error: %s",
-            exception,
+            error,
         )
-        self.close(_wrap_as_exception(exception))
+        thread = threading.Thread(
+            name=_FATAL_ERROR_THREAD_NAME,
+            target=self._shutdown,
+            kwargs={"reason": error},
+            daemon=True,
+        )
+        thread.start()
 
     def _should_recover(self, exception: BaseException) -> bool:
         """Determine if an error on the RPC stream should be recovered.
