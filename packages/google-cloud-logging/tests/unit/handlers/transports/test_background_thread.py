@@ -247,7 +247,7 @@ class Test_Worker(unittest.TestCase):
         worker = self._make_one(_Logger(self.NAME), backoff_queue_limit=1)
         self.assertEqual(worker._backoff_queue_limit, 1)
 
-        for invalid in (0, -1, None):
+        for invalid in (0, -1, None, True, False, 1.5, "2"):
             with self.assertRaises(ValueError):
                 self._make_one(_Logger(self.NAME), backoff_queue_limit=invalid)
 

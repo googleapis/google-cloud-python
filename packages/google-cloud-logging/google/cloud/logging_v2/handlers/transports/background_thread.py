@@ -106,7 +106,7 @@ class _Worker(object):
                 than the grace_period. This means this is effectively the longest
                 amount of time the background thread will hold onto log entries
                 before sending them to the server.
-            backoff_queue_limit (Optional[int]): The maximum number of log
+            backoff_queue_limit (int): The maximum number of log
                 entries to hold in the queue while writes are failing. After a
                 failed write, the worker backs off before sending the next batch,
                 so the queue drains slowly and could otherwise grow without bound.
@@ -115,10 +115,14 @@ class _Worker(object):
                 writes are succeeding. Must be at least 1.
 
         Raises:
-            ValueError: If ``backoff_queue_limit`` is less than 1.
+            ValueError: If ``backoff_queue_limit`` is not an int >= 1.
         """
-        if backoff_queue_limit is None or backoff_queue_limit < 1:
-            raise ValueError("backoff_queue_limit must be at least 1")
+        if (
+            isinstance(backoff_queue_limit, bool)
+            or not isinstance(backoff_queue_limit, int)
+            or backoff_queue_limit < 1
+        ):
+            raise ValueError("backoff_queue_limit must be an int >= 1")
         self._cloud_logger = cloud_logger
         self._grace_period = grace_period
         self._max_batch_size = max_batch_size
