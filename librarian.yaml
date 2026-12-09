@@ -993,7 +993,7 @@ libraries:
       metadata_name_override: clouddeploy
       default_version: v1
   - name: google-cloud-designcenter
-    version: 0.1.1
+    version: 0.1.2
     apis:
       - path: google/cloud/designcenter/v1
     copyright_year: "2026"
