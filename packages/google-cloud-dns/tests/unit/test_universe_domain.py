@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import annotations
-
 from collections.abc import Iterator
 from types import MappingProxyType
 from typing import Any
@@ -35,51 +33,18 @@ DEFAULT_UNIVERSE = "googleapis.com"
 CUSTOM_UNIVERSE = "apis-tpclp.goog"
 
 
-class FakeScopedQuotaCredentials(
-    auth_credentials.Scoped, auth_credentials.CredentialsWithQuotaProject
-):
-    """Fake Credentials supporting scopes, quota project, and universe_domain."""
-
-    def __init__(
-        self,
-        universe_domain: str = DEFAULT_UNIVERSE,
-        quota_project_id: str | None = None,
-        scopes: tuple[str, ...] | None = None,
-    ) -> None:
+class _FakeCredentials(auth_credentials.Credentials):
+    def __init__(self, universe_domain: str = DEFAULT_UNIVERSE) -> None:
         super().__init__()
         self._universe_domain = universe_domain
-        self._quota_project_id = quota_project_id
-        self._scopes = scopes
         self.token = "fake-token"
 
     @property
     def universe_domain(self) -> str:
         return self._universe_domain
 
-    @property
-    def requires_scopes(self) -> bool:
-        return False
-
-    def refresh(self, request: Any) -> None:  # pragma: NO COVER
-        self.token = "fake-token"
-
-    def with_scopes(
-        self, scopes: Any, default_scopes: Any = None
-    ) -> FakeScopedQuotaCredentials:  # pragma: NO COVER
-        return FakeScopedQuotaCredentials(
-            universe_domain=self._universe_domain,
-            quota_project_id=self._quota_project_id,
-            scopes=tuple(scopes or default_scopes or ()),
-        )
-
-    def with_quota_project(
-        self, quota_project_id: str | None
-    ) -> FakeScopedQuotaCredentials:  # pragma: NO COVER
-        return FakeScopedQuotaCredentials(
-            universe_domain=self._universe_domain,
-            quota_project_id=quota_project_id,
-            scopes=self._scopes,
-        )
+    def refresh(self, request: Any) -> None:
+        raise NotImplementedError
 
 
 def _is_googleapis_host(url: str) -> bool:
@@ -120,7 +85,7 @@ class TestDnsUniverseDomain:
     def test_custom_universe_routing_and_default_host(
         self, captured_requests: list[str], client_options: Any
     ) -> None:
-        creds = FakeScopedQuotaCredentials(CUSTOM_UNIVERSE)
+        creds = _FakeCredentials(CUSTOM_UNIVERSE)
         client = dns.Client(
             project=DEFAULT_PROJECT_ID,
             credentials=creds,
@@ -139,7 +104,7 @@ class TestDnsUniverseDomain:
         self, monkeypatch: pytest.MonkeyPatch, captured_requests: list[str]
     ) -> None:
         monkeypatch.setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", CUSTOM_UNIVERSE)
-        adc_creds = FakeScopedQuotaCredentials(CUSTOM_UNIVERSE)
+        adc_creds = _FakeCredentials(CUSTOM_UNIVERSE)
 
         with mock.patch.object(
             google.auth,
@@ -162,15 +127,24 @@ class TestDnsUniverseDomain:
         with pytest.raises(UniverseMismatchError):
             dns.Client(
                 project=DEFAULT_PROJECT_ID,
-                credentials=FakeScopedQuotaCredentials(DEFAULT_UNIVERSE),
+                credentials=_FakeCredentials(DEFAULT_UNIVERSE),
                 client_options={"universe_domain": CUSTOM_UNIVERSE},
             )
 
         with pytest.raises(UniverseMismatchError):
             dns.Client(
                 project=DEFAULT_PROJECT_ID,
-                credentials=FakeScopedQuotaCredentials(CUSTOM_UNIVERSE),
+                credentials=_FakeCredentials(CUSTOM_UNIVERSE),
             )
+
+        with mock.patch.object(
+            google.auth,
+            "default",
+            autospec=True,
+            return_value=(_FakeCredentials(CUSTOM_UNIVERSE), DEFAULT_PROJECT_ID),
+        ):
+            with pytest.raises(UniverseMismatchError):
+                dns.Client(project=DEFAULT_PROJECT_ID)
 
         with pytest.raises(EmptyUniverseError):
             dns.Client(
@@ -213,7 +187,7 @@ class TestDnsUniverseDomain:
 
         tpc_client = dns.Client(
             project=DEFAULT_PROJECT_ID,
-            credentials=FakeScopedQuotaCredentials(CUSTOM_UNIVERSE),
+            credentials=_FakeCredentials(CUSTOM_UNIVERSE),
             client_options={"universe_domain": CUSTOM_UNIVERSE},
         )
         with pytest.raises(MutualTLSChannelError):
@@ -221,7 +195,7 @@ class TestDnsUniverseDomain:
 
         gdu_client = dns.Client(
             project=DEFAULT_PROJECT_ID,
-            credentials=FakeScopedQuotaCredentials(DEFAULT_UNIVERSE),
+            credentials=_FakeCredentials(DEFAULT_UNIVERSE),
         )
         with pytest.raises(ValueError, match="mTLS endpoint is not available"):
             gdu_client._connection.get_api_base_url_for_mtls()
