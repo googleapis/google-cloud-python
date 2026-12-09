@@ -1050,9 +1050,10 @@ def test_list_instances(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.ListInstancesRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListInstancesPager)
@@ -1184,9 +1185,10 @@ async def test_list_instances_async(request_type, transport: str = 'grpc_asyncio
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.ListInstancesRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListInstancesAsyncPager)
@@ -1380,11 +1382,6 @@ def test_list_instances_pager(transport_name: str = "grpc"):
         expected_metadata = ()
         retry = retries.Retry()
         timeout = 5
-        expected_metadata = tuple(expected_metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
-                ('parent', ''),
-            )),
-        )
         pager = client.list_instances(request={}, retry=retry, timeout=timeout)
 
         assert pager._metadata == expected_metadata
@@ -1589,9 +1586,10 @@ def test_get_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.GetInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_redis.Instance)
@@ -1771,9 +1769,10 @@ async def test_get_instance_async(request_type, transport: str = 'grpc_asyncio')
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.GetInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_redis.Instance)
@@ -1976,9 +1975,10 @@ def test_get_instance_auth_string(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.GetInstanceAuthStringRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_redis.InstanceAuthString)
@@ -2106,9 +2106,10 @@ async def test_get_instance_auth_string_async(request_type, transport: str = 'gr
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.GetInstanceAuthStringRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_redis.InstanceAuthString)
@@ -2283,9 +2284,10 @@ def test_create_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.CreateInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -2424,9 +2426,10 @@ async def test_create_instance_async(request_type, transport: str = 'grpc_asynci
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.CreateInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -2622,9 +2625,10 @@ def test_update_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.UpdateInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -2759,9 +2763,10 @@ async def test_update_instance_async(request_type, transport: str = 'grpc_asynci
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.UpdateInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -2947,9 +2952,10 @@ def test_upgrade_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.UpgradeInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -3088,9 +3094,10 @@ async def test_upgrade_instance_async(request_type, transport: str = 'grpc_async
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.UpgradeInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -3276,9 +3283,10 @@ def test_import_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.ImportInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -3415,9 +3423,10 @@ async def test_import_instance_async(request_type, transport: str = 'grpc_asynci
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.ImportInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -3603,9 +3612,10 @@ def test_export_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.ExportInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -3742,9 +3752,10 @@ async def test_export_instance_async(request_type, transport: str = 'grpc_asynci
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.ExportInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -3930,9 +3941,10 @@ def test_failover_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.FailoverInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -4069,9 +4081,10 @@ async def test_failover_instance_async(request_type, transport: str = 'grpc_asyn
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.FailoverInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -4257,9 +4270,10 @@ def test_delete_instance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.DeleteInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -4396,9 +4410,10 @@ async def test_delete_instance_async(request_type, transport: str = 'grpc_asynci
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.DeleteInstanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -4574,9 +4589,10 @@ def test_reschedule_maintenance(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.RescheduleMaintenanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -4713,9 +4729,10 @@ async def test_reschedule_maintenance_async(request_type, transport: str = 'grpc
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         request = cloud_redis.RescheduleMaintenanceRequest()
         assert args[0] == request
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
@@ -12503,8 +12520,9 @@ def test_delete_operation(transport: str = "grpc"):
         response = client.delete_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert response is None
@@ -12528,8 +12546,9 @@ async def test_delete_operation_async(transport: str = "grpc_asyncio"):
         response = await client.delete_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert response is None
@@ -12670,8 +12689,9 @@ def test_cancel_operation(transport: str = "grpc"):
         response = client.cancel_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert response is None
@@ -12695,8 +12715,9 @@ async def test_cancel_operation_async(transport: str = "grpc_asyncio"):
         response = await client.cancel_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert response is None
@@ -12837,8 +12858,9 @@ def test_wait_operation(transport: str = "grpc"):
         response = client.wait_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
@@ -12862,8 +12884,9 @@ async def test_wait_operation(transport: str = "grpc_asyncio"):
         response = await client.wait_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
@@ -13004,8 +13027,9 @@ def test_get_operation(transport: str = "grpc"):
         response = client.get_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
@@ -13029,8 +13053,9 @@ async def test_get_operation_async(transport: str = "grpc_asyncio"):
         response = await client.get_operation(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.Operation)
@@ -13171,8 +13196,9 @@ def test_list_operations(transport: str = "grpc"):
         response = client.list_operations(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.ListOperationsResponse)
@@ -13196,8 +13222,9 @@ async def test_list_operations_async(transport: str = "grpc_asyncio"):
         response = await client.list_operations(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, operations_pb2.ListOperationsResponse)
@@ -13338,8 +13365,9 @@ def test_list_locations(transport: str = "grpc"):
         response = client.list_locations(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
@@ -13363,8 +13391,9 @@ async def test_list_locations_async(transport: str = "grpc_asyncio"):
         response = await client.list_locations(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.ListLocationsResponse)
@@ -13505,8 +13534,9 @@ def test_get_location(transport: str = "grpc"):
         response = client.get_location(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.Location)
@@ -13530,8 +13560,9 @@ async def test_get_location_async(transport: str = "grpc_asyncio"):
         response = await client.get_location(request)
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, kw = call.mock_calls[0]
         assert args[0] == request
+        assert all(k != "x-goog-request-params" for k, _ in kw["metadata"])
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, locations_pb2.Location)

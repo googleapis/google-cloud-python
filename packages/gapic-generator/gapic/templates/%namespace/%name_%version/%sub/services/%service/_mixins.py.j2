@@ -39,10 +39,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -100,10 +100,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -164,10 +164,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -219,10 +219,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -277,10 +277,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -408,10 +408,12 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -535,10 +537,12 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -600,10 +604,12 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("resource", request_pb.resource),)),
-        )
+        if request_pb.resource:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(
+                    (("resource", request_pb.resource),)
+                ),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -664,10 +670,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.
@@ -724,10 +730,10 @@
 
         # Certain fields should be provided within the metadata header;
         # add these here.
-        metadata = tuple(metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata(
-                (("name", request_pb.name),)),
-        )
+        if request_pb.name:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+            )
 {{ shared_macros.add_api_version_header_to_metadata(service.version) }}
 
         # Validate the universe domain.

@@ -73,7 +73,7 @@ def test_{{ method_name }}(request_type, transport: str = 'grpc'):
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls) == 1
-        _, args, _ = call.mock_calls[0]
+        _, args, {% if not method.client_streaming and not method.explicit_routing and method.field_headers %}kw{% else %}_{% endif %} = call.mock_calls[0]
         {% if method.client_streaming %}
         assert next(args[0]) == request
         {% else %}
@@ -82,6 +82,9 @@ def test_{{ method_name }}(request_type, transport: str = 'grpc'):
         request.{{ auto_populated_field }} = "{{ auto_populated_field_sample_value }}"
         {% endfor %}
         assert args[0] == request
+        {% if not method.explicit_routing and method.field_headers %}
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
+        {% endif %}
         {% endif %}
 
     # Establish that the response is the type that we expect.
@@ -344,7 +347,7 @@ async def test_{{ method_name }}_async(request_type, transport: str = 'grpc_asyn
 
         # Establish that the underlying gRPC stub method was called.
         assert len(call.mock_calls)
-        _, args, _ = call.mock_calls[0]
+        _, args, {% if not method.client_streaming and not method.explicit_routing and method.field_headers %}kw{% else %}_{% endif %} = call.mock_calls[0]
         {% if method.client_streaming %}
         assert next(args[0]) == request
         {% else %}
@@ -353,6 +356,9 @@ async def test_{{ method_name }}_async(request_type, transport: str = 'grpc_asyn
         request.{{ auto_populated_field }} = "{{ auto_populated_field_sample_value }}"
         {% endfor %}
         assert args[0] == request
+        {% if not method.explicit_routing and method.field_headers %}
+        assert all(k != 'x-goog-request-params' for k, _ in kw['metadata'])
+        {% endif %}
         {% endif %}
 
     # Establish that the response is the type that we expect.
@@ -435,6 +441,32 @@ def test_{{ method_name }}_field_headers():
         {%- if not loop.last %}&{% endif %}
         {%- endfor -%}',
     ) in kw['metadata']
+    {% if method.field_headers|length > 1 %}
+    {% with first_field_header = method.field_headers[0] %}
+
+    # Establish that unset fields are omitted from the field header.
+    partial_request = {{ method.input.ident }}()
+    partial_request.{{ first_field_header.disambiguated }} = {{ method.input.get_field(first_field_header.disambiguated).mock_value }}
+    with mock.patch.object(
+            type(client.transport.{{ method.transport_safe_name|snake_case }}),
+            '__call__') as call:
+        {% if method.void %}
+        call.return_value = None
+        {% elif method.lro %}
+        call.return_value = operations_pb2.Operation(name='operations/op')
+        {% elif method.server_streaming %}
+        call.return_value = iter([{{ method.output.ident }}()])
+        {% else %}
+        call.return_value = {{ method.output.ident }}()
+        {% endif %}
+        client.{{ method_name }}(partial_request)
+        _, _, kw = call.mock_calls[0]
+    assert (
+        'x-goog-request-params',
+        '{{ first_field_header.raw }}={{ method.input.get_field(first_field_header.disambiguated).mock_value|trim("'") }}',
+    ) in kw['metadata']
+    {% endwith %}
+    {% endif %}
 
 
 {% if not full_extended_lro %}
@@ -482,6 +514,33 @@ async def test_{{ method_name }}_field_headers_async():
         {%- if not loop.last %}&{% endif %}
         {%- endfor -%}',
     ) in kw['metadata']
+    {% if method.field_headers|length > 1 %}
+    {% with first_field_header = method.field_headers[0] %}
+
+    # Establish that unset fields are omitted from the field header.
+    partial_request = {{ method.input.ident }}()
+    partial_request.{{ first_field_header.disambiguated }} = {{ method.input.get_field(first_field_header.disambiguated).mock_value }}
+    with mock.patch.object(
+            type(client.transport.{{ method.transport_safe_name|snake_case }}),
+            '__call__') as call:
+        {% if method.void %}
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        {% elif method.lro %}
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(operations_pb2.Operation(name='operations/op'))
+        {% elif method.server_streaming %}
+        call.return_value = mock.Mock(aio.UnaryStreamCall, autospec=True)
+        call.return_value.read = mock.AsyncMock(side_effect=[{{ method.output.ident }}()])
+        {% else %}
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall({{ method.output.ident }}())
+        {% endif %}
+        await client.{{ method_name }}(partial_request)
+        _, _, kw = call.mock_calls[0]
+    assert (
+        'x-goog-request-params',
+        '{{ first_field_header.raw }}={{ method.input.get_field(first_field_header.disambiguated).mock_value|trim("'") }}',
+    ) in kw['metadata']
+    {% endwith %}
+    {% endif %}
 {% endif %}
 {% endif %}{# full_extended_lro #}
 
@@ -733,15 +792,6 @@ def test_{{ method_name }}_pager(transport_name: str = "grpc"):
         expected_metadata = ()
         retry = retries.Retry()
         timeout = 5
-        {% if not method.explicit_routing and method.field_headers and not method.client_streaming %}
-        expected_metadata = tuple(expected_metadata) + (
-            gapic_v1.routing_header.to_grpc_metadata((
-                {% for field_header in method.field_headers %}
-                ('{{ field_header.raw }}', ''),
-                {% endfor %}
-            )),
-        )
-        {% endif %}
         {% if service.version %}
         if HAS_GOOGLE_API_CORE_VERSION_HEADER:
             expected_metadata = tuple(expected_metadata) + (
