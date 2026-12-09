@@ -14,20 +14,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import inspect
 import types
-from collections.abc import Iterator
 from typing import Any
 from unittest import mock
 from urllib.parse import urlparse
 
-import google.api_core.client_options as client_options_lib
-import google.auth
-import google.auth.compute_engine
 import pytest
 import requests
+
+import google.api_core.client_options as client_options_lib
 from google.api_core.universe import EmptyUniverseError, UniverseMismatchError
+import google.auth
 from google.auth import credentials as auth_credentials
+import google.auth.compute_engine
 from google.auth.exceptions import MutualTLSChannelError
 
 from google.cloud import _helpers, _http
@@ -453,6 +454,15 @@ class TestMakeSecureChannelDefaultHost:
             )
 
 
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Remove
+# _SKIP_OLD_API_CORE once minimum allowed google-api-core version exceeds 2.44.0.
+_SKIP_OLD_API_CORE = pytest.mark.skipif(
+    getattr(_http._is_googleapis_url, "__module__", "") == "google.api_core.universe"
+    and not _http._is_googleapis_url("https://storage.googleapis.com."),
+    reason="Installed google-api-core predates trailing-dot/sanitization hardening",
+)
+
+
 class TestIsGoogleapisUrl:
     # ruff: Ignore line length so params and IDs are easier to read and compare.
     # fmt: off
@@ -476,8 +486,8 @@ class TestIsGoogleapisUrl:
             pytest.param("dns://8.8.8.8:badport/storage.googleapis.com", False, id="dns-invalid-authority-port"),
 
             # --- Host & label validation ---
-            pytest.param("https://storage.googleapis.com.", True, id="https-trailing-dot"),
-            pytest.param("iam.googleapis.com.:443", True, id="bare-trailing-dot-with-port"),
+            pytest.param("https://storage.googleapis.com.", True, id="https-trailing-dot", marks=_SKIP_OLD_API_CORE),
+            pytest.param("iam.googleapis.com.:443", True, id="bare-trailing-dot-with-port", marks=_SKIP_OLD_API_CORE),
             pytest.param("https://a-b.sub.googleapis.com:443/v1", True, id="multi-subdomain-hyphen"),
             pytest.param("https://a.googleapis.com", True, id="single-char-label"),
             pytest.param("https://storage.apis-tpclp.goog", False, id="non-googleapis-tpc-domain"),
@@ -503,11 +513,11 @@ class TestIsGoogleapisUrl:
             pytest.param("storage.googleapis.com/extra", False, id="bare-extra-path"),
 
             # --- Sanitization (whitespace, control chars, backslashes, homoglyphs) ---
-            pytest.param("pub\nsub.googleapis.com:443", False, id="ascii-whitespace-newline"),
-            pytest.param("https://storage.googleapis.com/ v1", False, id="printable-space-in-path"),
+            pytest.param("pub\nsub.googleapis.com:443", False, id="ascii-whitespace-newline", marks=_SKIP_OLD_API_CORE),
+            pytest.param("https://storage.googleapis.com/ v1", False, id="printable-space-in-path", marks=_SKIP_OLD_API_CORE),
             pytest.param("pubsub\u200b.googleapis.com:443", False, id="non-printable-zwsp"),
             pytest.param("https://evil.com\\googleapis.com/v1", False, id="backslash-in-url"),
-            pytest.param("googleapi\u017f.com", False, id="homoglyph-long-s"),
+            pytest.param("googleapi\u017f.com", False, id="homoglyph-long-s", marks=_SKIP_OLD_API_CORE),
             pytest.param("https://googleap\u0130s.com/v1", False, id="homoglyph-dotted-i"),
 
             # --- Malformed schemes & empty/null ---

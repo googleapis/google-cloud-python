@@ -20,10 +20,10 @@ TODO(universe-domain): Delete this module and import directly from
 minimum supported version.
 """
 
+from collections.abc import Mapping
 import os
 import re
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Tuple, Union
+from typing import Any, NamedTuple, Optional, Tuple, TYPE_CHECKING, Union
 from urllib.parse import urlsplit
 
 import google.api_core.client_options
