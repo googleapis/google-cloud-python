@@ -204,16 +204,21 @@ class _Worker(object):
                     dropped,
                 )
 
-            if commit_failed and not done:
+            if commit_failed:
                 if self._stop_event.is_set():
-                    # stop() was requested and the API is still failing. Discard
-                    # the backlog instead of sending it with no delay.
-                    self._dropped_on_stop = self._drop_pending()
-                    break
-                sleep_generator = sleep_generator or exponential_sleep_generator(
-                    _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
-                )
-                self._stop_event.wait(timeout=next(sleep_generator))
+                    # This batch failed after stop() was requested, so its
+                    # entries count as unsent too.
+                    self._dropped_on_stop += len(batch.entries)
+                    if not done:
+                        # stop() was requested and the API is still failing. Discard
+                        # the backlog instead of sending it with no delay.
+                        self._dropped_on_stop += self._drop_pending()
+                        break
+                elif not done:
+                    sleep_generator = sleep_generator or exponential_sleep_generator(
+                        _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF
+                    )
+                    self._stop_event.wait(timeout=next(sleep_generator))
 
         _LOGGER.debug("Background thread exited gracefully.")
 

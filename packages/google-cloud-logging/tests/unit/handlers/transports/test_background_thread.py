@@ -1048,8 +1048,101 @@ class Test_Worker(unittest.TestCase):
 
         # One more batch is attempted after close(); the other 8 entries are
         # discarded rather than sent back-to-back while the API is failing.
+        # All 9 entries that were pending at close() are reported as unsent.
         self.assertEqual(attempts, 2)
-        self.assertIn("Failed to send 8 pending logs.", stderr)
+        self.assertIn("Failed to send 9 pending logs.", stderr)
+        self.assertNotIn("Sent all pending logs.", stderr)
+
+    def test_close_during_backoff_reports_failed_final_batch_when_done_true(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=10)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    with mock.patch("sys.stderr", new_callable=StringIO) as stderr_mock:
+                        worker.start()
+                        try:
+                            self._enqueue_record(worker, "initial")
+                            self.assertTrue(entered_backoff.wait(timeout=2.0))
+                            for i in range(3):
+                                self._enqueue_record(worker, f"pending-{i}")
+                            worker.close()
+                        finally:
+                            worker.stop(grace_period=2.0)
+
+        stderr = stderr_mock.getvalue()
+        self.assertIn("Failed to send 3 pending logs.", stderr)
+        self.assertNotIn("Sent all pending logs.", stderr)
+
+    def test_close_during_backoff_reports_failed_final_batch_at_exact_batch_size(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        entered_backoff = threading.Event()
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                self.commit_called = True
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=2)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    with mock.patch("sys.stderr", new_callable=StringIO) as stderr_mock:
+                        worker.start()
+                        try:
+                            self._enqueue_record(worker, "initial")
+                            self.assertTrue(entered_backoff.wait(timeout=2.0))
+                            for i in range(2):
+                                self._enqueue_record(worker, f"pending-{i}")
+                            worker.close()
+                        finally:
+                            worker.stop(grace_period=2.0)
+
+        stderr = stderr_mock.getvalue()
+        self.assertIn("Failed to send 2 pending logs.", stderr)
         self.assertNotIn("Sent all pending logs.", stderr)
 
     def test_stop_during_backoff_does_not_hammer_failing_api_for_backlog(self):
@@ -1306,8 +1399,9 @@ class Test_Worker(unittest.TestCase):
         self.assertTrue(stopped)
         self.assertTrue(worker._queue.empty())
         # One more batch was attempted after stop(); the other 2 were discarded.
+        # All 3 count as unsent.
         self.assertEqual(len(commit_attempts), 2)
-        self.assertEqual(worker._dropped_on_stop, 2)
+        self.assertEqual(worker._dropped_on_stop, 3)
 
     def test_enqueue_limit_holds_with_concurrent_producers(self):
         import threading
