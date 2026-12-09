@@ -320,7 +320,15 @@ def _parse_target(url_or_target: str) -> _ParsedTarget | None:
     empty, non-string, userinfo- or fragment-containing, unknown-scheme, or
     malformed inputs.
     """
-    if not isinstance(url_or_target, str) or not url_or_target or "#" in url_or_target:
+    if (
+        not isinstance(url_or_target, str)
+        or not url_or_target
+        or "#" in url_or_target
+        or "\\" in url_or_target
+        # Rejects ASCII control characters & invisible Unicode control/format chars.
+        or not url_or_target.isprintable()
+        or any(ch.isspace() for ch in url_or_target)
+    ):
         return None
 
     try:
@@ -389,4 +397,7 @@ def is_googleapis_host(url_or_target: str) -> bool:
             subdomain of ``googleapis.com``; False otherwise.
     """
     parsed = _parse_target(url_or_target)
-    return bool(parsed and _GOOGLEAPIS_HOST_PATTERN.fullmatch(parsed.host))
+    if not parsed:
+        return False
+    host = parsed.host.removesuffix(".")
+    return bool(host and host.isascii() and _GOOGLEAPIS_HOST_PATTERN.fullmatch(host))

@@ -733,6 +733,47 @@ class TestIsGoogleapisHost:
                 False,
                 id="bytes_input",
             ),
+            pytest.param(
+                "https://iam.googleapis.com./v1", True, id="fqdn_trailing_dot_https"
+            ),
+            pytest.param("iam.googleapis.com.:443", True, id="fqdn_trailing_dot_grpc"),
+            pytest.param(
+                "https://a-b.sub.googleapis.com:443/v1",
+                True,
+                id="valid_port_hyphen_label",
+            ),
+            pytest.param(
+                "https://iam.googleapis.com../v1", False, id="double_trailing_dot"
+            ),
+            pytest.param("pub\nsub.googleapis.com:443", False, id="newline_in_host"),
+            pytest.param(
+                "https://pub\nsub.googleapis.com/v1", False, id="newline_in_https_host"
+            ),
+            pytest.param("pubsub.googleapis.com:443\r\n", False, id="trailing_crlf"),
+            pytest.param("pubsub.googleapis.com\t:443", False, id="tab_in_target"),
+            pytest.param(
+                "pubsub\u200b.googleapis.com:443", False, id="zero_width_space"
+            ),
+            pytest.param(
+                "https://pubsub.googleapis.com/\x00v1", False, id="null_control_char"
+            ),
+            pytest.param("googleapi\u017f.com", False, id="unicode_long_s"),
+            pytest.param("googleap\u0131s.com", False, id="unicode_dotless_i"),
+            pytest.param(
+                "https://googleap\u0130s.com/v1", False, id="unicode_dotted_cap_i"
+            ),
+            pytest.param(
+                "https://evil.com\\googleapis.com/v1", False, id="backslash_in_url"
+            ),
+            pytest.param(
+                "evil.com\\googleapis.com:443", False, id="backslash_in_target"
+            ),
+            pytest.param(
+                "https://-a.googleapis.com/v1", False, id="leading_hyphen_label"
+            ),
+            pytest.param(
+                "https://a-.googleapis.com/v1", False, id="trailing_hyphen_label"
+            ),
         ],
     )
     def test_is_googleapis_host(self, target, expected):
