@@ -14,24 +14,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import inspect
 import types
+from collections.abc import Iterator
 from typing import Any
 from unittest import mock
 from urllib.parse import urlparse
 
+import google.api_core.client_options as client_options_lib
+import google.auth
+import google.auth.compute_engine
 import pytest
 import requests
-
-import google.api_core.client_options as client_options_lib
 from google.api_core.universe import EmptyUniverseError, UniverseMismatchError
-import google.auth
 from google.auth import credentials as auth_credentials
-import google.auth.compute_engine
 from google.auth.exceptions import MutualTLSChannelError
-from google.cloud import _helpers
-from google.cloud import _http
+
+from google.cloud import _helpers, _http
 from google.cloud.client import (
     _CREDENTIALS_REFRESH_TIMEOUT,
     Client,
@@ -475,8 +474,26 @@ class TestIsGoogleapisUrl:
             ("localhost:9023", False),
             ("https://other-googleapis.com", False),
             ("https://googleapis.com.example.com", False),
-            ("https://storage.googleapis.com.", False),
+            ("https://storage.googleapis.com.", True),
+            ("iam.googleapis.com.:443", True),
+            ("iam.googleapis.com.", True),
+            ("https://a-b.sub.googleapis.com:443/v1", True),
+            ("https://iam.googleapis.com../v1", False),
+            (".", False),
+            ("https://./v1", False),
             ("https://-a.googleapis.com", False),
+            ("https://a-.googleapis.com/v1", False),
+            ("pub\nsub.googleapis.com:443", False),
+            ("https://pub\nsub.googleapis.com/v1", False),
+            ("pubsub.googleapis.com:443\r\n", False),
+            ("pubsub.googleapis.com\t:443", False),
+            ("pubsub\u200b.googleapis.com:443", False),
+            ("https://pubsub.googleapis.com/\x00v1", False),
+            ("googleapi\u017f.com", False),
+            ("googleap\u0131s.com", False),
+            ("https://googleap\u0130s.com/v1", False),
+            ("https://evil.com\\googleapis.com/v1", False),
+            ("evil.com\\googleapis.com:443", False),
             ("https://user@storage.googleapis.com", False),
             ("dns://user@8.8.8.8/storage.googleapis.com:443", False),
             ("https://storage.googleapis.com#frag", False),

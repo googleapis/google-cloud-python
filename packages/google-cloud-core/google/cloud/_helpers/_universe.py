@@ -20,10 +20,10 @@ TODO(universe-domain): Delete this module and import directly from
 minimum supported version.
 """
 
-from collections.abc import Mapping
 import os
 import re
-from typing import Any, NamedTuple, Optional, Tuple, TYPE_CHECKING, Union
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional, Tuple, Union
 from urllib.parse import urlsplit
 
 import google.api_core.client_options
@@ -81,6 +81,10 @@ except ImportError:  # pragma: NO COVER
             not isinstance(url_or_target, str)
             or not url_or_target
             or "#" in url_or_target
+            or "\\" in url_or_target
+            # Rejects ASCII control characters & invisible Unicode control/format chars.
+            or not url_or_target.isprintable()
+            or any(ch.isspace() for ch in url_or_target)
         ):
             return None
 
@@ -93,9 +97,10 @@ except ImportError:  # pragma: NO COVER
                 ):
                     return None
                 _ = raw.port
-                if not raw.hostname:
+                host = (raw.hostname or "").removesuffix(".")
+                if not host:
                     return None
-                return _ParsedTarget(raw.scheme, "", raw.hostname, raw.query)
+                return _ParsedTarget(raw.scheme, "", host, raw.query)
 
             if raw.scheme == "google-c2p":
                 if not url_or_target[len(raw.scheme) :].startswith(":///"):
@@ -117,17 +122,13 @@ except ImportError:  # pragma: NO COVER
 
             inner = urlsplit(f"//{endpoint}")
             _ = inner.port
-            if (
-                "@" in authority
-                or "@" in inner.netloc
-                or inner.path
-                or not inner.hostname
-            ):
+            host = (inner.hostname or "").removesuffix(".")
+            if "@" in authority or "@" in inner.netloc or inner.path or not host:
                 return None
             return _ParsedTarget(
                 raw.scheme if raw.scheme in ("google-c2p", "dns") else "",
                 authority,
-                inner.hostname,
+                host,
                 query or inner.query,
             )
         except ValueError:
@@ -154,7 +155,11 @@ except ImportError:  # pragma: NO COVER
                 subdomain of ``googleapis.com``; False otherwise.
         """
         parsed = _parse_target(url_or_target)
-        return bool(parsed and _GOOGLEAPIS_HOST_PATTERN.fullmatch(parsed.host))
+        return bool(
+            parsed
+            and parsed.host.isascii()
+            and _GOOGLEAPIS_HOST_PATTERN.fullmatch(parsed.host)
+        )
 
     def resolve_client_universe(  # type: ignore[misc]
         client_options: Union[
