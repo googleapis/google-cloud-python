@@ -235,7 +235,10 @@ class CloudLoggingHandler(logging.StreamHandler):
     def flush(self):
         """Forces the Transport object to submit any pending log records.
 
-        For SyncTransport, this is a no-op.
+        For SyncTransport, this is a no-op. For BackgroundThreadTransport, this
+        blocks until the queue is empty. After a failed write, the background
+        worker backs off before sending the next batch (exponentially, up to 60
+        seconds), and this call waits through those delays.
         """
         super(CloudLoggingHandler, self).flush()
         if self._transport_open:

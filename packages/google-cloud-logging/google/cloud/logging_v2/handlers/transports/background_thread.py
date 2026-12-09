@@ -364,7 +364,12 @@ class _Worker(object):
         self._queue.put_nowait(queue_entry)
 
     def flush(self):
-        """Submit any pending log records."""
+        """Submit any pending log records.
+
+        Blocks until the queue is empty. After a failed write, the worker backs
+        off before sending the next batch (exponentially, up to 60 seconds),
+        and this call waits through those delays.
+        """
         self._queue.join()
 
     def close(self):
@@ -386,6 +391,9 @@ class _Worker(object):
         log an error message to stderr to notify the user.
         """
         self._close(_CLOSE_THREAD_SHUTDOWN_ERROR_MSG)
+        # Wake the worker if it is backing off. logging.shutdown() flushes the
+        # handler next, and would otherwise wait out the rest of the sleep.
+        self._stop_event.set()
 
 
 class BackgroundThreadTransport(Transport):
@@ -442,7 +450,12 @@ class BackgroundThreadTransport(Transport):
         self.worker.enqueue(record, message, **kwargs)
 
     def flush(self):
-        """Submit any pending log records."""
+        """Submit any pending log records.
+
+        Blocks until the queue is empty. After a failed write, the worker backs
+        off before sending the next batch (exponentially, up to 60 seconds),
+        and this call waits through those delays.
+        """
         self.worker.flush()
 
     def close(self):

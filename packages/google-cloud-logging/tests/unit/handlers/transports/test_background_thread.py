@@ -442,6 +442,73 @@ class Test_Worker(unittest.TestCase):
 
             self.assertEqual(stderr_mock.getvalue(), "")
 
+    def test__handle_exit_wakes_worker_from_backoff(self):
+        import itertools
+        import threading
+
+        from google.api_core.exceptions import ResourceExhausted
+
+        from google.cloud.logging_v2.handlers.transports import background_thread
+
+        entered_backoff = threading.Event()
+        commit_attempts = []
+        logger = _Logger(self.NAME)
+
+        class _FailingBatch(_Batch):
+            def commit(self):
+                commit_attempts.append(len(self.entries))
+                raise ResourceExhausted("quota exceeded")
+
+        logger._batch_cls = _FailingBatch
+        worker = self._make_one(logger, max_batch_size=1)
+
+        orig_wait = worker._stop_event.wait
+
+        def _signaling_wait(timeout=None):
+            entered_backoff.set()
+            return orig_wait(timeout=timeout)
+
+        flushed = threading.Event()
+
+        def _do_flush():
+            worker.flush()
+            flushed.set()
+
+        flush_thread = threading.Thread(target=_do_flush, daemon=True)
+
+        with self._init_atexit_mock():
+            with mock.patch(
+                "google.cloud.logging_v2.handlers.transports.background_thread.exponential_sleep_generator",
+                return_value=itertools.repeat(30.0),
+            ):
+                with mock.patch.object(
+                    worker._stop_event, "wait", side_effect=_signaling_wait
+                ):
+                    worker.start()
+                    worker_thread = worker._thread
+                    try:
+                        for i in range(5):
+                            self._enqueue_record(worker, str(i))
+                        self.assertTrue(entered_backoff.wait(timeout=2.0))
+
+                        # At interpreter exit the main thread has stopped, the
+                        # exit handler runs, and then logging.shutdown()
+                        # flushes the handler.
+                        with self._init_main_thread_is_alive_mock(False):
+                            with mock.patch("sys.stderr", new_callable=StringIO):
+                                worker._handle_exit()
+                            flush_thread.start()
+                            # flush() must not wait out the 30s backoff.
+                            self.assertTrue(flushed.wait(timeout=2.0))
+                    finally:
+                        worker._queue.put_nowait(background_thread._WORKER_TERMINATOR)
+                        worker_thread.join(timeout=2.0)
+                        flush_thread.join(timeout=2.0)
+
+        self.assertFalse(worker_thread.is_alive())
+        # Nothing was sent after the main thread stopped.
+        self.assertEqual(len(commit_attempts), 1)
+
     def test_close_unregister_atexit(self):
         worker = self._make_one(_Logger(self.NAME))
 
